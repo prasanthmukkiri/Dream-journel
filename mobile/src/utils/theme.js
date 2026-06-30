@@ -1,0 +1,144 @@
+// ─────────────────────────────────────────────────────────────────────────
+//  ECHO design system
+//  Cosmic-dream aesthetic: deep space blacks, violet→magenta auroras, glass.
+//  NOTE: every key here is consumed across screens — refine values, don't drop keys.
+// ─────────────────────────────────────────────────────────────────────────
+
+export const colors = {
+  // Base canvas
+  background: '#07060f',     // deep space, faint violet undertone
+  backgroundAlt: '#0b0a18',  // raised canvas
+  primary: '#3b0764',
+  primaryBright: '#6d28d9',
+
+  // Aurora accents
+  glow: '#8b5cf6',
+  glowStrong: '#a78bfa',
+  accent: '#c4b5fd',
+  cyan: '#22d3ee',
+  pink: '#ec4899',
+  magenta: '#d946ef',
+  gold: '#fbbf24',
+
+  // Text ramp
+  text: '#f5f3ff',
+  textDim: '#cdc6e8',
+  subtitle: '#9d93bd',
+  muted: '#6c648c',
+
+  // Surfaces (glassmorphism)
+  card: 'rgba(255,255,255,0.045)',
+  cardSolid: '#0e0a1f',
+  surface: 'rgba(255,255,255,0.06)',
+  surfaceHi: 'rgba(255,255,255,0.09)',
+  glass: 'rgba(20,16,38,0.62)',
+
+  // Borders / hairlines
+  hairline: 'rgba(255,255,255,0.08)',
+  border: 'rgba(139,92,246,0.22)',
+  borderBright: 'rgba(139,92,246,0.6)',
+
+  // Status
+  error: '#f87171',
+  success: '#34d399',
+  warning: '#fbbf24',
+};
+
+export const gradients = {
+  // Cards & surfaces
+  dreamCard: ['#1a0830', '#0a0118'],
+  glassCard: ['rgba(139,92,246,0.10)', 'rgba(217,70,239,0.04)'],
+  header: ['#15032b', 'transparent'],
+  cardGlow: ['rgba(139,92,246,0.55)', 'rgba(236,72,153,0.28)', 'rgba(34,211,238,0.18)'],
+
+  // Calls to action
+  recordBtn: ['#7c3aed', '#ec4899'],
+  brand: ['#7c3aed', '#d946ef', '#ec4899'],   // signature aurora sweep
+  brandSoft: ['#6d28d9', '#a855f7'],
+  cta: ['#7c3aed', '#ec4899'],
+
+  // Badges / chips
+  dreamBadge: ['rgba(139,92,246,0.3)', 'rgba(236,72,153,0.3)'],
+  neonPurple: ['#4c1d95', '#7c3aed'],
+  neonPink: ['#831843', '#ec4899'],
+
+  // Ambient nebula (backgrounds)
+  nebula: ['#1a0636', '#0c0420', '#07060f'],
+  aurora: ['rgba(124,58,237,0.0)', 'rgba(124,58,237,0.18)', 'rgba(217,70,239,0.0)'],
+};
+
+export const spacing = {
+  xs: 4,
+  sm: 8,
+  md: 16,
+  lg: 24,
+  xl: 32,
+  xxl: 48,
+};
+
+export const borderRadius = {
+  sm: 8,
+  md: 12,
+  lg: 16,
+  xl: 24,
+  xxl: 32,
+  full: 9999,
+};
+
+export const fontSize = {
+  xs: 11,
+  sm: 13,
+  md: 15,
+  lg: 18,
+  xl: 22,
+  xxl: 28,
+  xxxl: 38,
+};
+
+// Consistent weight names so type hierarchy reads the same everywhere
+export const fontWeight = {
+  regular: '400',
+  medium: '500',
+  semibold: '600',
+  bold: '700',
+  heavy: '800',
+  black: '900',
+};
+
+export const shadow = {
+  glow: {
+    shadowColor: '#8b5cf6',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.8,
+    shadowRadius: 12,
+    elevation: 10,
+  },
+  glowStrong: {
+    shadowColor: '#a855f7',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.9,
+    shadowRadius: 18,
+    elevation: 14,
+  },
+  glowPink: {
+    shadowColor: '#ec4899',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.6,
+    shadowRadius: 10,
+    elevation: 8,
+  },
+  card: {
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.5,
+    shadowRadius: 16,
+    elevation: 12,
+  },
+  soft: {
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.35,
+    shadowRadius: 10,
+    elevation: 6,
+  },
+};

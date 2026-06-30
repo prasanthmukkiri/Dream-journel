@@ -1,0 +1,81 @@
+{
+  "expo": {
+    "name": "ECHO",
+    "slug": "echo-dream",
+    "version": "1.0.0",
+    "sdkVersion": "52.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0a0015"
+    },
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "app.echodream",
+      "buildNumber": "1",
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "ECHO needs microphone access to record your dreams",
+        "NSCameraUsageDescription": "ECHO needs camera access to update your profile photo",
+        "NSPhotoLibraryUsageDescription": "ECHO needs photo access to set your profile picture"
+      }
+    },
+    "android": {
+      "package": "app.echodream",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.png",
+        "backgroundColor": "#0a0015"
+      },
+      "permissions": [
+        "RECORD_AUDIO",
+        "VIBRATE",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
+      ],
+      "blockedPermissions": [
+        "READ_EXTERNAL_STORAGE",
+        "WRITE_EXTERNAL_STORAGE"
+      ]
+    },
+    "web": {
+      "bundler": "metro",
+      "favicon": "./assets/icon.png",
+      "name": "ECHO",
+      "shortName": "ECHO",
+      "backgroundColor": "#0a0015",
+      "themeColor": "#0a0015"
+    },
+    "plugins": [
+      "expo-av",
+      "expo-image-picker",
+      "@react-native-community/datetimepicker",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "ECHO uses your location to place your dream on the world map and connect you with dreamers who dreamt the same thing nearby."
+        }
+      ],
+      [
+        "@react-native-google-signin/google-signin",
+        {
+          "iosUrlScheme": "com.googleusercontent.apps.787160850952-k8uqsojh37pf6n0cjcu3skorf7b7t1lj"
+        }
+      ],
+      "expo-secure-store",
+      [
+        "expo-notifications",
+        {
+          "color": "#8b5cf6"
+        }
+      ],
+      "react-native-iap",
+      "@sentry/react-native"
+    ]
+  }
+}

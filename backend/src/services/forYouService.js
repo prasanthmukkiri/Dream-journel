@@ -1,0 +1,214 @@
+// ─────────────────────────────────────────────────────────────────────────
+//  PHASE 2 — For You feed: candidate generation → scoring → diversification
+//  → seen-marking → page.  PHASE 3 — cold start fallback.
+//  All weights/thresholds come from config/feedConfig.js.
+// ─────────────────────────────────────────────────────────────────────────
+const feedConfig = require('../config/feedConfig');
+const { parseVector, cosine } = require('./embeddingService');
+const { getBlockedIds } = require('./moderation');
+const logger = require('../config/logger');
+
+// Columns every candidate query returns (embedding stripped before responding).
+const COLS = `
+  d.id, d.user_id, d.title, d.transcript, d.image_url, d.video_url, d.audio_url,
+  d.symbols, d.emotions, d.themes, d.mood, d.like_count, d.created_at,
+  COALESCE(d.dreamt_count, 0) AS dreamt_count,
+  COALESCE(d.play_count, 0)   AS play_count,
+  d.embedding::text           AS embedding,
+  u.username, u.avatar_url,
+  COALESCE(l.liked, false)    AS liked_by_me,
+  COALESCE(c.comment_count,0) AS comment_count
+`;
+
+// Shared filters: public, processed (image ready), not the viewer's own, not seen. ($1 = viewer)
+const BASE = `
+  FROM dreams d
+  JOIN users u ON u.id = d.user_id
+  LEFT JOIN LATERAL (SELECT true AS liked FROM likes WHERE dream_id = d.id AND user_id = $1) l ON true
+  LEFT JOIN LATERAL (SELECT COUNT(*) AS comment_count FROM comments WHERE dream_id = d.id) c ON true
+  WHERE d.is_public = true
+    AND d.image_url IS NOT NULL
+    AND d.user_id <> $1
+    AND NOT EXISTS (SELECT 1 FROM dream_impressions di WHERE di.user_id = $1 AND di.dream_id = d.id)
+`;
+
+async function loadViewer(userId, pool) {
+  const { rows } = await pool.query(
+    `SELECT
+       u.taste_vector::text AS taste,
+       u.onboarding_interests AS interests,
+       (SELECT COUNT(*) FROM dreams WHERE user_id = u.id) AS authored,
+       (SELECT mood FROM dreams
+          WHERE user_id = u.id AND mood IS NOT NULL AND created_at > NOW() - INTERVAL '30 days'
+          GROUP BY mood ORDER BY COUNT(*) DESC, MAX(created_at) DESC LIMIT 1) AS dominant_mood
+     FROM users u WHERE u.id = $1`,
+    [userId]
+  );
+  const r = rows[0] || {};
+  return {
+    taste: parseVector(r.taste),
+    interests: Array.isArray(r.interests) ? r.interests : [],
+    authored: parseInt(r.authored, 10) || 0,
+    dominantMood: r.dominant_mood || null,
+  };
+}
+
+async function loadAffinitySets(userId, pool) {
+  const followed = new Set();
+  const interacted = new Set();
+  const f = await pool.query('SELECT following_id FROM follows WHERE follower_id = $1', [userId]);
+  f.rows.forEach(r => followed.add(r.following_id));
+  const i = await pool.query(
+    `SELECT DISTINCT d.user_id FROM dreams d WHERE d.id IN (
+        SELECT dream_id FROM likes        WHERE user_id = $1
+        UNION SELECT dream_id FROM dreamt_this  WHERE user_id = $1
+        UNION SELECT dream_id FROM dream_plays  WHERE user_id = $1
+     )`,
+    [userId]
+  );
+  i.rows.forEach(r => interacted.add(r.user_id));
+  return { followed, interacted };
+}
+
+const ageHours = (createdAt) => (Date.now() - new Date(createdAt).getTime()) / 3.6e6;
+const recencyScore = (createdAt) => Math.exp(-ageHours(createdAt) / feedConfig.forYou.recencyHalfLifeHours);
+const socialScore = (dreamt, play) =>
+  Math.min(1, Math.log(1 + (dreamt || 0) + (play || 0)) / feedConfig.forYou.socialLogDivisor);
+
+// No more than N dreams from one author per sliding window of M items.
+function diversify(sorted) {
+  const { maxPerAuthorPerWindow: max, windowSize } = feedConfig.forYou.diversity;
+  const out = [];
+  const pool = [...sorted];
+  const windowCount = (author) => {
+    let c = 0;
+    for (let i = Math.max(0, out.length - windowSize); i < out.length; i++) {
+      if (out[i].user_id === author) c++;
+    }
+    return c;
+  };
+  while (pool.length) {
+    let idx = pool.findIndex(c => windowCount(c.user_id) < max);
+    if (idx === -1) idx = 0; // everything violates → place best to make progress
+    out.push(pool[idx]);
+    pool.splice(idx, 1);
+  }
+  return out;
+}
+
+function dedupe(lists) {
+  const seen = new Set();
+  const merged = [];
+  for (const list of lists) {
+    for (const d of list) {
+      if (!seen.has(d.id)) { seen.add(d.id); merged.push(d); }
+    }
+  }
+  return merged;
+}
+
+async function markSeen(userId, ids, pool) {
+  if (!ids.length) return;
+  const values = ids.map((_, i) => `($1, $${i + 2})`).join(',');
+  await pool.query(
+    `INSERT INTO dream_impressions (user_id, dream_id) VALUES ${values}
+     ON CONFLICT (user_id, dream_id) DO NOTHING`,
+    [userId, ...ids]
+  );
+}
+
+const strip = (d) => { const { embedding, ...rest } = d; return rest; };
+
+// ── PHASE 3 — cold start ────────────────────────────────────────────────────
+async function coldStart(viewer, userId, pool) {
+  const { rows } = await pool.query(`SELECT ${COLS} ${BASE} ORDER BY d.created_at DESC LIMIT 150`, [userId]);
+  const w = feedConfig.coldStart.weights;
+  const interests = new Set((viewer.interests || []).map(s => String(s).toLowerCase()));
+
+  const scored = rows.map(d => {
+    const tags = [...(d.symbols || []), ...(d.themes || [])].map(s => String(s).toLowerCase());
+    const hits = tags.filter(t => interests.has(t)).length;
+    const overlap = interests.size ? Math.min(1, hits / interests.size) : 0;
+    const score =
+      w.trending * socialScore(d.dreamt_count, d.play_count) +
+      w.recency * recencyScore(d.created_at) +
+      w.interestOverlap * overlap;
+    return { ...d, _score: score };
+  }).sort((a, b) => b._score - a._score);
+
+  return diversify(scored);
+}
+
+// ── PHASE 2 — warm path ─────────────────────────────────────────────────────
+async function warm(viewer, userId, pool) {
+  const cfg = feedConfig.forYou;
+  const c = cfg.candidates;
+  const tasteLit = `[${viewer.taste.join(',')}]`;
+
+  const [nn, follows, trending, explore, aff] = await Promise.all([
+    pool.query(
+      `SELECT ${COLS} ${BASE} AND d.embedding IS NOT NULL ORDER BY d.embedding <=> $2::vector LIMIT $3`,
+      [userId, tasteLit, c.nearestNeighbours]
+    ),
+    pool.query(
+      `SELECT ${COLS} ${BASE} AND d.user_id IN (SELECT following_id FROM follows WHERE follower_id = $1)
+       ORDER BY d.created_at DESC LIMIT $2`,
+      [userId, c.recentFromFollows]
+    ),
+    pool.query(
+      `SELECT ${COLS} ${BASE} AND d.created_at > NOW() - ($2 || ' hours')::interval
+       ORDER BY (COALESCE(d.dreamt_count,0) + COALESCE(d.play_count,0)) DESC, d.created_at DESC LIMIT $3`,
+      [userId, String(cfg.trendingWindowHours), c.trending]
+    ),
+    pool.query(
+      `SELECT ${COLS} ${BASE} AND d.user_id NOT IN (SELECT following_id FROM follows WHERE follower_id = $1)
+       ORDER BY RANDOM() LIMIT $2`,
+      [userId, c.exploration]
+    ),
+    loadAffinitySets(userId, pool),
+  ]);
+
+  const candidates = dedupe([nn.rows, follows.rows, trending.rows, explore.rows]).slice(0, c.total);
+  const w = cfg.weights;
+
+  const scored = candidates.map(d => {
+    const emb = parseVector(d.embedding);
+    const similarity = emb ? Math.max(0, cosine(emb, viewer.taste)) : 0;
+    const recency = recencyScore(d.created_at);
+    const social = socialScore(d.dreamt_count, d.play_count);
+    const affinity = aff.followed.has(d.user_id) ? cfg.affinity.follows
+      : aff.interacted.has(d.user_id) ? cfg.affinity.priorInteraction
+      : cfg.affinity.none;
+    const moodMatch = (viewer.dominantMood && d.mood === viewer.dominantMood)
+      ? cfg.moodMatch.match : cfg.moodMatch.mismatch;
+    const score =
+      w.similarity * similarity + w.recency * recency + w.social * social +
+      w.affinity * affinity + w.moodMatch * moodMatch;
+    return { ...d, _score: score };
+  }).sort((a, b) => b._score - a._score);
+
+  return diversify(scored);
+}
+
+// ── Entry point ─────────────────────────────────────────────────────────────
+async function buildForYouPage(userId, pool) {
+  const viewer = await loadViewer(userId, pool);
+  const cold = !viewer.taste || viewer.authored < feedConfig.coldStart.minAuthoredDreams;
+
+  let ranked = cold ? await coldStart(viewer, userId, pool) : await warm(viewer, userId, pool);
+
+  // Exclude blocked users (either direction)
+  const blocked = new Set(await getBlockedIds(userId, pool));
+  if (blocked.size) ranked = ranked.filter(d => !blocked.has(d.user_id));
+
+  const pageSize = feedConfig.forYou.pageSize;
+  const page = ranked.slice(0, pageSize);
+  const ids = page.map(d => d.id);
+
+  try { await markSeen(userId, ids, pool); }
+  catch (err) { logger.warn('markSeen failed', { error: err.message }); }
+
+  return { dreams: page.map(strip), hasMore: ranked.length > pageSize, cold };
+}
+
+module.exports = { buildForYouPage };

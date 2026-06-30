@@ -1,0 +1,337 @@
+const express = require('express');
+const router = express.Router();
+const { body, param, validationResult } = require('express-validator');
+const pool = require('../config/database');
+const redis = require('../config/redis');
+const { authenticateToken } = require('../middleware/auth');
+const { canonicalUsername, isReservedUsername, usernameChangeBlock } = require('../utils/username');
+const cloudinary = require('cloudinary').v2;
+cloudinary.config({
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET,
+});
+
+// GET /api/users/search?q=query — search users by username or full_name (public)
+router.get('/search', async (req, res, next) => {
+  try {
+    const q = (req.query.q || '').trim();
+    if (q.length < 1) return res.json({ users: [] });
+    const { rows } = await pool.query(
+      `SELECT id, username, full_name, avatar_url, bio, dream_streak
+       FROM users
+       WHERE public_profile = true AND (username ILIKE $1 OR full_name ILIKE $1)
+       ORDER BY
+         CASE WHEN username ILIKE $1 THEN 0 ELSE 1 END,
+         dream_streak DESC
+       LIMIT 15`,
+      [`${q}%`]
+    );
+    res.json({ users: rows });
+  } catch (err) { next(err); }
+});
+
+// GET /api/users/me — fresh current-user record (so the app reflects any
+// server-side changes, e.g. an admin editing this user's username/email).
+router.get('/me', authenticateToken, async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, username, email, full_name, avatar_url, dob, sex, country, height_cm, weight_kg,
+              account_status, dream_streak
+       FROM users WHERE id = $1`,
+      [req.user.id]
+    );
+    if (!rows[0]) return res.status(404).json({ error: 'User not found' });
+    res.json({ user: rows[0] });
+  } catch (err) { next(err); }
+});
+
+// GET /api/users/settings — the logged-in user's privacy/preference toggles
+router.get('/settings', authenticateToken, async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      'SELECT public_profile, show_in_feed, allow_matches, push_enabled FROM users WHERE id = $1',
+      [req.user.id]
+    );
+    if (!rows[0]) return res.status(404).json({ error: 'User not found' });
+    res.json({ settings: rows[0] });
+  } catch (err) { next(err); }
+});
+
+// PUT /api/users/settings — update any of the boolean preference toggles
+router.put('/settings', authenticateToken, async (req, res, next) => {
+  try {
+    const allowed = ['public_profile', 'show_in_feed', 'allow_matches', 'push_enabled'];
+    const updates = {};
+    for (const k of allowed) if (typeof req.body[k] === 'boolean') updates[k] = req.body[k];
+    if (!Object.keys(updates).length) return res.status(400).json({ error: 'No valid settings to update' });
+    const fields = Object.keys(updates);
+    const setClause = fields.map((f, i) => `${f} = $${i + 1}`).join(', ');
+    const { rows } = await pool.query(
+      `UPDATE users SET ${setClause}, updated_at = NOW() WHERE id = $${fields.length + 1}
+       RETURNING public_profile, show_in_feed, allow_matches, push_enabled`,
+      [...Object.values(updates), req.user.id]
+    );
+    res.json({ settings: rows[0] });
+  } catch (err) { next(err); }
+});
+
+router.get('/profile/:username', async (req, res, next) => {
+  try {
+    const { username } = req.params;
+    const cacheKey = `profile:${username}`;
+    const cached = await redis.get(cacheKey).catch(() => null);
+    if (cached) return res.json(cached);
+
+    const userResult = await pool.query(
+      'SELECT id, username, full_name, avatar_url, bio, links, dream_streak, created_at FROM users WHERE username = $1',
+      [username]
+    );
+
+    if (userResult.rows.length === 0) return res.status(404).json({ error: 'User not found' });
+
+    const user = userResult.rows[0];
+
+    // Anonymous posts must NOT appear on the author's public profile (would de-anonymize them).
+    const [dreamCount, dreams, follow] = await Promise.all([
+      pool.query('SELECT COUNT(*) FROM dreams WHERE user_id = $1 AND is_public = true AND is_anonymous = false', [user.id]),
+      pool.query(
+        'SELECT id, image_url, video_url, title, transcript, like_count, score, comment_count, is_public, is_anonymous, created_at FROM dreams WHERE user_id = $1 AND is_public = true AND is_anonymous = false ORDER BY created_at DESC LIMIT 30',
+        [user.id]
+      ),
+      pool.query(
+        `SELECT (SELECT COUNT(*) FROM follows WHERE following_id = $1)::int AS followers,
+                (SELECT COUNT(*) FROM follows WHERE follower_id  = $1)::int AS following`,
+        [user.id]
+      ),
+    ]);
+
+    const response = {
+      user: {
+        ...user,
+        dreamCount: parseInt(dreamCount.rows[0].count),
+        followers: follow.rows[0].followers,
+        following: follow.rows[0].following,
+      },
+      dreams: dreams.rows,
+    };
+
+    await redis.set(cacheKey, response, { ex: 900 }).catch(() => {});
+    res.json(response);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/users/:username/followers — users who follow :username
+router.get('/:username/followers', authenticateToken, async (req, res, next) => {
+  try {
+    const u = await pool.query('SELECT id FROM users WHERE username = $1', [req.params.username]);
+    if (!u.rows[0]) return res.status(404).json({ error: 'User not found' });
+    const { rows } = await pool.query(
+      `SELECT us.id, us.username, us.full_name, us.avatar_url, us.dream_streak
+       FROM follows f JOIN users us ON us.id = f.follower_id
+       WHERE f.following_id = $1
+       ORDER BY f.created_at DESC LIMIT 300`,
+      [u.rows[0].id]
+    );
+    res.json({ users: rows });
+  } catch (err) { next(err); }
+});
+
+// GET /api/users/:username/following — users :username follows
+router.get('/:username/following', authenticateToken, async (req, res, next) => {
+  try {
+    const u = await pool.query('SELECT id FROM users WHERE username = $1', [req.params.username]);
+    if (!u.rows[0]) return res.status(404).json({ error: 'User not found' });
+    const { rows } = await pool.query(
+      `SELECT us.id, us.username, us.full_name, us.avatar_url, us.dream_streak
+       FROM follows f JOIN users us ON us.id = f.following_id
+       WHERE f.follower_id = $1
+       ORDER BY f.created_at DESC LIMIT 300`,
+      [u.rows[0].id]
+    );
+    res.json({ users: rows });
+  } catch (err) { next(err); }
+});
+
+router.put(
+  '/profile',
+  authenticateToken,
+  [
+    body('username')
+      .optional()
+      .trim()
+      .escape()
+      .isLength({ min: 3, max: 50 })
+      .isAlphanumeric('en-US', { ignore: '_' })
+      .withMessage('Username must be 3-50 alphanumeric characters or underscores'),
+    body('language')
+      .optional()
+      .trim()
+      .escape()
+      .isIn(['hindi', 'english', 'tamil', 'telugu', 'bengali', 'marathi', 'kannada', 'malayalam'])
+      .withMessage('Invalid language'),
+    body('avatarUrl')
+      .optional()
+      .trim()
+      .isURL()
+      .isLength({ max: 500 })
+      .withMessage('Invalid avatar URL'),
+  ],
+  async (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg });
+
+    try {
+      const updates = {};
+      if (req.body.username  != null) updates.username   = req.body.username;
+      if (req.body.fullName  != null) updates.full_name  = req.body.fullName;
+      if (req.body.language  != null) updates.language   = req.body.language;
+      if (req.body.avatarUrl != null) updates.avatar_url = req.body.avatarUrl;
+      if (req.body.bio       != null) updates.bio        = req.body.bio;
+      if (req.body.links     != null) updates.links      = JSON.stringify(req.body.links);
+      if (req.body.dob       != null) updates.dob        = req.body.dob;
+      if (req.body.country   != null) updates.country    = req.body.country;
+      if (req.body.sex       != null) updates.sex        = req.body.sex;
+      if (req.body.heightCm  != null) updates.height_cm  = req.body.heightCm;
+      if (req.body.weightKg  != null) updates.weight_kg  = req.body.weightKg;
+
+      if (Object.keys(updates).length === 0) {
+        return res.status(400).json({ error: 'No fields to update' });
+      }
+
+      if (updates.username) {
+        // Normalize to lowercase so casing can't create distinct handles
+        const requested = String(updates.username).toLowerCase();
+        updates.username = requested;
+
+        const me = await pool.query('SELECT username, username_changed_at FROM users WHERE id = $1', [req.user.id]);
+        const current = me.rows[0] || {};
+
+        if (requested === current.username) {
+          // No actual change — don't touch it (avoids resetting the cooldown)
+          delete updates.username;
+        } else {
+          // 3) Reserved / famous names are off-limits
+          if (isReservedUsername(requested)) {
+            return res.status(403).json({ error: 'This username is reserved and cannot be used' });
+          }
+          // 1) Once-a-month rename limit
+          const block = usernameChangeBlock(current.username_changed_at);
+          if (block) {
+            return res.status(429).json({
+              error: `You can only change your username once a month. Try again in ${block.daysLeft} day${block.daysLeft === 1 ? '' : 's'} (on ${block.allowedAt.toISOString().slice(0, 10)}).`,
+              allowedAt: block.allowedAt,
+            });
+          }
+          // 2) No look-alikes: enforce exact + canonical uniqueness
+          const canon = canonicalUsername(requested);
+          const existing = await pool.query(
+            'SELECT id FROM users WHERE (username = $1 OR username_canonical = $2) AND id != $3',
+            [requested, canon, req.user.id]
+          );
+          if (existing.rows.length > 0) {
+            return res.status(409).json({ error: 'That username (or a look-alike) is already taken' });
+          }
+          updates.username_canonical = canon;
+          updates.username_changed_at = new Date();
+        }
+      }
+
+      // The username may have been dropped as a no-op above; if nothing's left, return current profile.
+      if (Object.keys(updates).length === 0) {
+        const { rows } = await pool.query(
+          'SELECT id, username, full_name, avatar_url, bio, links, language, dream_streak, dob, country, sex, height_cm, weight_kg FROM users WHERE id = $1',
+          [req.user.id]
+        );
+        return res.json({ user: rows[0] });
+      }
+
+      const fields = Object.keys(updates);
+      const values = Object.values(updates);
+      const setClause = fields.map((f, i) => `${f} = $${i + 1}`).join(', ');
+
+      const { rows } = await pool.query(
+        `UPDATE users SET ${setClause}, updated_at = NOW() WHERE id = $${fields.length + 1} RETURNING id, username, full_name, avatar_url, bio, links, language, dream_streak, dob, country, sex, height_cm, weight_kg`,
+        [...values, req.user.id]
+      );
+
+      await redis.del(`profile:${rows[0].username}`).catch(() => {});
+
+      res.json({ user: rows[0] });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// POST /api/users/upload-avatar — upload base64 image to Cloudinary
+router.post('/upload-avatar', authenticateToken, async (req, res, next) => {
+  try {
+    const { imageBase64 } = req.body;
+    if (!imageBase64) return res.status(400).json({ error: 'No image provided' });
+    const result = await cloudinary.uploader.upload(
+      `data:image/jpeg;base64,${imageBase64}`,
+      { folder: 'echo/avatars', transformation: [{ width: 400, height: 400, crop: 'fill', gravity: 'face' }] }
+    );
+    const { rows } = await pool.query(
+      'UPDATE users SET avatar_url = $1, updated_at = NOW() WHERE id = $2 RETURNING avatar_url',
+      [result.secure_url, req.user.id]
+    );
+    res.json({ avatarUrl: rows[0].avatar_url });
+  } catch (err) { next(err); }
+});
+
+// GET /api/users/my-dreams — user's own posted dreams with stats
+router.get('/my-dreams', authenticateToken, async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT d.id, d.title, d.transcript, d.image_url, d.video_url, d.mood, d.score,
+              d.like_count, d.is_public, d.is_anonymous, d.comment_count, d.created_at
+       FROM dreams d
+       WHERE d.user_id = $1
+       ORDER BY d.created_at DESC`,
+      [req.user.id]
+    );
+    res.json({ dreams: rows });
+  } catch (err) { next(err); }
+});
+
+// POST /api/users/:id/block — block a user (UGC policy); also severs follows
+router.post('/:id/block', authenticateToken, param('id').isUUID(), async (req, res, next) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ error: 'Invalid user ID' });
+  try {
+    const blockerId = req.user.id, blockedId = req.params.id;
+    if (blockerId === blockedId) return res.status(400).json({ error: 'Cannot block yourself' });
+    await pool.query('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [blockerId, blockedId]);
+    await pool.query(
+      'DELETE FROM follows WHERE (follower_id = $1 AND following_id = $2) OR (follower_id = $2 AND following_id = $1)',
+      [blockerId, blockedId]
+    );
+    res.json({ blocked: true });
+  } catch (err) { next(err); }
+});
+
+// DELETE /api/users/:id/block — unblock
+router.delete('/:id/block', authenticateToken, param('id').isUUID(), async (req, res, next) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ error: 'Invalid user ID' });
+  try {
+    await pool.query('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [req.user.id, req.params.id]);
+    res.json({ blocked: false });
+  } catch (err) { next(err); }
+});
+
+router.delete('/account', authenticateToken, async (req, res, next) => {
+  try {
+    await pool.query('DELETE FROM users WHERE id = $1', [req.user.id]);
+    res.clearCookie('refreshToken');
+    res.json({ message: 'Account deleted successfully' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+module.exports = router;

@@ -1,0 +1,62 @@
+# ─── Dependencies ─────────────────────────────────────────────
+node_modules/
+**/node_modules/
+.pnp
+.pnp.js
+
+# ─── Secrets & credentials (NEVER commit) ─────────────────────
+.env
+.env.*
+!.env.example
+**/firebase-service-account.json
+**/*service-account*.json
+*.pem
+*.key
+*.mobileprovision
+
+# ─── Logs ─────────────────────────────────────────────────────
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+build-log.txt
+release-build.log
+
+# ─── Expo / Metro ─────────────────────────────────────────────
+.expo/
+**/.expo/
+dist/
+web-build/
+mobile/dist/
+*.tsbuildinfo
+
+# ─── React Native / Android build artifacts ───────────────────
+mobile/android/build/
+mobile/android/app/build/
+mobile/android/.gradle/
+mobile/android/.cxx/
+mobile/android/local.properties
+mobile/android/gradle/**/*.jar
+# keep the shared debug keystore, ignore any others
+*.keystore
+*.jks
+!mobile/android/app/debug.keystore
+*.hprof
+*.aab
+*.apk
+
+# ─── iOS (if added later) ─────────────────────────────────────
+mobile/ios/Pods/
+mobile/ios/build/
+
+# ─── OS / editor cruft ────────────────────────────────────────
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+
+# ─── Root scratch / debug dumps ───────────────────────────────
+/*.xml
+/_full.png
+/_shot.png

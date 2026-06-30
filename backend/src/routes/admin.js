@@ -1,0 +1,1154 @@
+const express = require('express');
+const router = express.Router();
+const { body, validationResult } = require('express-validator');
+const bcrypt = require('bcrypt');
+const { v4: uuidv4 } = require('uuid');
+const isDevDB = !process.env.DATABASE_URL || process.env.DATABASE_URL.includes('[password]') || process.env.DATABASE_URL.includes('[project]');
+const pool = isDevDB ? require('../config/devDatabase') : require('../config/database');
+const DEV_MODE = process.env.NODE_ENV === 'development';
+const redis = DEV_MODE ? require('../config/devRedis') : require('../config/redis');
+const { authenticateAdmin, requireRole } = require('../middleware/adminAuth');
+const { getSettings, invalidate } = require('../services/appSettings');
+const { canonicalUsername, isReservedUsername } = require('../utils/username');
+const { logAudit } = require('../services/auditService');
+const { emitToUser, emitToAdmin, emitToStaff } = require('../socket');
+const logger = require('../config/logger');
+
+// Every route below requires a valid admin token.
+router.use(authenticateAdmin);
+
+// Role tiers: superadmin/admin use the full admin console; 'manager' is the
+// restricted management team. adminOnly blocks managers from sensitive ops.
+const ADMIN_ROLES = ['superadmin', 'admin'];
+const adminOnly = requireRole('superadmin', 'admin');
+
+// ── current admin ───────────────────────────────────────────────────────────
+router.get('/me', async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      'SELECT id, username, email, full_name, role, is_active, last_login_at, created_at, totp_enabled FROM admins WHERE id = $1',
+      [req.admin.id]
+    );
+    res.json({ admin: rows[0] || req.admin });
+  } catch (_) { res.json({ admin: req.admin }); }
+});
+
+// ═══════════════════════════════ MANAGEMENT ═════════════════════════════════
+
+// List / search users
+router.get('/users', async (req, res, next) => {
+  try {
+    const page = Math.max(1, parseInt(req.query.page) || 1);
+    const limit = 25;
+    const offset = (page - 1) * limit;
+    const q = (req.query.search || '').trim();
+    const params = [];
+    let where = '';
+    if (q) {
+      params.push(`%${q}%`);
+      where = `WHERE u.username ILIKE $1 OR u.email ILIKE $1 OR u.full_name ILIKE $1`;
+    }
+    const { rows } = await pool.query(
+      `SELECT u.id, u.username, u.email, u.full_name, u.avatar_url, u.account_status,
+              u.banned_until, u.ban_reason, u.ai_daily_limit, u.created_at,
+              (SELECT COUNT(*) FROM dreams d WHERE d.user_id = u.id) AS dream_count
+       FROM users u
+       ${where}
+       ORDER BY u.created_at DESC
+       LIMIT ${limit} OFFSET ${offset}`,
+      params
+    );
+    res.json({ users: rows, page, hasMore: rows.length === limit });
+  } catch (err) { next(err); }
+});
+
+// User detail
+router.get('/users/:id', async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, username, email, full_name, avatar_url, account_status, banned_until,
+              ban_reason, ai_daily_limit, dream_streak, country, created_at
+       FROM users WHERE id = $1`,
+      [req.params.id]
+    );
+    if (!rows[0]) return res.status(404).json({ error: 'User not found' });
+    const dreams = await pool.query(
+      'SELECT id, title, is_public, like_count, created_at FROM dreams WHERE user_id = $1 ORDER BY created_at DESC LIMIT 10',
+      [req.params.id]
+    );
+    const counts = await pool.query(
+      `SELECT
+         (SELECT COUNT(*) FROM dreams WHERE user_id = $1) AS dreams,
+         (SELECT COUNT(*) FROM follows WHERE following_id = $1) AS followers,
+         (SELECT COUNT(*) FROM reports WHERE reported_user_id = $1) AS reports_against`,
+      [req.params.id]
+    ).catch(() => ({ rows: [{ dreams: 0, followers: 0, reports_against: 0 }] }));
+    res.json({ user: rows[0], recentDreams: dreams.rows, counts: counts.rows[0] });
+  } catch (err) { next(err); }
+});
+
+// Ban (temp or permanent)
+router.post('/users/:id/ban', async (req, res, next) => {
+  try {
+    const { type, days, reason } = req.body; // type: 'temp' | 'perm'
+    if (!['temp', 'perm'].includes(type)) return res.status(400).json({ error: 'type must be temp or perm' });
+    // Management team may only issue temporary bans.
+    if (type === 'perm' && !ADMIN_ROLES.includes(req.admin.role)) {
+      return res.status(403).json({ error: 'Only admins can permanently ban users' });
+    }
+    let status, until = null;
+    if (type === 'perm') {
+      status = 'perm_banned';
+    } else {
+      const d = Math.max(1, parseInt(days) || 7);
+      until = new Date(Date.now() + d * 24 * 60 * 60 * 1000);
+      status = 'temp_banned';
+    }
+    const { rows } = await pool.query(
+      `UPDATE users SET account_status = $1, banned_until = $2, ban_reason = $3
+       WHERE id = $4 RETURNING id, username, account_status, banned_until, ban_reason`,
+      [status, until, (reason || '').slice(0, 500), req.params.id]
+    );
+    if (!rows[0]) return res.status(404).json({ error: 'User not found' });
+    logAudit(req.admin, type === 'perm' ? 'ban_permanent' : 'ban_temp', { targetType: 'user', targetId: req.params.id, detail: `@${rows[0].username}${reason ? ` — ${reason}` : ''}` });
+    res.json({ user: rows[0] });
+  } catch (err) { next(err); }
+});
+
+// Unban
+router.post('/users/:id/unban', async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      `UPDATE users SET account_status = 'active', banned_until = NULL, ban_reason = NULL
+       WHERE id = $1 RETURNING id, username, account_status`,
+      [req.params.id]
+    );
+    if (!rows[0]) return res.status(404).json({ error: 'User not found' });
+    logAudit(req.admin, 'unban', { targetType: 'user', targetId: req.params.id, detail: `@${rows[0].username}` });
+    res.json({ user: rows[0] });
+  } catch (err) { next(err); }
+});
+
+// Edit a user's credentials (username / email / password) — admins only
+router.put('/users/:id/credentials', adminOnly,
+  [
+    body('username').optional().trim().isLength({ min: 3, max: 30 }).matches(/^[a-z0-9_]+$/).withMessage('Username: lowercase letters, numbers, underscores only (no spaces)'),
+    body('email').optional().isEmail().normalizeEmail().withMessage('Enter a valid email'),
+    body('password').optional().isLength({ min: 8 }).withMessage('Password must be at least 8 characters'),
+  ],
+  async (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg });
+    try {
+      const id = req.params.id;
+      const updates = {};
+      if (req.body.username != null) {
+        const uname = req.body.username.toLowerCase();
+        if (isReservedUsername(uname)) return res.status(403).json({ error: 'That username is reserved' });
+        const canon = canonicalUsername(uname);
+        const dupe = await pool.query('SELECT id FROM users WHERE (username = $1 OR username_canonical = $2) AND id <> $3', [uname, canon, id]);
+        if (dupe.rows.length) return res.status(409).json({ error: 'That username (or a look-alike) is already taken' });
+        updates.username = uname;
+        updates.username_canonical = canon;
+      }
+      if (req.body.email != null) {
+        const dupe = await pool.query('SELECT id FROM users WHERE email = $1 AND id <> $2', [req.body.email, id]);
+        if (dupe.rows.length) return res.status(409).json({ error: 'Email already in use' });
+        updates.email = req.body.email;
+      }
+      if (req.body.password) updates.password_hash = await bcrypt.hash(req.body.password, 12);
+      if (!Object.keys(updates).length) return res.status(400).json({ error: 'Nothing to update' });
+
+      const fields = Object.keys(updates);
+      const setClause = fields.map((f, i) => `${f} = $${i + 1}`).join(', ');
+      const { rows } = await pool.query(
+        `UPDATE users SET ${setClause}, updated_at = NOW() WHERE id = $${fields.length + 1}
+         RETURNING id, username, email, full_name`,
+        [...Object.values(updates), id]
+      );
+      if (!rows[0]) return res.status(404).json({ error: 'User not found' });
+      // If the password changed, invalidate refresh sessions.
+      if (updates.password_hash) await redis.del(`refresh:${id}`).catch(() => {});
+      logAudit(req.admin, 'edit_user_credentials', { targetType: 'user', targetId: id, detail: Object.keys(updates).filter((k) => k !== 'username_canonical').join(', ') });
+      res.json({ user: rows[0] });
+    } catch (err) { next(err); }
+  }
+);
+
+// Set per-user AI daily limit (null = use app default) — admins only
+router.post('/users/:id/ai-limit', adminOnly, async (req, res, next) => {
+  try {
+    let { limit } = req.body;
+    limit = limit === null || limit === '' ? null : Math.max(0, parseInt(limit));
+    if (limit !== null && Number.isNaN(limit)) return res.status(400).json({ error: 'Invalid limit' });
+    const { rows } = await pool.query(
+      'UPDATE users SET ai_daily_limit = $1 WHERE id = $2 RETURNING id, username, ai_daily_limit',
+      [limit, req.params.id]
+    );
+    if (!rows[0]) return res.status(404).json({ error: 'User not found' });
+    logAudit(req.admin, 'set_ai_limit', { targetType: 'user', targetId: req.params.id, detail: `@${rows[0].username} → ${limit === null ? 'default' : limit}` });
+    res.json({ user: rows[0] });
+  } catch (err) { next(err); }
+});
+
+// Delete a user
+router.delete('/users/:id', requireRole('superadmin', 'admin'), async (req, res, next) => {
+  try {
+    const { rowCount } = await pool.query('DELETE FROM users WHERE id = $1', [req.params.id]);
+    if (!rowCount) return res.status(404).json({ error: 'User not found' });
+    logAudit(req.admin, 'delete_user', { targetType: 'user', targetId: req.params.id });
+    res.json({ deleted: true });
+  } catch (err) { next(err); }
+});
+
+// Create a new user (admin-issued credentials)
+router.post('/users',
+  [
+    body('username').trim().isLength({ min: 3, max: 30 }).matches(/^[a-z0-9_]+$/).withMessage('Username: lowercase letters, numbers, underscores only (no spaces)'),
+    body('email').isEmail().normalizeEmail().withMessage('Enter a valid email'),
+    body('password').isLength({ min: 8 }).withMessage('Password must be at least 8 characters'),
+  ],
+  async (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg });
+    try {
+      const { username, email, password, fullName } = req.body;
+      const canon = canonicalUsername(username);
+      const dupe = await pool.query(
+        'SELECT id FROM users WHERE email=$1 OR username=$2 OR username_canonical=$3',
+        [email, username, canon]
+      );
+      if (dupe.rows.length) return res.status(409).json({ error: 'Email or username (or look-alike) already taken' });
+      const hash = await bcrypt.hash(password, 12);
+      const { rows } = await pool.query(
+        `INSERT INTO users (id, email, password_hash, full_name, username, username_canonical, email_verified)
+         VALUES ($1,$2,$3,$4,$5,$6,true)
+         RETURNING id, username, email, full_name, created_at`,
+        [uuidv4(), email, hash, fullName || username, username, canon]
+      );
+      logAudit(req.admin, 'create_user', { targetType: 'user', targetId: rows[0].id, detail: `@${rows[0].username}` });
+      res.status(201).json({ user: rows[0] });
+    } catch (err) { next(err); }
+  }
+);
+
+// ═══════════════════════════════ DASHBOARD ══════════════════════════════════
+
+router.get('/dashboard', async (req, res, next) => {
+  try {
+    const [totals, ratings, bugs, settings, coins, push, revenue] = await Promise.all([
+      pool.query(`SELECT
+        (SELECT COUNT(*) FROM users) AS total_users,
+        (SELECT COUNT(*) FROM users WHERE created_at > NOW() - INTERVAL '7 days') AS new_users_7d,
+        (SELECT COUNT(*) FROM users WHERE created_at > NOW() - INTERVAL '24 hours') AS new_users_24h,
+        (SELECT COUNT(*) FROM dreams) AS total_dreams,
+        (SELECT COUNT(*) FROM dreams WHERE is_public = true) AS public_dreams,
+        (SELECT COUNT(*) FROM users WHERE account_status <> 'active') AS banned_users`),
+      pool.query('SELECT COUNT(*) AS n, COALESCE(AVG(rating),0) AS avg FROM app_ratings'),
+      pool.query("SELECT COUNT(*) AS open FROM bug_reports WHERE status = 'open'"),
+      getSettings(),
+      pool.query('SELECT COALESCE(SUM(balance),0)::bigint AS circulation, COUNT(*) FILTER (WHERE balance > 0)::int AS holders FROM wallets').catch(() => ({ rows: [{ circulation: 0, holders: 0 }] })),
+      pool.query("SELECT COUNT(*)::int AS audience FROM users WHERE push_enabled = true AND expo_push_token IS NOT NULL").catch(() => ({ rows: [{ audience: 0 }] })),
+      pool.query(`SELECT COALESCE(SUM(p.price_cents),0)::bigint AS total_cents,
+                         COALESCE(SUM(p.price_cents) FILTER (WHERE t.created_at > NOW() - INTERVAL '7 days'),0)::bigint AS week_cents,
+                         COUNT(*)::int AS purchases
+                  FROM transactions t JOIN coin_packs p ON p.id::text = t.reference_id
+                  WHERE t.type = 'purchase'`).catch(() => ({ rows: [{ total_cents: 0, week_cents: 0, purchases: 0 }] })),
+    ]);
+    const mem = process.memoryUsage();
+    res.json({
+      totals: totals.rows[0],
+      ratings: { count: Number(ratings.rows[0].n), average: Number(ratings.rows[0].avg).toFixed(2) },
+      bugs: { open: Number(bugs.rows[0].open) },
+      coins: { circulation: Number(coins.rows[0].circulation), holders: coins.rows[0].holders },
+      push: { audience: push.rows[0].audience },
+      revenue: { totalCents: Number(revenue.rows[0].total_cents), weekCents: Number(revenue.rows[0].week_cents), purchases: revenue.rows[0].purchases },
+      health: {
+        status: 'ok',
+        uptimeSec: Math.round(process.uptime()),
+        memMB: Math.round(mem.rss / 1024 / 1024),
+        nodeEnv: process.env.NODE_ENV || 'development',
+      },
+      settings,
+    });
+  } catch (err) { next(err); }
+});
+
+router.get('/settings', async (req, res, next) => {
+  try { res.json({ settings: await getSettings() }); } catch (err) { next(err); }
+});
+
+router.put('/settings', adminOnly, async (req, res, next) => {
+  try {
+    const allowed = ['maintenance_mode', 'app_enabled', 'maintenance_message', 'default_ai_daily_limit'];
+    const updates = {};
+    for (const k of allowed) if (req.body[k] !== undefined) updates[k] = req.body[k];
+    if (!Object.keys(updates).length) return res.status(400).json({ error: 'No settings to update' });
+    const fields = Object.keys(updates);
+    const setClause = fields.map((f, i) => `${f} = $${i + 1}`).join(', ');
+    const { rows } = await pool.query(
+      `UPDATE app_settings SET ${setClause}, updated_at = NOW() WHERE id = 1 RETURNING *`,
+      Object.values(updates)
+    );
+    invalidate();
+    logAudit(req.admin, 'update_settings', { targetType: 'settings', detail: JSON.stringify(updates).slice(0, 300) });
+    res.json({ settings: rows[0] });
+  } catch (err) { next(err); }
+});
+
+// Bug reports
+router.get('/bugs', async (req, res, next) => {
+  try {
+    const status = req.query.status;
+    const params = [];
+    let where = '';
+    if (status) { params.push(status); where = 'WHERE b.status = $1'; }
+    const { rows } = await pool.query(
+      `SELECT b.id, b.title, b.description, b.status, b.created_at, u.username
+       FROM bug_reports b LEFT JOIN users u ON u.id = b.user_id
+       ${where} ORDER BY b.created_at DESC LIMIT 100`,
+      params
+    );
+    res.json({ bugs: rows });
+  } catch (err) { next(err); }
+});
+
+router.put('/bugs/:id', async (req, res, next) => {
+  try {
+    const { status } = req.body;
+    if (!['open', 'in_progress', 'resolved'].includes(status)) return res.status(400).json({ error: 'Invalid status' });
+    const { rows } = await pool.query('UPDATE bug_reports SET status = $1 WHERE id = $2 RETURNING *', [status, req.params.id]);
+    if (!rows[0]) return res.status(404).json({ error: 'Not found' });
+    res.json({ bug: rows[0] });
+  } catch (err) { next(err); }
+});
+
+// ═══════════════════════════════ ANALYTICS ══════════════════════════════════
+
+router.get('/analytics', async (req, res, next) => {
+  try {
+    const [signups, dreamsDaily, ratingDist, topDreams] = await Promise.all([
+      pool.query(`SELECT to_char(date_trunc('day', created_at), 'YYYY-MM-DD') AS day, COUNT(*) AS n
+                  FROM users WHERE created_at > NOW() - INTERVAL '14 days'
+                  GROUP BY 1 ORDER BY 1`),
+      pool.query(`SELECT to_char(date_trunc('day', created_at), 'YYYY-MM-DD') AS day, COUNT(*) AS n
+                  FROM dreams WHERE created_at > NOW() - INTERVAL '14 days'
+                  GROUP BY 1 ORDER BY 1`),
+      pool.query('SELECT rating, COUNT(*) AS n FROM app_ratings GROUP BY rating ORDER BY rating'),
+      pool.query(`SELECT d.id, d.title, d.like_count, u.username
+                  FROM dreams d JOIN users u ON u.id = d.user_id
+                  WHERE d.is_public = true ORDER BY d.like_count DESC NULLS LAST LIMIT 10`),
+    ]);
+    res.json({
+      signups: signups.rows,
+      dreamsDaily: dreamsDaily.rows,
+      ratingDistribution: ratingDist.rows,
+      topDreams: topDreams.rows,
+    });
+  } catch (err) { next(err); }
+});
+
+// ═══════════════════════════ CHAT — USER SUPPORT ════════════════════════════
+
+router.get('/support/threads', async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT u.id AS user_id, u.username, u.avatar_url,
+              last.body AS last_body, last.created_at AS last_at, last.sender AS last_sender,
+              (SELECT COUNT(*) FROM support_messages m2 WHERE m2.user_id = u.id AND m2.sender = 'user' AND m2.read_by_admin = false) AS unread
+       FROM (SELECT DISTINCT user_id FROM support_messages) t
+       JOIN users u ON u.id = t.user_id
+       JOIN LATERAL (SELECT body, created_at, sender FROM support_messages m WHERE m.user_id = u.id ORDER BY created_at DESC LIMIT 1) last ON true
+       ORDER BY last.created_at DESC`
+    );
+    res.json({ threads: rows });
+  } catch (err) { next(err); }
+});
+
+router.get('/support/threads/:userId', async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      'SELECT id, sender, body, created_at FROM support_messages WHERE user_id = $1 ORDER BY created_at ASC LIMIT 500',
+      [req.params.userId]
+    );
+    await pool.query('UPDATE support_messages SET read_by_admin = true WHERE user_id = $1 AND sender = $2', [req.params.userId, 'user']);
+    res.json({ messages: rows });
+  } catch (err) { next(err); }
+});
+
+router.post('/support/threads/:userId', async (req, res, next) => {
+  try {
+    const body = (req.body.body || '').trim();
+    if (!body) return res.status(400).json({ error: 'Message required' });
+    const { rows } = await pool.query(
+      `INSERT INTO support_messages (user_id, admin_id, sender, body, read_by_admin)
+       VALUES ($1, $2, 'admin', $3, true) RETURNING id, sender, body, created_at`,
+      [req.params.userId, req.admin.id, body.slice(0, 2000)]
+    );
+    emitToUser(req.params.userId, 'support:new', { message: rows[0] });
+    require('../services/pushService').pushToUser(req.params.userId, {
+      title: 'ECHO Support',
+      body: body.slice(0, 178),
+      data: { type: 'support' },
+    }).catch(() => {});
+    res.status(201).json({ message: rows[0] });
+  } catch (err) { next(err); }
+});
+
+// ═══════════════════════════ CHAT — STAFF ROOM ══════════════════════════════
+
+router.get('/staff/messages', async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT s.id, s.body, s.created_at, a.username AS admin_username, s.admin_id
+       FROM staff_messages s LEFT JOIN admins a ON a.id = s.admin_id
+       ORDER BY s.created_at ASC LIMIT 500`
+    );
+    res.json({ messages: rows });
+  } catch (err) { next(err); }
+});
+
+router.post('/staff/messages', async (req, res, next) => {
+  try {
+    const body = (req.body.body || '').trim();
+    if (!body) return res.status(400).json({ error: 'Message required' });
+    const { rows } = await pool.query(
+      `INSERT INTO staff_messages (admin_id, body) VALUES ($1, $2)
+       RETURNING id, body, created_at`,
+      [req.admin.id, body.slice(0, 2000)]
+    );
+    const staffMsg = { ...rows[0], admin_username: req.admin.username, admin_id: req.admin.id };
+    emitToStaff('staff:new', { message: staffMsg });
+    res.status(201).json({ message: staffMsg });
+  } catch (err) { next(err); }
+});
+
+// ═══════════════════════════════ PROFILE ════════════════════════════════════
+
+// Update own profile (full name / username / email)
+router.put('/profile',
+  [
+    body('username').optional().trim().isLength({ min: 3, max: 50 }).matches(/^[a-z0-9_]+$/),
+    body('email').optional().isEmail().normalizeEmail(),
+    body('fullName').optional().trim().isLength({ max: 100 }),
+  ],
+  async (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg });
+    try {
+      const updates = {};
+      if (req.body.username != null) updates.username = req.body.username.toLowerCase();
+      if (req.body.email != null) updates.email = req.body.email;
+      if (req.body.fullName != null) updates.full_name = req.body.fullName;
+      if (!Object.keys(updates).length) return res.status(400).json({ error: 'Nothing to update' });
+
+      // Uniqueness against other admins
+      if (updates.username || updates.email) {
+        const dupe = await pool.query(
+          'SELECT id FROM admins WHERE id <> $1 AND (username = $2 OR email = $3)',
+          [req.admin.id, updates.username || '', updates.email || '']
+        );
+        if (dupe.rows.length) return res.status(409).json({ error: 'Username or email already in use' });
+      }
+
+      const fields = Object.keys(updates);
+      const setClause = fields.map((f, i) => `${f} = $${i + 1}`).join(', ');
+      const { rows } = await pool.query(
+        `UPDATE admins SET ${setClause} WHERE id = $${fields.length + 1}
+         RETURNING id, username, email, full_name, role`,
+        [...Object.values(updates), req.admin.id]
+      );
+      logAudit(req.admin, 'update_own_profile', { targetType: 'admin', targetId: req.admin.id });
+      res.json({ admin: rows[0] });
+    } catch (err) { next(err); }
+  }
+);
+
+// Change own password
+router.post('/profile/password',
+  [body('newPassword').isLength({ min: 8 })],
+  async (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ error: 'New password must be at least 8 characters' });
+    try {
+      const { currentPassword, newPassword } = req.body;
+      const { rows } = await pool.query('SELECT password_hash FROM admins WHERE id = $1', [req.admin.id]);
+      if (!rows[0]) return res.status(404).json({ error: 'Admin not found' });
+      const ok = await bcrypt.compare(currentPassword || '', rows[0].password_hash);
+      if (!ok) return res.status(401).json({ error: 'Current password is incorrect' });
+      const hash = await bcrypt.hash(newPassword, 12);
+      await pool.query('UPDATE admins SET password_hash = $1 WHERE id = $2', [hash, req.admin.id]);
+      logger.info('Admin changed own password', { admin: req.admin.username });
+      res.json({ ok: true });
+    } catch (err) { next(err); }
+  }
+);
+
+// ═══════════════════════════════ MODERATION ═════════════════════════════════
+
+// List reports (reported + AI-flagged content)
+router.get('/reports', async (req, res, next) => {
+  try {
+    const status = req.query.status || 'pending';
+    const page = Math.max(1, parseInt(req.query.page) || 1);
+    const limit = 30;
+    const offset = (page - 1) * limit;
+    const { rows } = await pool.query(
+      `SELECT r.id, r.reason, r.status, r.created_at,
+              r.dream_id, d.title AS dream_title, d.transcript, d.is_public, d.image_url,
+              r.comment_id, c.content AS comment_content,
+              CASE WHEN r.comment_id IS NOT NULL THEN 'comment' ELSE 'dream' END AS kind,
+              ru.username AS reported_username, ru.id AS reported_user_id, ru.account_status,
+              rep.username AS reporter_username
+       FROM reports r
+       LEFT JOIN dreams d ON d.id = r.dream_id
+       LEFT JOIN comments c ON c.id = r.comment_id
+       LEFT JOIN users ru ON ru.id = r.reported_user_id
+       LEFT JOIN users rep ON rep.id = r.reporter_id
+       WHERE ($1 = 'all' OR r.status = $1)
+       ORDER BY r.created_at DESC LIMIT ${limit} OFFSET ${offset}`,
+      [status]
+    );
+    res.json({ reports: rows, page, hasMore: rows.length === limit });
+  } catch (err) { next(err); }
+});
+
+// Dismiss a report (content is fine)
+router.post('/reports/:id/dismiss', async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      "UPDATE reports SET status = 'reviewed' WHERE id = $1 RETURNING id, status",
+      [req.params.id]
+    );
+    if (!rows[0]) return res.status(404).json({ error: 'Report not found' });
+    logAudit(req.admin, 'dismiss_report', { targetType: 'report', targetId: req.params.id });
+    res.json({ report: rows[0] });
+  } catch (err) { next(err); }
+});
+
+// Take down the reported dream (unpublish) and mark the report actioned
+router.post('/reports/:id/remove-dream', async (req, res, next) => {
+  try {
+    const r = await pool.query('SELECT dream_id FROM reports WHERE id = $1', [req.params.id]);
+    if (!r.rows[0]) return res.status(404).json({ error: 'Report not found' });
+    if (r.rows[0].dream_id) {
+      await pool.query('UPDATE dreams SET is_public = false WHERE id = $1', [r.rows[0].dream_id]);
+    }
+    await pool.query("UPDATE reports SET status = 'actioned' WHERE id = $1", [req.params.id]);
+    logAudit(req.admin, 'remove_dream', { targetType: 'dream', targetId: r.rows[0].dream_id });
+    res.json({ ok: true });
+  } catch (err) { next(err); }
+});
+
+// Take down the reported comment (delete it) and mark the report actioned
+router.post('/reports/:id/remove-comment', async (req, res, next) => {
+  try {
+    const r = await pool.query('SELECT comment_id FROM reports WHERE id = $1', [req.params.id]);
+    if (!r.rows[0]) return res.status(404).json({ error: 'Report not found' });
+    if (r.rows[0].comment_id) {
+      await pool.query('DELETE FROM comments WHERE id = $1', [r.rows[0].comment_id]);
+    }
+    await pool.query("UPDATE reports SET status = 'actioned' WHERE id = $1", [req.params.id]);
+    logAudit(req.admin, 'remove_comment', { targetType: 'comment', targetId: r.rows[0].comment_id });
+    res.json({ ok: true });
+  } catch (err) { next(err); }
+});
+
+// Remove the reported content AND ban its author in one action
+router.post('/reports/:id/remove-and-ban', async (req, res, next) => {
+  try {
+    const banType = req.body.banType === 'perm' ? 'perm' : 'temp';
+    if (banType === 'perm' && !ADMIN_ROLES.includes(req.admin.role)) {
+      return res.status(403).json({ error: 'Only admins can permanently ban users' });
+    }
+    const r = await pool.query('SELECT dream_id, comment_id, reported_user_id FROM reports WHERE id = $1', [req.params.id]);
+    if (!r.rows[0]) return res.status(404).json({ error: 'Report not found' });
+    const { dream_id, comment_id, reported_user_id } = r.rows[0];
+    // Take down the content
+    if (comment_id) await pool.query('DELETE FROM comments WHERE id = $1', [comment_id]);
+    else if (dream_id) await pool.query('UPDATE dreams SET is_public = false WHERE id = $1', [dream_id]);
+    // Ban the author
+    if (reported_user_id) {
+      if (banType === 'perm') {
+        await pool.query("UPDATE users SET account_status='perm_banned', ban_reason=$2 WHERE id=$1", [reported_user_id, 'Reported content removed']);
+      } else {
+        const until = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+        await pool.query("UPDATE users SET account_status='temp_banned', banned_until=$2, ban_reason=$3 WHERE id=$1", [reported_user_id, until, 'Reported content removed']);
+      }
+    }
+    await pool.query("UPDATE reports SET status = 'actioned' WHERE id = $1", [req.params.id]);
+    logAudit(req.admin, 'remove_and_ban', { targetType: 'user', targetId: reported_user_id, detail: `${banType} ban + removed ${comment_id ? 'comment' : 'dream'}` });
+    res.json({ ok: true });
+  } catch (err) { next(err); }
+});
+
+// ═══════════════════════════════ AUDIT LOG ══════════════════════════════════
+
+router.get('/audit', async (req, res, next) => {
+  try {
+    const search = (req.query.search || '').trim();
+    const page = Math.max(1, parseInt(req.query.page) || 1);
+    const limit = 30;
+    const offset = (page - 1) * limit;
+    const params = [];
+    let where = '';
+    if (search) {
+      params.push(`%${search}%`);
+      where = 'WHERE admin_username ILIKE $1 OR action ILIKE $1 OR detail ILIKE $1';
+    }
+    const { rows } = await pool.query(
+      `SELECT id, admin_username, action, target_type, target_id, detail, created_at
+       FROM admin_audit_log ${where} ORDER BY created_at DESC LIMIT ${limit} OFFSET ${offset}`,
+      params
+    );
+    res.json({ entries: rows, page, hasMore: rows.length === limit });
+  } catch (err) { next(err); }
+});
+
+// ═══════════════════════════════ BROADCAST ══════════════════════════════════
+
+// Send an announcement to every user (fans out into their notifications) — admins only
+router.post('/broadcast', adminOnly,
+  [body('message').trim().isLength({ min: 1, max: 1000 })],
+  async (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ error: 'Message is required (max 1000 chars)' });
+    try {
+      const { title, message } = req.body;
+      const full = title ? `${title}\n${message}` : message;
+      const fan = await pool.query(
+        `INSERT INTO notifications (user_id, type, message)
+         SELECT id, 'announcement', $1 FROM users RETURNING 1`,
+        [full]
+      );
+      const recipients = fan.rowCount;
+      const { rows } = await pool.query(
+        `INSERT INTO broadcasts (admin_id, title, message, recipients)
+         VALUES ($1, $2, $3, $4) RETURNING id, title, message, recipients, created_at`,
+        [req.admin.id, (title || '').slice(0, 140), message, recipients]
+      );
+      // Fire-and-forget push to every registered device
+      require('../services/pushService').pushToAll({
+        title: title || 'ECHO',
+        body: message.slice(0, 178),
+        data: { type: 'announcement' },
+      }).catch(() => {});
+      logAudit(req.admin, 'broadcast', { targetType: 'broadcast', targetId: rows[0].id, detail: `${recipients} recipients — ${message.slice(0, 120)}` });
+      res.status(201).json({ broadcast: rows[0] });
+    } catch (err) { next(err); }
+  }
+);
+
+// Recent broadcasts
+router.get('/broadcasts', async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT b.id, b.title, b.message, b.recipients, b.created_at, a.username AS admin_username
+       FROM broadcasts b LEFT JOIN admins a ON a.id = b.admin_id
+       ORDER BY b.created_at DESC LIMIT 30`
+    );
+    res.json({ broadcasts: rows });
+  } catch (err) { next(err); }
+});
+
+// ═══════════════════════════ STAFF MANAGEMENT ═══════════════════════════════
+// Admins create & manage staff (management team = role 'manager').
+const staffMgmt = requireRole('superadmin', 'admin');
+
+router.get('/staff', staffMgmt, async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      'SELECT id, username, email, full_name, role, is_active, last_login_at, created_at FROM admins ORDER BY created_at DESC'
+    );
+    res.json({ staff: rows });
+  } catch (err) { next(err); }
+});
+
+router.post('/staff', staffMgmt,
+  [
+    body('username').trim().isLength({ min: 3, max: 50 }).matches(/^[a-z0-9_]+$/).withMessage('Username: lowercase letters, numbers, underscores only (no spaces)'),
+    body('email').isEmail().normalizeEmail().withMessage('Enter a valid email'),
+    body('password').isLength({ min: 8 }).withMessage('Password must be at least 8 characters'),
+  ],
+  async (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg });
+    try {
+      const { username, email, password, fullName } = req.body;
+      // Policy: there is exactly ONE superadmin (the owner). Every account
+      // created here is a Management-team member.
+      const role = 'manager';
+      const dupe = await pool.query('SELECT id FROM admins WHERE username=$1 OR email=$2', [username.toLowerCase(), email]);
+      if (dupe.rows.length) return res.status(409).json({ error: 'Username or email already in use' });
+      const hash = await bcrypt.hash(password, 12);
+      const { rows } = await pool.query(
+        `INSERT INTO admins (username, email, password_hash, full_name, role)
+         VALUES ($1,$2,$3,$4,$5) RETURNING id, username, email, full_name, role, is_active, created_at`,
+        [username.toLowerCase(), email, hash, fullName || username, role]
+      );
+      logAudit(req.admin, 'create_staff', { targetType: 'admin', targetId: rows[0].id, detail: `@${rows[0].username} (manager)` });
+      res.status(201).json({ staff: rows[0] });
+    } catch (err) { next(err); }
+  }
+);
+
+router.put('/staff/:id', staffMgmt, async (req, res, next) => {
+  try {
+    if (req.params.id === req.admin.id) return res.status(400).json({ error: 'You cannot modify your own account here (use Profile)' });
+    const updates = {};
+    if (typeof req.body.is_active === 'boolean') updates.is_active = req.body.is_active;
+    // Role promotion is not allowed — staff are always managers; the single
+    // superadmin is fixed. (req.body.role is intentionally ignored.)
+    // Credential edits
+    if (req.body.username != null) {
+      const uname = String(req.body.username).toLowerCase();
+      if (!/^[a-z0-9_]{3,50}$/.test(uname)) return res.status(400).json({ error: 'Username: lowercase letters, numbers, underscores only (no spaces)' });
+      updates.username = uname;
+    }
+    if (req.body.email != null) {
+      const email = String(req.body.email).toLowerCase();
+      if (!/^\S+@\S+\.\S+$/.test(email)) return res.status(400).json({ error: 'Enter a valid email' });
+      updates.email = email;
+    }
+    if (req.body.password) {
+      if (String(req.body.password).length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+      updates.password_hash = await bcrypt.hash(req.body.password, 12);
+    }
+    if (!Object.keys(updates).length) return res.status(400).json({ error: 'Nothing to update' });
+    // Uniqueness for username/email against other staff
+    if (updates.username || updates.email) {
+      const dupe = await pool.query('SELECT id FROM admins WHERE id <> $1 AND (username = $2 OR email = $3)', [req.params.id, updates.username || '', updates.email || '']);
+      if (dupe.rows.length) return res.status(409).json({ error: 'Username or email already in use' });
+    }
+    const fields = Object.keys(updates);
+    const setClause = fields.map((f, i) => `${f} = $${i + 1}`).join(', ');
+    const { rows } = await pool.query(
+      `UPDATE admins SET ${setClause} WHERE id = $${fields.length + 1} RETURNING id, username, email, role, is_active`,
+      [...Object.values(updates), req.params.id]
+    );
+    if (!rows[0]) return res.status(404).json({ error: 'Staff not found' });
+    const changed = Object.keys(updates).map((k) => (k === 'password_hash' ? 'password' : k)).join(', ');
+    logAudit(req.admin, 'update_staff', { targetType: 'admin', targetId: req.params.id, detail: `@${rows[0].username}: ${changed}` });
+    res.json({ staff: rows[0] });
+  } catch (err) { next(err); }
+});
+
+router.delete('/staff/:id', requireRole('superadmin'), async (req, res, next) => {
+  try {
+    if (req.params.id === req.admin.id) return res.status(400).json({ error: 'You cannot delete yourself' });
+    const { rowCount } = await pool.query('DELETE FROM admins WHERE id = $1', [req.params.id]);
+    if (!rowCount) return res.status(404).json({ error: 'Staff not found' });
+    logAudit(req.admin, 'delete_staff', { targetType: 'admin', targetId: req.params.id });
+    res.json({ deleted: true });
+  } catch (err) { next(err); }
+});
+
+// ═══════════════════════════ INTERNAL CHAT (staff) ══════════════════════════
+// 1:1 DMs between any two staff members, plus admin→manager task assignment.
+
+router.get('/internal/contacts', async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      'SELECT id, username, role FROM admins WHERE id <> $1 AND is_active = true ORDER BY role, username',
+      [req.admin.id]
+    );
+    res.json({ contacts: rows });
+  } catch (err) { next(err); }
+});
+
+router.get('/internal/threads', async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT other.id, other.username, other.role,
+              last.body AS last_body, last.created_at AS last_at, last.sender_id AS last_sender,
+              (SELECT COUNT(*) FROM internal_messages m WHERE m.recipient_id = $1 AND m.sender_id = other.id AND m.read_by_recipient = false) AS unread,
+              (SELECT COUNT(*) FROM internal_messages m WHERE m.recipient_id = $1 AND m.sender_id = other.id AND m.kind = 'task' AND m.task_status = 'open') AS open_tasks
+       FROM admins other
+       JOIN LATERAL (
+         SELECT body, created_at, sender_id FROM internal_messages m
+         WHERE (m.sender_id = $1 AND m.recipient_id = other.id) OR (m.sender_id = other.id AND m.recipient_id = $1)
+         ORDER BY created_at DESC LIMIT 1
+       ) last ON true
+       WHERE other.id <> $1
+       ORDER BY last.created_at DESC`,
+      [req.admin.id]
+    );
+    res.json({ threads: rows });
+  } catch (err) { next(err); }
+});
+
+router.get('/internal/:otherId', async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, sender_id, recipient_id, body, kind, task_status, created_at
+       FROM internal_messages
+       WHERE (sender_id = $1 AND recipient_id = $2) OR (sender_id = $2 AND recipient_id = $1)
+       ORDER BY created_at ASC LIMIT 500`,
+      [req.admin.id, req.params.otherId]
+    );
+    await pool.query(
+      'UPDATE internal_messages SET read_by_recipient = true WHERE recipient_id = $1 AND sender_id = $2',
+      [req.admin.id, req.params.otherId]
+    );
+    res.json({ messages: rows, meId: req.admin.id });
+  } catch (err) { next(err); }
+});
+
+router.post('/internal/:otherId', async (req, res, next) => {
+  try {
+    const body = (req.body.body || '').trim();
+    if (!body) return res.status(400).json({ error: 'Message required' });
+    let kind = req.body.kind === 'task' ? 'task' : 'message';
+    // Only admins/superadmins can assign tasks.
+    if (kind === 'task' && !ADMIN_ROLES.includes(req.admin.role)) kind = 'message';
+    const { rows } = await pool.query(
+      `INSERT INTO internal_messages (sender_id, recipient_id, body, kind, task_status)
+       VALUES ($1, $2, $3, $4, $5) RETURNING id, sender_id, recipient_id, body, kind, task_status, created_at`,
+      [req.admin.id, req.params.otherId, body.slice(0, 2000), kind, kind === 'task' ? 'open' : null]
+    );
+    if (kind === 'task') logAudit(req.admin, 'assign_task', { targetType: 'admin', targetId: req.params.otherId, detail: body.slice(0, 120) });
+    emitToAdmin(req.params.otherId, 'internal:new', { from: req.admin.id, message: rows[0] });
+    res.status(201).json({ message: rows[0] });
+  } catch (err) { next(err); }
+});
+
+router.post('/internal/task/:msgId/done', async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      `UPDATE internal_messages SET task_status = 'done'
+       WHERE id = $1 AND recipient_id = $2 AND kind = 'task' RETURNING id, task_status`,
+      [req.params.msgId, req.admin.id]
+    );
+    if (!rows[0]) return res.status(404).json({ error: 'Task not found' });
+    res.json({ task: rows[0] });
+  } catch (err) { next(err); }
+});
+
+// ═══════════════════════════ TEAM REPORTS ═══════════════════════════════════
+// Management raises feature/bug reports to admins.
+
+router.post('/staff-report',
+  [body('body').trim().isLength({ min: 3, max: 4000 }), body('type').optional().isIn(['feature', 'bug', 'other'])],
+  async (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ error: 'Please describe your report' });
+    try {
+      const { type = 'feature', title, body: text } = req.body;
+      const { rows } = await pool.query(
+        `INSERT INTO staff_reports (reporter_admin_id, reporter_username, type, title, body)
+         VALUES ($1, $2, $3, $4, $5) RETURNING id, type, title, body, status, created_at`,
+        [req.admin.id, req.admin.username, type, (title || '').slice(0, 140), text]
+      );
+      res.status(201).json({ report: rows[0] });
+    } catch (err) { next(err); }
+  }
+);
+
+router.get('/staff-reports', adminOnly, async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, reporter_username, type, title, body, status, created_at
+       FROM staff_reports ORDER BY created_at DESC LIMIT 100`
+    );
+    res.json({ reports: rows });
+  } catch (err) { next(err); }
+});
+
+router.put('/staff-reports/:id', adminOnly, async (req, res, next) => {
+  try {
+    const { status } = req.body;
+    if (!['open', 'in_progress', 'resolved'].includes(status)) return res.status(400).json({ error: 'Invalid status' });
+    const { rows } = await pool.query('UPDATE staff_reports SET status = $1 WHERE id = $2 RETURNING *', [status, req.params.id]);
+    if (!rows[0]) return res.status(404).json({ error: 'Not found' });
+    res.json({ report: rows[0] });
+  } catch (err) { next(err); }
+});
+
+// GET /api/admin/services-health — SUPER-ADMIN: live status of every integrated service.
+// Real pings for the free/fast ones (DB, Redis, Cloudinary); key-presence for paid APIs
+// (so a health check never burns AI/SMS quota).
+router.get('/services-health', requireRole('superadmin'), async (req, res, next) => {
+  // One quick retry so a transient blip (e.g. a local AV/proxy intercepting a
+  // single TLS handshake in dev) doesn't false-alarm a service as DOWN.
+  const timed = async (fn) => {
+    const t = Date.now();
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try { await fn(); return { status: 'up', latencyMs: Date.now() - t }; }
+      catch (e) {
+        if (attempt === 2) return { status: 'down', latencyMs: Date.now() - t, detail: (e.message || '').slice(0, 90) };
+      }
+    }
+  };
+  const cfg = (v) => (process.env[v] ? 'configured' : 'not_configured');
+  try {
+    const redis = require('../config/redis');
+    const cloudinary = require('../config/cloudinary');
+    const [db, rds, cld] = await Promise.all([
+      timed(() => pool.query('SELECT 1')),
+      timed(() => redis.ping()),
+      timed(() => cloudinary.api.ping()),
+    ]);
+    res.json({
+      checkedAt: new Date().toISOString(),
+      services: [
+        { name: 'Neon Postgres', group: 'Core', ...db },
+        { name: 'Upstash Redis', group: 'Core', ...rds },
+        { name: 'Cloudinary (media)', group: 'Core', ...cld },
+        { name: 'Groq (AI text)', group: 'AI', status: cfg('GROQ_API_KEY') },
+        { name: 'Gemini (embeddings)', group: 'AI', status: cfg('GEMINI_API_KEY') },
+        { name: 'Stability (image/video)', group: 'AI', status: cfg('STABILITY_API_KEY') },
+        { name: 'Resend (email)', group: 'Comms', status: cfg('RESEND_API_KEY') },
+        { name: 'Twilio (SMS)', group: 'Comms', status: cfg('TWILIO_ACCOUNT_SID') },
+        { name: 'Sentry (monitoring)', group: 'Ops', status: cfg('SENTRY_DSN') },
+      ],
+    });
+  } catch (err) { next(err); }
+});
+
+// GET /api/admin/wallets?search=&page= — SUPER-ADMIN overview: every user + their coin balance.
+router.get('/wallets', requireRole('superadmin'), async (req, res, next) => {
+  try {
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = 30; const offset = (page - 1) * limit;
+    const search = (req.query.search || '').trim();
+    const params = []; let where = '';
+    if (search) { params.push(`%${search}%`); where = 'WHERE u.username ILIKE $1 OR u.email ILIKE $1'; }
+    const rows = await pool.query(
+      `SELECT u.id, u.username, u.email, COALESCE(w.balance, 0)::int AS balance
+       FROM users u LEFT JOIN wallets w ON w.user_id = u.id
+       ${where}
+       ORDER BY balance DESC, u.username ASC
+       LIMIT ${limit} OFFSET ${offset}`,
+      params
+    );
+    const totals = await pool.query('SELECT COALESCE(SUM(balance),0)::int AS total, COUNT(*) FILTER (WHERE balance > 0)::int AS holders FROM wallets');
+    res.json({ wallets: rows.rows, hasMore: rows.rows.length === limit, totalCoins: totals.rows[0].total, holders: totals.rows[0].holders });
+  } catch (err) { next(err); }
+});
+
+// GET /api/admin/users/:userId/wallet — SUPER-ADMIN view of a user's wallet + ledger.
+router.get('/users/:userId/wallet', requireRole('superadmin'), async (req, res, next) => {
+  try {
+    const u = await pool.query('SELECT username FROM users WHERE id = $1', [req.params.userId]);
+    if (!u.rows[0]) return res.status(404).json({ error: 'User not found' });
+    const { reconcile } = require('../services/coinService');
+    const rc = await reconcile(req.params.userId);
+    const tx = await pool.query(
+      `SELECT id, type, amount, balance_after, reference_id, created_at
+       FROM transactions WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50`,
+      [req.params.userId]
+    );
+    res.json({ username: u.rows[0].username, balance: rc.wallet, reconciled: rc.ok, transactions: tx.rows });
+  } catch (err) { next(err); }
+});
+
+// POST /api/admin/users/:userId/coins — SUPER-ADMIN add (+) OR remove (−) coins.
+// The management role cannot reach this. Authenticated + audited + ledgered.
+// This is the ONLY non-purchase way a wallet changes. `amount` is signed; balance can't go below 0.
+router.post('/users/:userId/coins', requireRole('superadmin'), async (req, res, next) => {
+  try {
+    const amount = parseInt(req.body.amount, 10);
+    if (!Number.isInteger(amount) || amount === 0 || Math.abs(amount) > 1000000) {
+      return res.status(400).json({ error: 'amount must be a non-zero integer (max ±1,000,000)' });
+    }
+    const u = await pool.query('SELECT username FROM users WHERE id = $1', [req.params.userId]);
+    if (!u.rows[0]) return res.status(404).json({ error: 'User not found' });
+
+    const { adjustCoins, CoinError } = require('../services/coinService');
+    let result;
+    try {
+      result = await adjustCoins({
+        userId: req.params.userId, amount,
+        by: req.admin?.id || req.admin?.adminId, reason: (req.body.reason || '').slice(0, 200),
+      });
+    } catch (e) {
+      if (e instanceof CoinError && e.code === 'INSUFFICIENT') return res.status(400).json({ error: 'Cannot deduct more coins than the user has.' });
+      if (e instanceof CoinError) return res.status(400).json({ error: e.message });
+      throw e;
+    }
+    logAudit(req.admin, 'coin_adjust', { targetType: 'user', targetId: req.params.userId, detail: `${amount > 0 ? '+' : ''}${amount} coins → @${u.rows[0].username} (balance ${result.balance})` });
+    res.json({ balance: result.balance, adjusted: amount });
+  } catch (err) { next(err); }
+});
+
+// ─── Admin Two-Factor Auth (TOTP — authenticator app, free, no SMS) ─────────
+const { authenticator } = require('otplib');
+const QRCode = require('qrcode');
+
+// Begin setup: generate a pending secret + return a QR to scan.
+router.post('/2fa/setup', async (req, res, next) => {
+  try {
+    const secret = authenticator.generateSecret();
+    await pool.query('UPDATE admins SET totp_secret = $1, totp_enabled = false WHERE id = $2', [secret, req.admin.id]);
+    const label = req.admin.email || req.admin.username || 'admin';
+    const otpauth = authenticator.keyuri(label, 'ECHO Admin', secret);
+    const qr = await QRCode.toDataURL(otpauth);
+    res.json({ qr, secret }); // secret shown for manual-entry fallback
+  } catch (err) { next(err); }
+});
+
+// Confirm a code from the app, then turn 2FA on.
+router.post('/2fa/enable', async (req, res, next) => {
+  try {
+    const code = String(req.body.code || '').replace(/\s/g, '');
+    const a = await pool.query('SELECT totp_secret FROM admins WHERE id = $1', [req.admin.id]);
+    const secret = a.rows[0]?.totp_secret;
+    if (!secret) return res.status(400).json({ error: 'Run setup first.' });
+    if (!authenticator.verify({ token: code, secret })) return res.status(400).json({ error: 'Invalid code — try again.' });
+    await pool.query('UPDATE admins SET totp_enabled = true WHERE id = $1', [req.admin.id]);
+    logAudit(req.admin, '2fa_enabled', {});
+    res.json({ enabled: true });
+  } catch (err) { next(err); }
+});
+
+// Disable (requires a valid current code).
+router.post('/2fa/disable', async (req, res, next) => {
+  try {
+    const code = String(req.body.code || '').replace(/\s/g, '');
+    const a = await pool.query('SELECT totp_secret, totp_enabled FROM admins WHERE id = $1', [req.admin.id]);
+    if (!a.rows[0]?.totp_enabled) return res.json({ enabled: false });
+    if (!authenticator.verify({ token: code, secret: a.rows[0].totp_secret })) return res.status(400).json({ error: 'Invalid code.' });
+    await pool.query('UPDATE admins SET totp_enabled = false, totp_secret = NULL WHERE id = $1', [req.admin.id]);
+    logAudit(req.admin, '2fa_disabled', {});
+    res.json({ enabled: false });
+  } catch (err) { next(err); }
+});
+
+// ─── Revenue analytics (SUPER-ADMIN only) ───────────────────────────────────
+// Revenue is derived from the ledger: purchases joined to the pack price.
+router.get('/revenue', requireRole('superadmin'), async (req, res, next) => {
+  try {
+    const [summary, flows, daily, top] = await Promise.all([
+      pool.query(`SELECT COALESCE(SUM(p.price_cents),0)::bigint AS total_cents,
+                         COALESCE(SUM(t.amount),0)::int AS coins_sold,
+                         COUNT(*)::int AS purchases,
+                         COUNT(DISTINCT t.user_id)::int AS buyers,
+                         COALESCE(SUM(p.price_cents) FILTER (WHERE t.created_at > NOW() - INTERVAL '7 days'),0)::bigint AS week_cents,
+                         COALESCE(SUM(p.price_cents) FILTER (WHERE t.created_at > NOW() - INTERVAL '30 days'),0)::bigint AS month_cents
+                  FROM transactions t JOIN coin_packs p ON p.id::text = t.reference_id
+                  WHERE t.type = 'purchase'`),
+      pool.query(`SELECT
+        COALESCE(SUM(CASE WHEN type='spend_generation' THEN -amount ELSE 0 END),0)::int AS coins_spent,
+        COALESCE(SUM(CASE WHEN type='refund' THEN amount ELSE 0 END),0)::int AS coins_refunded,
+        COALESCE(SUM(CASE WHEN type='admin_adjustment' AND amount>0 THEN amount ELSE 0 END),0)::int AS coins_granted
+        FROM transactions`),
+      pool.query(`SELECT to_char(date_trunc('day', t.created_at), 'MM-DD') AS day,
+                         COALESCE(SUM(p.price_cents),0)::bigint AS cents
+                  FROM transactions t JOIN coin_packs p ON p.id::text = t.reference_id
+                  WHERE t.type='purchase' AND t.created_at > NOW() - INTERVAL '14 days'
+                  GROUP BY 1 ORDER BY 1`),
+      pool.query(`SELECT u.username, SUM(t.amount)::int AS coins, SUM(p.price_cents)::bigint AS spent_cents
+                  FROM transactions t JOIN coin_packs p ON p.id::text = t.reference_id JOIN users u ON u.id = t.user_id
+                  WHERE t.type='purchase' GROUP BY u.username ORDER BY spent_cents DESC LIMIT 8`),
+    ]);
+    const s = summary.rows[0];
+    res.json({
+      currency: 'INR',
+      totalCents: Number(s.total_cents), weekCents: Number(s.week_cents), monthCents: Number(s.month_cents),
+      coinsSold: s.coins_sold, purchases: s.purchases, buyers: s.buyers,
+      flows: flows.rows[0],
+      daily: daily.rows.map((r) => ({ day: r.day, cents: Number(r.cents) })),
+      topBuyers: top.rows.map((r) => ({ username: r.username, coins: r.coins, spentCents: Number(r.spent_cents) })),
+    });
+  } catch (err) { next(err); }
+});
+
+// ─── Daily push campaigns (SUPER-ADMIN only) ────────────────────────────────
+const superOnly = requireRole('superadmin');
+
+// Stats header: opted-in audience + totals
+router.get('/push/stats', superOnly, async (req, res, next) => {
+  try {
+    const a = await pool.query("SELECT COUNT(*)::int n FROM users WHERE push_enabled = true AND expo_push_token IS NOT NULL");
+    const t = await pool.query("SELECT COUNT(*)::int runs, COALESCE(SUM(success),0)::int delivered FROM push_runs");
+    const c = await pool.query("SELECT COUNT(*)::int total, COUNT(*) FILTER (WHERE active)::int active FROM push_campaigns");
+    res.json({ audience: a.rows[0].n, runs: t.rows[0].runs, delivered: t.rows[0].delivered, campaigns: c.rows[0] });
+  } catch (err) { next(err); }
+});
+
+router.get('/push/campaigns', superOnly, async (req, res, next) => {
+  try {
+    const { rows } = await pool.query('SELECT * FROM push_campaigns ORDER BY sort_order ASC, created_at ASC');
+    res.json({ campaigns: rows });
+  } catch (err) { next(err); }
+});
+
+router.post('/push/campaigns', superOnly,
+  [body('title').trim().isLength({ min: 1, max: 120 }), body('body').trim().isLength({ min: 1, max: 240 })],
+  async (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg });
+    try {
+      const max = await pool.query('SELECT COALESCE(MAX(sort_order),0)+1 AS n FROM push_campaigns');
+      const { rows } = await pool.query(
+        'INSERT INTO push_campaigns (title, body, deep_link, sort_order) VALUES ($1,$2,$3,$4) RETURNING *',
+        [req.body.title.trim(), req.body.body.trim(), (req.body.deep_link || '').trim() || null, max.rows[0].n]
+      );
+      logAudit(req.admin, 'push_campaign_create', { detail: rows[0].title });
+      res.status(201).json({ campaign: rows[0] });
+    } catch (err) { next(err); }
+  }
+);
+
+router.put('/push/campaigns/:id', superOnly, async (req, res, next) => {
+  try {
+    const fields = {}, allow = ['title', 'body', 'deep_link', 'active', 'sort_order'];
+    for (const k of allow) if (req.body[k] !== undefined) fields[k] = req.body[k];
+    if (!Object.keys(fields).length) return res.status(400).json({ error: 'Nothing to update' });
+    const keys = Object.keys(fields);
+    const set = keys.map((k, i) => `${k} = $${i + 1}`).join(', ');
+    const { rows } = await pool.query(`UPDATE push_campaigns SET ${set} WHERE id = $${keys.length + 1} RETURNING *`, [...Object.values(fields), req.params.id]);
+    if (!rows[0]) return res.status(404).json({ error: 'Not found' });
+    res.json({ campaign: rows[0] });
+  } catch (err) { next(err); }
+});
+
+router.delete('/push/campaigns/:id', superOnly, async (req, res, next) => {
+  try {
+    await pool.query('DELETE FROM push_campaigns WHERE id = $1', [req.params.id]);
+    logAudit(req.admin, 'push_campaign_delete', { targetId: req.params.id });
+    res.json({ deleted: true });
+  } catch (err) { next(err); }
+});
+
+// Send a campaign NOW (manual)
+router.post('/push/campaigns/:id/send', superOnly, async (req, res, next) => {
+  try {
+    const c = await pool.query('SELECT * FROM push_campaigns WHERE id = $1', [req.params.id]);
+    if (!c.rows[0]) return res.status(404).json({ error: 'Not found' });
+    const { sendCampaign } = require('../services/pushScheduler');
+    const result = await sendCampaign(c.rows[0], 'manual', req.admin?.username || 'admin');
+    logAudit(req.admin, 'push_campaign_send', { detail: `${c.rows[0].title} → ${result.success}/${result.recipients}` });
+    res.json(result);
+  } catch (err) { next(err); }
+});
+
+router.get('/push/config', superOnly, async (req, res, next) => {
+  try { res.json({ config: (await pool.query('SELECT enabled, hour, minute, rotation FROM push_config WHERE id = 1')).rows[0] }); }
+  catch (err) { next(err); }
+});
+
+router.put('/push/config', superOnly, async (req, res, next) => {
+  try {
+    const f = {};
+    if (typeof req.body.enabled === 'boolean') f.enabled = req.body.enabled;
+    if (Number.isInteger(req.body.hour) && req.body.hour >= 0 && req.body.hour <= 23) f.hour = req.body.hour;
+    if (Number.isInteger(req.body.minute) && req.body.minute >= 0 && req.body.minute <= 59) f.minute = req.body.minute;
+    if (['sequential', 'random'].includes(req.body.rotation)) f.rotation = req.body.rotation;
+    if (!Object.keys(f).length) return res.status(400).json({ error: 'Nothing to update' });
+    const keys = Object.keys(f);
+    const set = keys.map((k, i) => `${k} = $${i + 1}`).join(', ');
+    const { rows } = await pool.query(`UPDATE push_config SET ${set} WHERE id = 1 RETURNING enabled, hour, minute, rotation`, [...Object.values(f)]);
+    logAudit(req.admin, 'push_schedule_update', { detail: JSON.stringify(f) });
+    res.json({ config: rows[0] });
+  } catch (err) { next(err); }
+});
+
+router.get('/push/runs', superOnly, async (req, res, next) => {
+  try {
+    const { rows } = await pool.query('SELECT id, title, recipients, success, trigger, sent_by, sent_at FROM push_runs ORDER BY sent_at DESC LIMIT 50');
+    res.json({ runs: rows });
+  } catch (err) { next(err); }
+});
+
+module.exports = router;

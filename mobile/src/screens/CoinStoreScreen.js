@@ -1,0 +1,151 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Alert, Platform, StatusBar } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getWallet, getCoinPacks, createRazorpayOrder, verifyRazorpayPayment } from '../services/api';
+import { openRazorpayCheckout } from '../services/razorpayCheckout';
+import { colors } from '../utils/theme';
+import Stars from '../components/Stars';
+import haptics from '../utils/haptics';
+
+const TOP = (Platform.OS === 'android' ? StatusBar.currentHeight || 24 : 52) + 6;
+// price_cents is the smallest currency unit (paise for INR, cents for USD). ₹79 = 7900.
+const SYMBOL = { INR: '₹', USD: '$', EUR: '€', GBP: '£' };
+const money = (cents, cur) => {
+  const sym = SYMBOL[cur] || `${cur} `;
+  const major = cents / 100;
+  return `${sym}${Number.isInteger(major) ? major.toLocaleString('en-IN') : major.toFixed(2)}`;
+};
+
+export default function CoinStoreScreen({ navigation }) {
+  const [packs, setPacks] = useState([]);
+  const [balance, setBalance] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [buying, setBuying] = useState(null);
+
+  const load = useCallback(async () => {
+    try {
+      const [w, p] = await Promise.all([getWallet(), getCoinPacks()]);
+      setBalance(w.data.balance);
+      setPacks(p.data.packs || []);
+    } catch (_) {} finally { setLoading(false); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  // Buying coins is WEB ONLY. The Android app shows balances + packs for
+  // reference but does not sell coins in-app — top-ups happen on the website.
+  const buy = async (pack) => {
+    if (Platform.OS !== 'web') {
+      Alert.alert('Top up on the website', 'Coins are added on the ECHO website — open it in your browser to purchase. The app keeps your balance in sync.');
+      return;
+    }
+    haptics.medium();
+    setBuying(pack.id);
+    try {
+      const { data: order } = await createRazorpayOrder(pack.id);            // server-priced order
+      const me = JSON.parse((await AsyncStorage.getItem('user')) || '{}');
+      const result = await openRazorpayCheckout({                            // opens the payment modal
+        keyId: order.keyId, orderId: order.orderId, amount: order.amount, currency: order.currency,
+        description: `${pack.coin_amount.toLocaleString()} coins`,
+        prefill: { email: me.email, name: me.full_name || me.username },
+      });
+      const { data } = await verifyRazorpayPayment(result);                  // server verifies + credits
+      setBalance(data.balance);
+      haptics.success();
+      Alert.alert('Coins added', `+${pack.coin_amount.toLocaleString()} coins. New balance: ${data.balance.toLocaleString()}.`);
+    } catch (e) {
+      const code = e?.code || '';
+      if (code === 'E_USER_CANCELLED' || /cancel/i.test(e?.message || '')) { setBuying(null); return; } // user backed out
+      haptics.error();
+      const msg = e.response?.status === 503
+        ? 'Coin purchases are not available right now.'
+        : (e.response?.data?.error || e.message || 'Purchase failed. Please try again.');
+      Alert.alert('Purchase failed', msg);
+    } finally { setBuying(null); }
+  };
+
+  const isWeb = Platform.OS === 'web';
+
+  return (
+    <View style={s.container}>
+      <Stars />
+      <View style={s.header}>
+        <TouchableOpacity onPress={() => navigation.goBack()} style={s.back}><Ionicons name="arrow-back" size={23} color={colors.text} /></TouchableOpacity>
+        <Text style={s.title}>Coin Store</Text>
+        <View style={{ width: 36 }} />
+      </View>
+
+      {/* Balance banner */}
+      <LinearGradient colors={['#f59e0b', '#b45309']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.balanceCard}>
+        <Ionicons name="logo-bitcoin" size={26} color="#fff" />
+        <View style={{ marginLeft: 10 }}>
+          <Text style={s.balLbl}>YOUR BALANCE</Text>
+          <Text style={s.balVal}>{balance == null ? '—' : balance.toLocaleString()} coins</Text>
+        </View>
+        <TouchableOpacity style={s.histBtn} onPress={() => navigation.navigate('TransactionHistory')} activeOpacity={0.8}>
+          <Ionicons name="receipt-outline" size={18} color="#fff" />
+        </TouchableOpacity>
+      </LinearGradient>
+
+      {loading ? (
+        <ActivityIndicator color="#f59e0b" style={{ marginTop: 50 }} />
+      ) : (
+        <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 60 }}>
+          {!isWeb && (
+            <View style={s.webNotice}>
+              <Ionicons name="globe-outline" size={16} color="#c4b5fd" />
+              <Text style={s.webNoticeTxt}>Top up your coins on the ECHO website. Your balance syncs here automatically.</Text>
+            </View>
+          )}
+          <Text style={s.sectionLabel}>{isWeb ? 'CHOOSE A PACK' : 'COIN PACKS'}</Text>
+          {packs.map((pack, i) => (
+            <View key={pack.id} style={[s.pack, i === 1 && s.packBest]}>
+              <View style={s.coinBadge}><Ionicons name="logo-bitcoin" size={22} color="#fbbf24" /></View>
+              <View style={{ flex: 1, marginLeft: 12 }}>
+                <Text style={s.packCoins}>{pack.coin_amount.toLocaleString()} coins</Text>
+                {i === 1 ? <Text style={s.bestTag}>POPULAR</Text> : null}
+              </View>
+              {isWeb ? (
+                <TouchableOpacity style={s.buyBtn} onPress={() => buy(pack)} disabled={buying === pack.id} activeOpacity={0.85}>
+                  {buying === pack.id
+                    ? <ActivityIndicator size="small" color="#fff" />
+                    : <Text style={s.buyTxt}>{money(pack.price_cents, pack.currency)}</Text>}
+                </TouchableOpacity>
+              ) : (
+                <View style={s.priceTag}><Text style={s.priceTagTxt}>{money(pack.price_cents, pack.currency)}</Text></View>
+              )}
+            </View>
+          ))}
+          <Text style={s.note}>{isWeb
+            ? 'Secure payment via Razorpay. Coins are credited by our server only after the payment is cryptographically verified.'
+            : 'Coins are purchased on the ECHO website. Prices shown for reference; your balance updates automatically after a top-up.'}</Text>
+        </ScrollView>
+      )}
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  container: { flex: 1, backgroundColor: colors.background },
+  header: { flexDirection: 'row', alignItems: 'center', paddingTop: TOP, paddingHorizontal: 14, paddingBottom: 8 },
+  back: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
+  title: { flex: 1, color: colors.text, fontSize: 17, fontWeight: '800', textAlign: 'center' },
+  balanceCard: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 16, marginTop: 6, padding: 16, borderRadius: 18 },
+  balLbl: { color: 'rgba(255,255,255,0.8)', fontSize: 10, fontWeight: '800', letterSpacing: 1 },
+  balVal: { color: '#fff', fontSize: 22, fontWeight: '900', marginTop: 2 },
+  histBtn: { marginLeft: 'auto', width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.2)', alignItems: 'center', justifyContent: 'center' },
+  sectionLabel: { color: colors.subtitle, fontSize: 11, fontWeight: '800', letterSpacing: 1, marginBottom: 12 },
+  pack: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.card, borderRadius: 16, padding: 14, marginBottom: 10, borderWidth: 1, borderColor: colors.border },
+  packBest: { borderColor: 'rgba(245,158,11,0.6)', backgroundColor: 'rgba(245,158,11,0.08)' },
+  coinBadge: { width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(251,191,36,0.15)', alignItems: 'center', justifyContent: 'center' },
+  packCoins: { color: colors.text, fontSize: 18, fontWeight: '900' },
+  bestTag: { color: '#fbbf24', fontSize: 10, fontWeight: '800', letterSpacing: 1, marginTop: 2 },
+  buyBtn: { backgroundColor: '#7c3aed', borderRadius: 12, paddingHorizontal: 18, paddingVertical: 10, minWidth: 78, alignItems: 'center' },
+  buyTxt: { color: '#fff', fontSize: 15, fontWeight: '800' },
+  priceTag: { borderRadius: 12, paddingHorizontal: 16, paddingVertical: 10, minWidth: 78, alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.06)', borderWidth: 1, borderColor: colors.border },
+  priceTagTxt: { color: colors.subtitle, fontSize: 15, fontWeight: '800' },
+  webNotice: { flexDirection: 'row', alignItems: 'center', gap: 9, backgroundColor: 'rgba(139,92,246,0.12)', borderWidth: 1, borderColor: 'rgba(139,92,246,0.3)', borderRadius: 14, padding: 12, marginBottom: 16 },
+  webNoticeTxt: { flex: 1, color: '#d4cde6', fontSize: 12.5, lineHeight: 18, fontWeight: '600' },
+  note: { color: colors.muted, fontSize: 11.5, lineHeight: 17, marginTop: 14, fontStyle: 'italic' },
+});

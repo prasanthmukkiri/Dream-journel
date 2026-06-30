@@ -1,0 +1,15 @@
+{
+  "name": "echo-dream",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "install:all": "npm install --prefix backend && npm install --prefix mobile",
+    "kill:ports": "npx kill-port 5000 8082 8083",
+    "start": "npm run kill:ports && concurrently --names \"BACKEND,MOBILE\" --prefix-colors \"magenta,cyan\" \"npm run dev --prefix backend\" \"npm run start:clear --prefix mobile\"",
+    "backend": "npm run dev --prefix backend",
+    "mobile": "npm run start:clear --prefix mobile"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  }
+}

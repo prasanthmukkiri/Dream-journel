@@ -1,0 +1,797 @@
+const express = require('express');
+const router = express.Router();
+const { body, param, validationResult } = require('express-validator');
+const pool = require('../config/database');
+const redis = require('../config/redis');
+const { authenticateToken } = require('../middleware/auth');
+const { dreamCreateLimiter } = require('../middleware/rateLimiter');
+const { transcribeAudio, analyzeDream, generateDreamImage } = require('../services/aiService');
+const { uploadAudio, uploadImages, deleteByPublicId, extractPublicId } = require('../services/cloudinaryService');
+const { runDreamMatching } = require('../services/matchingService');
+const { generateDreamVideo } = require('../services/videoService');
+const { spendCoins, refund, getPrice, CoinError } = require('../services/coinService');
+const crypto = require('crypto');
+const { embedText, dreamEmbeddingText, toVectorLiteral } = require('../services/embeddingService');
+const { recomputeTasteVector } = require('../services/tasteService');
+const { buildForYouPage } = require('../services/forYouService');
+const { getBlockedIds } = require('../services/moderation');
+const { maybeCreateConnection } = require('../services/connectionService');
+const { isTextSafe } = require('../services/moderationAI');
+const feedConfig = require('../config/feedConfig');
+const logger = require('../config/logger');
+
+router.post(
+  '/create',
+  authenticateToken,
+  dreamCreateLimiter,
+  [
+    body('audio').optional().isString(),
+    body('text').optional().trim().isLength({ min: 10, max: 3000 }).withMessage('Text must be 10–3000 characters'),
+    body('language').optional().trim().escape().isLength({ max: 20 }),
+    body('isPublic').optional().isBoolean(),
+    body('lat').optional({ nullable: true }).isFloat({ min: -90, max: 90 }),
+    body('lng').optional({ nullable: true }).isFloat({ min: -180, max: 180 }),
+  ],
+  async (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({ error: errors.array()[0].msg });
+    }
+
+    try {
+      const { audio, text, language = 'hindi', isPublic = false } = req.body;
+      const lat = (req.body.lat === undefined || req.body.lat === null || req.body.lat === '') ? null : Number(req.body.lat);
+      const lng = (req.body.lng === undefined || req.body.lng === null || req.body.lng === '') ? null : Number(req.body.lng);
+
+      if (!audio && !text) {
+        return res.status(400).json({ error: 'Either audio recording or text description is required' });
+      }
+
+      // NOTE: AI generation is paid in coins (debited just before generation, below) —
+      // the old free daily-limit gate has been removed so this endpoint can't bypass coins.
+
+      let transcript;
+      let audioUrl = null;
+
+      if (text) {
+        // Text mode — skip transcription
+        transcript = text.trim();
+        logger.info('Processing text dream', { userId: req.user.id, length: transcript.length });
+      } else {
+        // Voice mode — transcribe audio
+        const audioBuffer = Buffer.from(audio, 'base64');
+        if (audioBuffer.length > 10 * 1024 * 1024) {
+          return res.status(400).json({ error: 'Audio file too large (max 10MB)' });
+        }
+        logger.info('Processing voice dream', { userId: req.user.id, size: audioBuffer.length });
+        const [audioUpload, transcript2] = await Promise.all([
+          uploadAudio(audioBuffer),
+          transcribeAudio(audioBuffer),
+        ]);
+        audioUrl = audioUpload;
+        transcript = transcript2;
+        if (!transcript || transcript.trim().length === 0) {
+          return res.status(422).json({ error: 'Could not transcribe audio. Please try again.' });
+        }
+      }
+
+      // Analyse + safety-check in parallel. Unsafe dreams are kept private (held for review).
+      const [analysis, moderation] = await Promise.all([analyzeDream(transcript), isTextSafe(transcript)]);
+      const effectivePublic = isPublic && moderation.safe;
+
+      // Coins pay for AI generation (this path always renders image + video → video price).
+      const coinAction = 'spend_generation_video';
+      const coinJobId = crypto.randomUUID();
+      try {
+        await spendCoins({ userId: req.user.id, action: coinAction, txType: 'spend_generation',
+          referenceId: coinJobId, metadata: { kind: 'video', legacy: true } });
+      } catch (e) {
+        if (e instanceof CoinError && e.code === 'INSUFFICIENT') {
+          const cost = await getPrice(coinAction);
+          return res.status(402).json({ error: 'Not enough coins for AI generation.', needed: cost });
+        }
+        if (e instanceof CoinError) return res.status(503).json({ error: 'AI generation is temporarily unavailable.' });
+        throw e;
+      }
+
+      let imageBuffers, imageResults, imageUrls, cloudinaryIds;
+      try {
+        imageBuffers = await generateDreamImage({ ...analysis, transcript });
+        imageResults = await uploadImages(imageBuffers); // [{ url, publicId }, ...]
+        imageUrls = imageResults.map(r => r.url);
+        cloudinaryIds = imageResults.map(r => r.publicId);
+        if (!imageUrls[0]) throw new Error('no image produced');
+      } catch (genErr) {
+        const cost = await getPrice(coinAction);
+        if (cost) await refund({ userId: req.user.id, amount: cost, referenceId: coinJobId, metadata: { reason: 'generation_failed' } }).catch(() => {});
+        return res.status(502).json({ error: 'Dream visual generation failed — your coins were refunded.' });
+      }
+      const imageUrl = imageUrls[0];
+
+      // audioUrl is now { url, publicId } if voice mode
+      const audioUrlStr = audioUrl ? audioUrl.url : null;
+      const audioPublicId = audioUrl ? audioUrl.publicId : null;
+
+      const dreamResult = await pool.query(
+        `INSERT INTO dreams
+          (id, user_id, transcript, image_url, image_urls, cloudinary_ids, audio_url, audio_public_id,
+           symbols, emotions, themes, mood, title, language, is_public)
+         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+         RETURNING *`,
+        [
+          req.user.id,
+          transcript,
+          imageUrl,
+          JSON.stringify(imageUrls),
+          JSON.stringify(cloudinaryIds),
+          audioUrlStr,
+          audioPublicId,
+          analysis.symbols || [],
+          analysis.emotions || [],
+          analysis.themes || [],
+          analysis.mood || 'mysterious',
+          (analysis.title || 'Untitled Dream').substring(0, 100),
+          language,
+          effectivePublic,
+        ]
+      );
+
+      const dream = dreamResult.rows[0];
+
+      // If moderation held it, log it to the review queue (don't block creation).
+      if (!moderation.safe) {
+        pool.query(
+          `INSERT INTO reports (reporter_id, dream_id, reported_user_id, reason)
+           VALUES ($1, $2, $1, $3)`,
+          [req.user.id, dream.id, `auto-moderation: ${moderation.reason || 'flagged'}`]
+        ).catch(() => {});
+      }
+
+      await pool.query(
+        `UPDATE users SET dream_streak = CASE
+          WHEN last_dream_date = CURRENT_DATE - INTERVAL '1 day' THEN dream_streak + 1
+          WHEN last_dream_date = CURRENT_DATE THEN dream_streak
+          ELSE 1
+         END,
+         last_dream_date = CURRENT_DATE
+         WHERE id = $1`,
+        [req.user.id]
+      );
+
+      runDreamMatching(dream.id, dream.symbols).catch(() => {});
+
+      // Store map coordinates if provided (guarded — column added by migrate_map.js)
+      if (lat !== null && lng !== null && Number.isFinite(lat) && Number.isFinite(lng)) {
+        pool.query('UPDATE dreams SET lat = $1, lng = $2 WHERE id = $3', [lat, lng, dream.id])
+          .then(() => { dream.lat = lat; dream.lng = lng; })
+          .catch((e) => logger.warn('Dream location skipped', { error: e.message }));
+      }
+
+      // Generate video in background — doesn't block the response
+      generateDreamVideo(dream.id, imageUrl, pool).catch(async () => {
+        // Video failed but image delivered — refund the video premium.
+        try {
+          const img = await getPrice('spend_generation_image');
+          const vid = await getPrice('spend_generation_video');
+          const premium = Math.max(0, (vid || 0) - (img || 0));
+          if (premium > 0) await refund({ userId: req.user.id, amount: premium, referenceId: coinJobId, metadata: { reason: 'video_failed_partial_refund' } });
+        } catch (_) {}
+      });
+
+      // Embed the dream → taste vector → ≥90% connection check (background).
+      // Degrades quietly if GEMINI_API_KEY / pgvector columns aren't ready.
+      (async () => {
+        const vec = await embedText(dreamEmbeddingText(dream));
+        if (!vec) return;
+        await pool.query('UPDATE dreams SET embedding = $1::vector WHERE id = $2', [toVectorLiteral(vec), dream.id]);
+        await recomputeTasteVector(req.user.id, pool);
+        await maybeCreateConnection({ dreamId: dream.id, userId: req.user.id, embedding: vec, pool });
+      })().catch((e) => logger.warn('Dream embedding skipped', { error: e.message }));
+
+      redis.del(`feed:${req.user.id}:1`).catch(() => {});
+
+      res.status(201).json({ dream, moderated: !moderation.safe });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// POST /api/dreams/transcribe — voice → text only (no AI generation). Used by
+// the Record flow so the user can review/edit before adding visuals.
+router.post('/transcribe', authenticateToken, body('audio').isString(), body('mimeType').optional().isString(), async (req, res, next) => {
+  try {
+    const audioBuffer = Buffer.from(req.body.audio || '', 'base64');
+    if (!audioBuffer.length) return res.status(400).json({ error: 'No audio provided' });
+    if (audioBuffer.length > 10 * 1024 * 1024) return res.status(400).json({ error: 'Audio too large (max 10MB)' });
+    // Web records webm/opus; native records m4a. Pass the real type so Groq decodes it.
+    const transcript = await transcribeAudio(audioBuffer, req.body.mimeType);
+    if (!transcript || !transcript.trim()) return res.status(422).json({ error: 'Could not transcribe audio. Please try again.' });
+    res.json({ transcript: transcript.trim() });
+  } catch (err) { next(err); }
+});
+
+router.get('/feed', authenticateToken, async (req, res, next) => {
+  try {
+    const page = Math.max(1, parseInt(req.query.page) || 1);
+    const limit = 20;
+    const offset = (page - 1) * limit;
+
+    // Note: blocked-user exclusion means we skip the shared cache for this user.
+    const blocked = await getBlockedIds(req.user.id, pool);
+    const cacheKey = `feed:${req.user.id}:${page}`;
+    if (blocked.length === 0) {
+      const cached = await redis.get(cacheKey).catch(() => null);
+      if (cached) return res.json(cached);
+    }
+
+    const { rows } = await pool.query(
+      `SELECT d.*, u.username, u.avatar_url,
+              COALESCE(l.liked, false) AS liked_by_me,
+              COALESCE(c.comment_count, 0) AS comment_count
+       FROM dreams d
+       JOIN users u ON d.user_id = u.id
+       LEFT JOIN LATERAL (
+         SELECT true AS liked FROM likes
+         WHERE dream_id = d.id AND user_id = $1
+       ) l ON true
+       LEFT JOIN LATERAL (
+         SELECT COUNT(*) AS comment_count FROM comments
+         WHERE dream_id = d.id
+       ) c ON true
+       WHERE d.is_public = true
+         AND u.show_in_feed = true
+         AND d.user_id <> ALL($4::uuid[])
+       ORDER BY d.created_at DESC
+       LIMIT $2 OFFSET $3`,
+      [req.user.id, limit, offset, blocked]
+    );
+
+    const response = { dreams: rows, page, hasMore: rows.length === limit };
+    if (blocked.length === 0) redis.set(cacheKey, response, { ex: 300 }).catch(() => {});
+
+    res.json(response);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── PHASE 1 — Following feed ────────────────────────────────────────────────
+// Reverse-chronological dreams from accounts the viewer follows.
+// Processed (image ready) + public only, never the viewer's own, cursor-paginated.
+router.get('/following', authenticateToken, async (req, res, next) => {
+  try {
+    const pageSize = feedConfig.following.pageSize;
+    const reqLimit = parseInt(req.query.limit, 10);
+    const limit = Math.min(pageSize, Number.isFinite(reqLimit) && reqLimit > 0 ? reqLimit : pageSize);
+    const cursor = req.query.cursor; // ISO timestamp of the last item seen
+
+    const blocked = await getBlockedIds(req.user.id, pool);
+    const params = [req.user.id, blocked];
+    let cursorClause = '';
+    if (cursor) {
+      params.push(cursor);
+      cursorClause = `AND d.created_at < $${params.length}`;
+    }
+    params.push(limit + 1); // fetch one extra to compute hasMore
+
+    const { rows } = await pool.query(
+      `SELECT d.*, u.username, u.avatar_url,
+              COALESCE(l.liked, false) AS liked_by_me,
+              COALESCE(c.comment_count, 0) AS comment_count
+       FROM dreams d
+       JOIN users u ON d.user_id = u.id
+       JOIN follows f ON f.following_id = d.user_id AND f.follower_id = $1
+       LEFT JOIN LATERAL (
+         SELECT true AS liked FROM likes WHERE dream_id = d.id AND user_id = $1
+       ) l ON true
+       LEFT JOIN LATERAL (
+         SELECT COUNT(*) AS comment_count FROM comments WHERE dream_id = d.id
+       ) c ON true
+       WHERE d.is_public = true
+         AND u.show_in_feed = true
+         AND d.image_url IS NOT NULL        -- processed / ready only
+         AND d.user_id <> $1                -- never the viewer's own dreams
+         AND d.user_id <> ALL($2::uuid[])   -- exclude blocked users
+         ${cursorClause}
+       ORDER BY d.created_at DESC
+       LIMIT $${params.length}`,
+      params
+    );
+
+    const hasMore = rows.length > limit;
+    const items = hasMore ? rows.slice(0, limit) : rows;
+    const nextCursor = items.length ? items[items.length - 1].created_at : null;
+
+    res.json({ dreams: items, nextCursor, hasMore });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── PHASE 2/3 — For You feed (personalised) ─────────────────────────────────
+// Candidate generation → scoring → diversification → mark seen → page.
+// Falls back to cold-start ranking for new users. Logic in forYouService.
+router.get('/foryou', authenticateToken, async (req, res, next) => {
+  try {
+    const result = await buildForYouPage(req.user.id, pool);
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── Live world map — public dreams from the last 24h with coordinates,
+// plus the viewer's accepted-connection arcs. Returns empty pre-migration.
+router.get('/map', authenticateToken, async (req, res, next) => {
+  try {
+    const points = await pool.query(
+      `SELECT d.id, d.lat, d.lng, d.mood, (d.emotions)[1] AS emotion, u.username
+       FROM dreams d JOIN users u ON u.id = d.user_id
+       WHERE d.is_public = true AND d.lat IS NOT NULL
+         AND u.public_profile = true
+         AND d.created_at > NOW() - INTERVAL '24 hours'
+       ORDER BY d.created_at DESC
+       LIMIT 500`
+    );
+    const arcs = await pool.query(
+      `SELECT da.lat AS s_lat, da.lng AS s_lng, db.lat AS e_lat, db.lng AS e_lng
+       FROM connections c
+       JOIN dreams da ON da.id = c.dream_a
+       JOIN dreams db ON db.id = c.dream_b
+       WHERE c.status = 'accepted' AND (c.user_a = $1 OR c.user_b = $1)
+         AND da.lat IS NOT NULL AND db.lat IS NOT NULL`,
+      [req.user.id]
+    );
+    res.json({ dreams: points.rows, arcs: arcs.rows });
+  } catch (_) {
+    res.json({ dreams: [], arcs: [] }); // pre-migration / no data → let the client fall back
+  }
+});
+
+router.get('/matches', authenticateToken, async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT dm.similarity_score, dm.matched_symbols,
+              d2.id AS matched_dream_id, d2.image_url AS matched_image_url,
+              d2.title AS matched_title, d2.created_at AS matched_at,
+              u2.id AS matched_user_id, u2.username AS matched_username, u2.avatar_url AS matched_avatar,
+              d1.id AS my_dream_id, d1.image_url AS my_image_url, d1.title AS my_title
+       FROM dream_matches dm
+       JOIN dreams d1 ON dm.dream_id_1 = d1.id
+       JOIN dreams d2 ON dm.dream_id_2 = d2.id
+       JOIN users u2 ON d2.user_id = u2.id
+       WHERE d1.user_id = $1 AND d2.is_public = true
+       UNION
+       SELECT dm.similarity_score, dm.matched_symbols,
+              d1.id, d1.image_url, d1.title, d1.created_at,
+              u1.id, u1.username, u1.avatar_url,
+              d2.id, d2.image_url, d2.title
+       FROM dream_matches dm
+       JOIN dreams d1 ON dm.dream_id_1 = d1.id
+       JOIN dreams d2 ON dm.dream_id_2 = d2.id
+       JOIN users u1 ON d1.user_id = u1.id
+       WHERE d2.user_id = $1 AND d1.is_public = true
+       ORDER BY similarity_score DESC
+       LIMIT 10`,
+      [req.user.id]
+    );
+
+    res.json({ matches: rows });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/worldmap', async (req, res, next) => {
+  try {
+    const cacheKey = 'worldmap';
+    const cached = await redis.get(cacheKey).catch(() => null);
+    if (cached) return res.json(cached);
+
+    const { rows } = await pool.query(
+      `SELECT language AS region, COUNT(*) AS count
+       FROM dreams
+       WHERE is_public = true AND created_at > NOW() - INTERVAL '24 hours'
+       GROUP BY language`
+    );
+
+    const response = { regions: rows, updatedAt: new Date().toISOString() };
+    redis.set(cacheKey, response, { ex: 600 }).catch(() => {});
+
+    res.json(response);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/dreams/:id/publish — make a draft public
+router.post('/:id/publish', authenticateToken, param('id').isUUID(), async (req, res, next) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ error: 'Invalid dream ID' });
+  try {
+    const owned = await pool.query('SELECT transcript, user_id FROM dreams WHERE id = $1', [req.params.id]);
+    if (owned.rows.length === 0) return res.status(404).json({ error: 'Dream not found' });
+    if (owned.rows[0].user_id !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
+
+    // Safety check before it goes public
+    const mod = await isTextSafe(owned.rows[0].transcript);
+    if (!mod.safe) {
+      pool.query(
+        `INSERT INTO reports (reporter_id, dream_id, reported_user_id, reason) VALUES ($1, $2, $1, $3)`,
+        [req.user.id, req.params.id, `auto-moderation: ${mod.reason || 'flagged'}`]
+      ).catch(() => {});
+      return res.status(403).json({ error: 'This dream was held for review and can’t be made public yet.' });
+    }
+
+    await pool.query('UPDATE dreams SET is_public = true WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
+    res.json({ published: true });
+  } catch (err) { next(err); }
+});
+
+router.delete(
+  '/:id',
+  authenticateToken,
+  param('id').isUUID().withMessage('Invalid dream ID'),
+  async (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg });
+
+    try {
+      const { rows } = await pool.query(
+        `SELECT id, image_url, image_urls, cloudinary_ids,
+                audio_url, audio_public_id, video_url, video_public_id, user_id
+         FROM dreams WHERE id = $1`,
+        [req.params.id]
+      );
+
+      if (rows.length === 0) return res.status(404).json({ error: 'Dream not found' });
+      if (rows[0].user_id !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
+
+      const dream = rows[0];
+
+      // Votes are polymorphic (no FK), so they don't cascade. Clean up votes on
+      // this post AND on its comments before the comments cascade-delete with the dream.
+      await pool.query(
+        `DELETE FROM votes WHERE target_id = $1
+            OR target_id IN (SELECT id FROM comments WHERE dream_id = $1)`,
+        [req.params.id]
+      );
+
+      // Delete from DB (comments cascade via FK)
+      await pool.query('DELETE FROM dreams WHERE id = $1', [req.params.id]);
+
+      // ── Delete all Cloudinary assets ──────────────────────────────────────
+      // Prefer stored public IDs; fall back to URL extraction for old records
+      const parseJson = (v) => {
+        if (Array.isArray(v)) return v;
+        try { return JSON.parse(v || '[]'); } catch { return []; }
+      };
+
+      const storedIds = parseJson(dream.cloudinary_ids).filter(Boolean);
+      if (storedIds.length > 0) {
+        // New records: use stored public IDs directly
+        storedIds.forEach(pid =>
+          deleteByPublicId(pid, 'image').catch(err =>
+            logger.error('Cloudinary image delete failed', { pid, err: err.message })
+          )
+        );
+      } else {
+        // Old records: extract from URLs
+        const allUrls = [dream.image_url, ...parseJson(dream.image_urls)].filter(Boolean);
+        const seen = new Set();
+        allUrls.forEach(url => {
+          const pid = extractPublicId(url);
+          if (pid && !seen.has(pid)) {
+            seen.add(pid);
+            deleteByPublicId(pid, 'image').catch(err =>
+              logger.error('Cloudinary image delete (legacy) failed', { pid, err: err.message })
+            );
+          }
+        });
+      }
+
+      // Audio
+      const audioPid = dream.audio_public_id || extractPublicId(dream.audio_url);
+      if (audioPid) {
+        deleteByPublicId(audioPid, 'video').catch(err =>
+          logger.error('Cloudinary audio delete failed', { audioPid, err: err.message })
+        );
+      }
+
+      // Video
+      const videoPid = dream.video_public_id || extractPublicId(dream.video_url);
+      if (videoPid) {
+        deleteByPublicId(videoPid, 'video').catch(err =>
+          logger.error('Cloudinary video delete failed', { videoPid, err: err.message })
+        );
+      }
+
+      redis.del(`feed:${req.user.id}:1`).catch(() => {});
+      redis.del(`feed:${req.user.id}:2`).catch(() => {});
+
+      res.json({ message: 'Dream deleted' });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/:id/like',
+  authenticateToken,
+  param('id').isUUID(),
+  async (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ error: 'Invalid dream ID' });
+
+    try {
+      const dreamId = req.params.id;
+      const userId = req.user.id;
+
+      const existing = await pool.query(
+        'SELECT 1 FROM likes WHERE user_id = $1 AND dream_id = $2',
+        [userId, dreamId]
+      );
+
+      if (existing.rows.length > 0) {
+        await pool.query('DELETE FROM likes WHERE user_id = $1 AND dream_id = $2', [userId, dreamId]);
+        await pool.query('UPDATE dreams SET like_count = GREATEST(0, like_count - 1) WHERE id = $1', [dreamId]);
+        res.json({ liked: false });
+      } else {
+        await pool.query('INSERT INTO likes (user_id, dream_id) VALUES ($1, $2)', [userId, dreamId]);
+        await pool.query('UPDATE dreams SET like_count = like_count + 1 WHERE id = $1', [dreamId]);
+        // Notify dream owner (not self)
+        const dream = await pool.query('SELECT user_id, title FROM dreams WHERE id = $1', [dreamId]);
+        const actor = await pool.query('SELECT username FROM users WHERE id = $1', [userId]);
+        if (dream.rows[0] && dream.rows[0].user_id !== userId) {
+          pool.query(
+            `INSERT INTO notifications (user_id, actor_id, type, dream_id, message) VALUES ($1,$2,'like',$3,$4)`,
+            [dream.rows[0].user_id, userId, dreamId, `@${actor.rows[0]?.username} liked your dream "${dream.rows[0].title}"`]
+          ).catch(() => {});
+        }
+        res.json({ liked: true });
+      }
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/:id/comment',
+  authenticateToken,
+  [
+    param('id').isUUID(),
+    body('content')
+      .trim()
+      .escape()
+      .isLength({ min: 1, max: 500 })
+      .withMessage('Comment must be 1-500 characters'),
+  ],
+  async (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg });
+
+    try {
+      const { rows } = await pool.query(
+        `INSERT INTO comments (id, dream_id, user_id, content)
+         VALUES (gen_random_uuid(), $1, $2, $3)
+         RETURNING id, content, created_at`,
+        [req.params.id, req.user.id, req.body.content]
+      );
+
+      const user = await pool.query('SELECT username, avatar_url FROM users WHERE id = $1', [req.user.id]);
+
+      // Notify dream owner (not self)
+      const dream = await pool.query('SELECT user_id, title FROM dreams WHERE id = $1', [req.params.id]);
+      if (dream.rows[0] && dream.rows[0].user_id !== req.user.id) {
+        pool.query(
+          `INSERT INTO notifications (user_id, actor_id, type, dream_id, message) VALUES ($1,$2,'comment',$3,$4)`,
+          [dream.rows[0].user_id, req.user.id, req.params.id, `@${user.rows[0]?.username} commented on "${dream.rows[0].title}"`]
+        ).catch(() => {});
+      }
+
+      res.status(201).json({
+        comment: {
+          ...rows[0],
+          username: user.rows[0].username,
+          avatarUrl: user.rows[0].avatar_url,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// GET /api/dreams/:id/comments — thread for a dream
+router.get('/:id/comments', authenticateToken, param('id').isUUID(), async (req, res, next) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ error: 'Invalid dream ID' });
+  try {
+    const { rows } = await pool.query(
+      `SELECT c.id, c.content, c.created_at, u.username, u.avatar_url
+       FROM comments c JOIN users u ON u.id = c.user_id
+       WHERE c.dream_id = $1
+       ORDER BY c.created_at ASC
+       LIMIT 200`,
+      [req.params.id]
+    );
+    res.json({ comments: rows });
+  } catch (err) { next(err); }
+});
+
+// ── PHASE 2 signals ─────────────────────────────────────────────────────────
+
+// POST /api/dreams/:id/dreamt — toggle "dreamt this" (feeds taste vector + social)
+router.post('/:id/dreamt', authenticateToken, param('id').isUUID(), async (req, res, next) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ error: 'Invalid dream ID' });
+  try {
+    const dreamId = req.params.id, userId = req.user.id;
+    const existing = await pool.query('SELECT 1 FROM dreamt_this WHERE user_id = $1 AND dream_id = $2', [userId, dreamId]);
+    let dreamt;
+    if (existing.rows.length) {
+      await pool.query('DELETE FROM dreamt_this WHERE user_id = $1 AND dream_id = $2', [userId, dreamId]);
+      await pool.query('UPDATE dreams SET dreamt_count = GREATEST(0, dreamt_count - 1) WHERE id = $1', [dreamId]);
+      dreamt = false;
+    } else {
+      await pool.query('INSERT INTO dreamt_this (user_id, dream_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [userId, dreamId]);
+      await pool.query('UPDATE dreams SET dreamt_count = dreamt_count + 1 WHERE id = $1', [dreamId]);
+      dreamt = true;
+    }
+    const { rows } = await pool.query('SELECT dreamt_count FROM dreams WHERE id = $1', [dreamId]);
+    recomputeTasteVector(userId, pool).catch(() => {});
+    res.json({ dreamt, dreamt_count: rows[0]?.dreamt_count ?? 0 });
+  } catch (err) { next(err); }
+});
+
+// POST /api/dreams/:id/play  { fraction: 0..1 } — listen progress; crossing the
+// completion threshold counts as a real "play" (feeds taste vector + social)
+router.post(
+  '/:id/play',
+  authenticateToken,
+  [param('id').isUUID(), body('fraction').isFloat({ min: 0, max: 1 })],
+  async (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ error: 'Invalid play payload' });
+    try {
+      const dreamId = req.params.id, userId = req.user.id;
+      const fraction = parseFloat(req.body.fraction);
+      const prev = await pool.query('SELECT completed FROM dream_plays WHERE user_id = $1 AND dream_id = $2', [userId, dreamId]);
+      const wasCompleted = prev.rows[0]?.completed === true;
+      const nowCompleted = wasCompleted || fraction >= feedConfig.playCompletionThreshold;
+
+      await pool.query(
+        `INSERT INTO dream_plays (user_id, dream_id, max_fraction, completed, updated_at)
+         VALUES ($1, $2, $3, $4, NOW())
+         ON CONFLICT (user_id, dream_id) DO UPDATE
+           SET max_fraction = GREATEST(dream_plays.max_fraction, EXCLUDED.max_fraction),
+               completed     = dream_plays.completed OR EXCLUDED.completed,
+               updated_at    = NOW()`,
+        [userId, dreamId, fraction, nowCompleted]
+      );
+
+      if (!wasCompleted && nowCompleted) {
+        await pool.query('UPDATE dreams SET play_count = play_count + 1 WHERE id = $1', [dreamId]);
+        recomputeTasteVector(userId, pool).catch(() => {});
+      }
+      res.json({ completed: nowCompleted });
+    } catch (err) { next(err); }
+  }
+);
+
+// POST /api/dreams/:id/report  { reason } — flag a dream for moderation (UGC policy)
+router.post(
+  '/:id/report',
+  authenticateToken,
+  [param('id').isUUID(), body('reason').optional().trim().isLength({ max: 300 })],
+  async (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ error: 'Invalid report' });
+    try {
+      const owner = await pool.query('SELECT user_id FROM dreams WHERE id = $1', [req.params.id]);
+      if (owner.rows.length === 0) return res.status(404).json({ error: 'Dream not found' });
+      await pool.query(
+        `INSERT INTO reports (reporter_id, dream_id, reported_user_id, reason)
+         VALUES ($1, $2, $3, $4)`,
+        [req.user.id, req.params.id, owner.rows[0].user_id, req.body.reason || null]
+      );
+      res.status(201).json({ reported: true });
+    } catch (err) { next(err); }
+  }
+);
+
+// POST /api/dreams/comment/:commentId/report  { reason } — flag a comment
+router.post(
+  '/comment/:commentId/report',
+  authenticateToken,
+  [param('commentId').isUUID(), body('reason').optional().trim().isLength({ max: 300 })],
+  async (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ error: 'Invalid report' });
+    try {
+      const c = await pool.query('SELECT user_id, dream_id FROM comments WHERE id = $1', [req.params.commentId]);
+      if (c.rows.length === 0) return res.status(404).json({ error: 'Comment not found' });
+      await pool.query(
+        `INSERT INTO reports (reporter_id, dream_id, comment_id, reported_user_id, reason)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [req.user.id, c.rows[0].dream_id, req.params.commentId, c.rows[0].user_id, req.body.reason || null]
+      );
+      res.status(201).json({ reported: true });
+    } catch (err) { next(err); }
+  }
+);
+
+// POST /api/dreams/seen  { ids: [uuid,...] } — record impressions so feeds never repeat
+router.post('/seen', authenticateToken, body('ids').isArray({ max: 100 }), async (req, res, next) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ error: 'Invalid ids' });
+  try {
+    const ids = (req.body.ids || []).filter(x => typeof x === 'string');
+    if (!ids.length) return res.json({ ok: true, count: 0 });
+    const values = ids.map((_, i) => `($1, $${i + 2})`).join(',');
+    await pool.query(
+      `INSERT INTO dream_impressions (user_id, dream_id) VALUES ${values}
+       ON CONFLICT (user_id, dream_id) DO NOTHING`,
+      [req.user.id, ...ids]
+    );
+    res.json({ ok: true, count: ids.length });
+  } catch (err) { next(err); }
+});
+
+// GET /api/dreams/trending — top 10 most common dream symbols in last 24h
+router.get('/trending', async (req, res, next) => {
+  try {
+    const cached = await redis.get('trending:dreams').catch(() => null);
+    if (cached) return res.json(JSON.parse(cached));
+
+    const result = await pool.query(
+      `SELECT unnest(symbols) AS theme, COUNT(*) AS count
+       FROM dreams
+       WHERE created_at > NOW() - INTERVAL '24 hours'
+         AND is_public = true
+       GROUP BY theme
+       ORDER BY count DESC
+       LIMIT 10`
+    );
+
+    const total = await pool.query(
+      `SELECT COUNT(*) FROM dreams WHERE created_at > NOW() - INTERVAL '24 hours' AND is_public = true`
+    );
+
+    const data = {
+      trending: result.rows.map((r, i) => ({
+        rank: i + 1,
+        theme: r.theme,
+        count: parseInt(r.count),
+      })),
+      totalDreams: parseInt(total.rows[0].count),
+      topDream: result.rows[0]?.theme || 'flying',
+    };
+
+    redis.set('trending:dreams', JSON.stringify(data), { ex: 300 }).catch(() => {});
+    res.json(data);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/dreams/:id — single dream (used to poll dream-video render status)
+router.get('/:id', authenticateToken, param('id').isUUID(), async (req, res, next) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ error: 'Invalid dream ID' });
+  try {
+    const { rows } = await pool.query(
+      `SELECT d.*, u.username, u.avatar_url
+       FROM dreams d JOIN users u ON d.user_id = u.id
+       WHERE d.id = $1`,
+      [req.params.id]
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'Dream not found' });
+    res.json({ dream: rows[0] });
+  } catch (err) { next(err); }
+});
+
+module.exports = router;

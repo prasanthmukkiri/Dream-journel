@@ -1,0 +1,141 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, RefreshControl, StatusBar, Platform } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Ionicons } from '@expo/vector-icons';
+import PostCard from '../components/PostCard';
+import ErrorRetry from '../components/ErrorRetry';
+import { FeedSkeleton } from '../components/Skeleton';
+import CoinsBadge from '../components/CoinsBadge';
+import { fetchFeed } from '../services/api';
+import { colors } from '../utils/theme';
+import haptics from '../utils/haptics';
+import { onPostDeleted } from '../utils/postEvents';
+
+const SORTS = [['hot', 'Hot', 'flame'], ['new', 'New', 'sparkles'], ['top', 'Top', 'trophy']];
+
+export default function RedditFeedScreen({ navigation, route }) {
+  const [sort, setSort] = useState('hot');
+  const [posts, setPosts] = useState([]);
+  const [pinned, setPinned] = useState(null); // a just-created post, pinned on top this session
+  const [cursor, setCursor] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState(false);
+
+  const load = useCallback(async (st) => {
+    setLoading(true); setError(false);
+    try {
+      const { data } = await fetchFeed(st, 0);
+      setPosts(data.posts || []);
+      setCursor(data.nextCursor ?? 0);
+      setHasMore(data.nextCursor != null);
+    } catch (_) { setError(true); } finally { setLoading(false); setRefreshing(false); }
+  }, []);
+
+  useEffect(() => { load(sort); }, [sort, load]);
+
+  // A post just created in the composer arrives here as a param: pin it to the
+  // top for this session (even if it's private or wouldn't sort to the top yet)
+  // and refresh the rest of the feed.
+  useEffect(() => {
+    const np = route.params?.newPost;
+    if (!np) return;
+    setPinned(np);
+    load(sort);
+    navigation.setParams({ newPost: undefined });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [route.params?.newPost]);
+
+  // Drop a post everywhere the instant it's deleted (e.g. from PostDetail).
+  useEffect(() => onPostDeleted((id) => {
+    setPosts((p) => p.filter((x) => x.id !== id));
+    setPinned((pp) => (pp && pp.id === id ? null : pp));
+  }), []);
+
+  // Pinned-on-top list (deduped so the feed copy doesn't show twice).
+  const data = pinned ? [pinned, ...posts.filter((p) => p.id !== pinned.id)] : posts;
+
+  const loadMore = useCallback(async () => {
+    if (loadingMore || !hasMore || loading) return;
+    setLoadingMore(true);
+    try {
+      const { data } = await fetchFeed(sort, cursor);
+      setPosts((p) => [...p, ...(data.posts || [])]);
+      setCursor(data.nextCursor ?? cursor);
+      setHasMore(data.nextCursor != null);
+    } catch (_) {} finally { setLoadingMore(false); }
+  }, [loadingMore, hasMore, loading, sort, cursor]);
+
+  return (
+    <View style={s.root}>
+      <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
+      <LinearGradient colors={['#15032b', 'transparent']} style={s.header}>
+        <View style={s.brandRow}>
+          <Text style={s.brand}>ECHO</Text>
+          <View style={s.brandRight}>
+            <CoinsBadge />
+            <TouchableOpacity onPress={() => { haptics.light(); navigation.navigate('Search'); }} style={s.searchBtn} activeOpacity={0.8}>
+              <Ionicons name="search" size={20} color="#fff" />
+            </TouchableOpacity>
+          </View>
+        </View>
+        <View style={s.sortRow}>
+          {SORTS.map(([k, label, icon]) => {
+            const active = sort === k;
+            return (
+              <TouchableOpacity key={k} style={[s.sortTab, active && s.sortTabActive]} onPress={() => { haptics.select(); setPinned(null); setSort(k); }} activeOpacity={0.8}>
+                <Ionicons name={active ? icon : `${icon}-outline`} size={14} color={active ? '#fff' : colors.subtitle} />
+                <Text style={[s.sortTxt, active && s.sortTxtActive]}>{label}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </LinearGradient>
+
+      {loading ? (
+        <FeedSkeleton />
+      ) : (
+        <FlatList
+          data={data}
+          keyExtractor={(p) => p.id}
+          contentContainerStyle={{ paddingTop: 8, paddingBottom: 90, flexGrow: 1 }}
+          renderItem={({ item }) => <PostCard post={item} onPress={() => navigation.navigate('PostDetail', { postId: item.id, post: item })} onAuthorPress={(u) => navigation.navigate('UserProfile', { username: u })} />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setPinned(null); setRefreshing(true); load(sort); }} tintColor="#a855f7" />}
+          onEndReached={loadMore}
+          onEndReachedThreshold={0.5}
+          ListFooterComponent={loadingMore ? <ActivityIndicator color="#a855f7" style={{ marginVertical: 18 }} /> : null}
+          ListEmptyComponent={error
+            ? <ErrorRetry onRetry={() => load(sort)} />
+            : <View style={s.center}><Ionicons name="cloud-outline" size={40} color={colors.muted} /><Text style={s.empty}>No dreams yet. Be the first to post.</Text></View>}
+        />
+      )}
+
+      {/* Create FAB */}
+      <TouchableOpacity style={s.fab} onPress={() => navigation.navigate('CreatePost')} activeOpacity={0.85}>
+        <LinearGradient colors={['#a855f7', '#ec4899']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.fabGrad}>
+          <Ionicons name="add" size={30} color="#fff" />
+        </LinearGradient>
+      </TouchableOpacity>
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.background },
+  header: { paddingTop: Platform.OS === 'ios' ? 56 : 42, paddingBottom: 12, paddingHorizontal: 16 },
+  brandRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
+  brandRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  brand: { color: '#fff', fontSize: 22, fontWeight: '900', letterSpacing: 3 },
+  searchBtn: { width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(255,255,255,0.08)', alignItems: 'center', justifyContent: 'center' },
+  sortRow: { flexDirection: 'row', gap: 8 },
+  sortTab: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 14, paddingVertical: 7, borderRadius: 50, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border },
+  sortTabActive: { backgroundColor: 'rgba(139,92,246,0.28)', borderColor: colors.borderBright },
+  sortTxt: { color: colors.subtitle, fontSize: 13, fontWeight: '700' },
+  sortTxtActive: { color: '#fff' },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, paddingTop: 60 },
+  empty: { color: colors.subtitle, fontSize: 14 },
+  fab: { position: 'absolute', right: 18, bottom: 24, borderRadius: 30, overflow: 'hidden', shadowColor: '#a855f7', shadowOpacity: 0.6, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 10 },
+  fabGrad: { width: 60, height: 60, borderRadius: 30, alignItems: 'center', justifyContent: 'center' },
+});
