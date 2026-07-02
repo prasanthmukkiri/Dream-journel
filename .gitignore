@@ -36,7 +36,7 @@ mobile/android/app/build/
 mobile/android/.gradle/
 mobile/android/.cxx/
 mobile/android/local.properties
-mobile/android/gradle/**/*.jar
+# note: gradle-wrapper.jar IS committed on purpose — ./gradlew needs it on a fresh clone
 # keep the shared debug keystore, ignore any others
 *.keystore
 *.jks
