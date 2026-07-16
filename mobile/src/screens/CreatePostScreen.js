@@ -41,7 +41,13 @@ export default function CreatePostScreen({ navigation, route }) {
     haptics.medium();
     setBusy(true);
     try {
-      const { data } = await createPost({ title: title.trim(), body: body.trim(), withImage, withVideo, isPublic, anonymous });
+      // Dream Map pin — silent, permission-aware, never blocks posting.
+      // Server drops the location for anonymous/private dreams anyway.
+      let loc = null;
+      if (isPublic && !anonymous) {
+        try { loc = await require('../utils/location').getLocation(); } catch (_) {}
+      }
+      const { data } = await createPost({ title: title.trim(), body: body.trim(), withImage, withVideo, isPublic, anonymous, lat: loc?.lat ?? null, lng: loc?.lng ?? null });
       // Land on the home feed, refresh it, and pin this new post to the top for
       // this session (the Feed screen handles the newPost param).
       navigation.navigate('MainTabs', { screen: 'Feed', params: { newPost: data.post } });

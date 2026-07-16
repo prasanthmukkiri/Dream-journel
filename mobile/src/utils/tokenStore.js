@@ -6,6 +6,7 @@
 //  requireOptionalNativeModule so it never throws / trips the redbox.
 // ─────────────────────────────────────────────────────────────────────────
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { clearDataCache } from './dataCache';
 
 const KEY = 'accessToken';
 
@@ -39,4 +40,5 @@ export async function clearToken() {
   const ss = secureStore();
   if (ss) { try { await ss.deleteItemAsync(KEY); } catch (_) {} }
   try { await AsyncStorage.removeItem(KEY); } catch (_) {} // also clear any legacy copy
+  try { await clearDataCache(); } catch (_) {} // cached screens belong to this account
 }

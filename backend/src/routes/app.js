@@ -32,10 +32,10 @@ router.post('/bug-report', authenticateToken,
     const errors = validationResult(req);
     if (!errors.isEmpty()) return res.status(400).json({ error: 'Please describe the bug (min 5 chars)' });
     try {
-      const { title, description } = req.body;
+      const { title, description, email, device } = req.body;
       await pool.query(
-        'INSERT INTO bug_reports (user_id, title, description) VALUES ($1, $2, $3)',
-        [req.user.id, (title || '').slice(0, 140), description]
+        'INSERT INTO bug_reports (user_id, title, description, email, device) VALUES ($1, $2, $3, $4, $5)',
+        [req.user.id, (title || '').slice(0, 140), description, (email || '').slice(0, 200) || null, (device || '').slice(0, 120) || null]
       );
       res.status(201).json({ ok: true });
     } catch (err) { next(err); }

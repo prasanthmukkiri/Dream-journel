@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getToken, setToken, clearToken } from '../utils/tokenStore';
+import { logError } from '../utils/logError';
 
 // In dev, reach the backend on the machine serving Metro.
 //  • Android EMULATOR → 10.0.2.2 (its special alias to the host loopback; not
@@ -18,6 +19,14 @@ function devBackendHost() {
   return host || '10.0.2.2';
 }
 
+// Production API host. This value is COMPILED INTO THE APK at build time, so a
+// build that ships to testers can't be repointed without a new release — keep it
+// in app.json (expo.extra.API_URL) and set it before running `eas build`.
+const PROD_API_URL =
+  Constants?.expoConfig?.extra?.API_URL ||
+  Constants?.manifest?.extra?.API_URL ||
+  'https://echo-dream.up.railway.app';
+
 // On web, talk to the backend on the same host that served the page (the
 // Android-emulator alias 10.0.2.2 is meaningless in a browser). Native dev keeps
 // the emulator/LAN resolution.
@@ -25,7 +34,7 @@ const BASE_URL = __DEV__
   ? (Platform.OS === 'web'
       ? `${window.location.protocol}//${window.location.hostname}:5000`
       : `http://${devBackendHost()}:5000`)
-  : 'https://echo-dream.up.railway.app';
+  : PROD_API_URL;
 export const API_BASE_URL = BASE_URL;
 
 const api = axios.create({
@@ -51,20 +60,35 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
+// Single-flight refresh: when several requests 401 at once (e.g. the app resumes
+// with an expired token), they must share ONE /auth/refresh call. Otherwise, with
+// refresh-token rotation, the first call rotates the token and the rest send a
+// now-invalid cookie → fail → the user is logged out mid-session.
+let refreshPromise = null;
+function refreshAccessToken() {
+  if (!refreshPromise) {
+    refreshPromise = axios
+      .post(`${BASE_URL}/api/auth/refresh`, {}, { withCredentials: true })
+      .then(async ({ data }) => { await setToken(data.accessToken); return data.accessToken; })
+      .finally(() => { refreshPromise = null; });
+  }
+  return refreshPromise;
+}
+
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config;
 
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    if (error.response?.status === 401 && originalRequest && !originalRequest._retry) {
       originalRequest._retry = true;
 
       try {
-        const { data } = await axios.post(`${BASE_URL}/api/auth/refresh`, {}, { withCredentials: true });
-        await setToken(data.accessToken);
-        originalRequest.headers.Authorization = `Bearer ${data.accessToken}`;
+        const token = await refreshAccessToken(); // shared across concurrent 401s
+        originalRequest.headers.Authorization = `Bearer ${token}`;
         return api(originalRequest);
-      } catch (_) {
+      } catch (refreshErr) {
+        logError('auth.refresh', refreshErr); // session refresh failed → logging out
         await clearToken();
         await AsyncStorage.removeItem('user');
         if (navigationRef) {
@@ -127,13 +151,21 @@ export const getDream = (dreamId) =>
 export const fetchFeed = (sort = 'hot', cursor = 0) =>
   api.get(`/api/posts?sort=${sort}&cursor=${cursor ?? 0}`);
 export const getPost = (id) => api.get(`/api/posts/${id}`);
-export const createPost = ({ title, body, withImage = false, withVideo = false, isPublic = true, anonymous = false }) =>
-  api.post('/api/posts', { title, body, withImage, withVideo, isPublic, anonymous }, { timeout: (withImage || withVideo) ? 120000 : 30000 });
+export const createPost = ({ title, body, withImage = false, withVideo = false, isPublic = true, anonymous = false, lat = null, lng = null }) =>
+  api.post('/api/posts', { title, body, withImage, withVideo, isPublic, anonymous, lat, lng }, { timeout: (withImage || withVideo) ? 120000 : 30000 });
 export const transcribeDream = (audio, mimeType) =>
   api.post('/api/dreams/transcribe', { audio, ...(mimeType ? { mimeType } : {}) }, { timeout: 60000 });
 export const vote = (targetId, targetType, value) =>
   api.post('/api/posts/vote', { targetId, targetType, value });
 export const fetchComments = (postId) => api.get(`/api/posts/${postId}/comments`);
+export const recordShare = (id) => api.post(`/api/posts/${id}/share`);
+export const toggleSave = (id) => api.post(`/api/posts/${id}/save`);
+export const fetchSavedPosts = () => api.get('/api/posts/saved');
+
+// ─── Bi-monthly "Top Dreams" (curated Top 5 per 2-month period + AI review) ──
+export const fetchTopDreams = (periodKey) =>
+  api.get(periodKey ? `/api/top/${periodKey}` : '/api/top');
+export const fetchTopPeriods = () => api.get('/api/top/periods');
 export const createComment = (postId, body, parentCommentId = null, anonymous = false) =>
   api.post(`/api/posts/${postId}/comments`, { body, parentCommentId, anonymous });
 
@@ -257,6 +289,9 @@ export const blockUser = (userId) =>
 export const unblockUser = (userId) =>
   api.delete(`/api/users/${userId}/block`);
 
+export const reportUser = (userId, reason) =>
+  api.post(`/api/users/${userId}/report`, { reason });
+
 // Coins / wallet
 export const getWallet = () => api.get('/api/coins/wallet');
 export const getCoinPacks = () => api.get('/api/coins/packs');
@@ -283,12 +318,31 @@ export const getMessages = (userId) =>
 export const sendMessage = (userId, content) =>
   api.post(`/api/messages/${userId}`, { content });
 
+export const deleteMessage = (userId, messageId) =>
+  api.delete(`/api/messages/${userId}/${messageId}`);
+
+export const clearChat = (userId) =>
+  api.delete(`/api/messages/${userId}`);
+
+// Message requests (a stranger's first DM must be accepted before it opens).
+export const getMessageRequests = () => api.get('/api/messages/requests');
+export const acceptMessageRequest = (userId) => api.post(`/api/messages/${userId}/accept`);
+export const declineMessageRequest = (userId) => api.post(`/api/messages/${userId}/decline`);
+
+// Conversation state
+export const markThreadRead = (userId) => api.post(`/api/messages/${userId}/read`);
+export const muteConversation = (userId, muted) => api.post(`/api/messages/${userId}/mute`, { muted });
+export const deleteConversation = (userId) => api.delete(`/api/messages/${userId}?thread=1`);
+
 // User-facing app feedback (feeds the admin panel)
 export const submitRating = (rating, comment) =>
   api.post('/api/app/rating', { rating, comment });
 
-export const submitBugReport = (title, description) =>
-  api.post('/api/app/bug-report', { title, description });
+export const submitBugReport = (title, description, email, device) =>
+  api.post('/api/app/bug-report', { title, description, email, device });
+
+export const submitFeatureRequest = (title, description, email) =>
+  api.post('/api/app/bug-report', { title: `[Feature] ${title}`, description, email });
 
 export const getSupportMessages = () =>
   api.get('/api/app/support');

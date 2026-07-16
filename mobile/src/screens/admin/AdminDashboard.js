@@ -17,7 +17,8 @@ const StatCard = ({ icon, label, value, tint }) => (
   </View>
 );
 
-export default function AdminDashboard() {
+export default function AdminDashboard({ role }) {
+  const isSuper = role === 'superadmin';
   const [data, setData] = useState(null);
   const [rev, setRev] = useState(null);
   const [bugs, setBugs] = useState([]);
@@ -192,8 +193,8 @@ export default function AdminDashboard() {
         </View>
       </View>
 
-      {/* Controls */}
-      <View style={s.card}>
+      {/* Controls — app on/off & maintenance are superadmin-only */}
+      {isSuper ? <View style={s.card}>
         <Text style={s.cardTitle}>Controls</Text>
         <View style={s.toggleRow}>
           <View style={{ flex: 1 }}>
@@ -218,7 +219,7 @@ export default function AdminDashboard() {
         <TouchableOpacity style={s.cfgBtn} onPress={saveConfig} disabled={savingCfg} activeOpacity={0.85}>
           {savingCfg ? <ActivityIndicator color="#fff" /> : <Text style={s.cfgBtnTxt}>Save configuration</Text>}
         </TouchableOpacity>
-      </View>
+      </View> : null}
 
       {/* Broadcast */}
       <View style={s.card}>

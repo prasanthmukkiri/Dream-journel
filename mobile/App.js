@@ -8,10 +8,10 @@ import AppNavigator from './src/navigation/AppNavigator';
 import WebFrame from './src/components/WebFrame';
 import AlertHost from './src/components/AlertHost';
 import { initSentry, captureError } from './src/config/sentry';
-import { installWebAlert } from './src/utils/webAlertBridge';
+import { installAlertBridge } from './src/utils/alertBridge';
 
 initSentry(); // no-op unless a DSN is configured (see src/config/sentry.js)
-installWebAlert(); // web only: makes Alert.alert dialogs work in the browser
+installAlertBridge(); // routes Alert.alert to the themed <AlertHost/> (native + web)
 SplashScreen.preventAutoHideAsync();
 
 // Catches any render/runtime error so the app shows a recovery screen

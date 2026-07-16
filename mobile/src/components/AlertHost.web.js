@@ -1,10 +1,10 @@
 // Web-only themed replacement for the native Alert dialog. Mounted once near the
-// app root; triggered imperatively via setAlertHost (see utils/webAlertBridge).
+// app root; triggered imperatively via setAlertHost (see utils/alertBridge).
 // Supports the same (title, message, buttons, options) API, including button
 // styles ('cancel' | 'destructive' | default) and onPress callbacks.
 import React, { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { setAlertHost } from '../utils/webAlertBridge';
+import { setAlertHost } from '../utils/alertBridge';
 import { colors } from '../utils/theme';
 
 export default function AlertHost() {

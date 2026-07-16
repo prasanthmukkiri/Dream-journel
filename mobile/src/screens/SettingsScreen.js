@@ -200,24 +200,20 @@ export default function SettingsScreen({ navigation }) {
           />
         </View>
 
-        <Section title="PRIVACY" />
+        <Section title="HELP" />
         <View style={s.card}>
-          <Row icon="shield-outline" label="Privacy Policy" onPress={() => Alert.alert('Privacy', 'We never sell your data.')} />
-          <Row icon="finger-print-outline" label="Data & Privacy" sub="Download or delete your data" onPress={() => Alert.alert('Data', 'Email support@echodream.app')} />
-        </View>
-
-        <Section title="SUPPORT" />
-        <View style={s.card}>
-          <Row icon="chatbubbles-outline" label="Contact Support" sub="Chat with the ECHO team" onPress={() => navigation.navigate('Support', { tab: 'chat' })} />
-          <Row icon="bug-outline" label="Report a Bug" col="#f87171" onPress={() => navigation.navigate('Support', { tab: 'bug' })} />
-          <Row icon="star-outline" label="Rate ECHO" col="#fbbf24" onPress={() => navigation.navigate('Support', { tab: 'rate' })} />
-          <Row icon="information-circle-outline" label="App Version" sub="1.0.0 (Build 1)" />
+          <Row
+            icon="help-buoy-outline"
+            label="Help & Support"
+            sub="FAQs, contact, report a bug, privacy, terms & more"
+            col="#22d3ee"
+            onPress={() => navigation.navigate('HelpSupport')}
+          />
         </View>
 
         <Section title="DANGER ZONE" />
         <View style={s.card}>
           <Row icon="log-out-outline" label="Logout" danger onPress={doLogout} />
-          <Row icon="trash-outline" label="Delete Account" sub="Permanently delete everything" danger onPress={doDelete} />
         </View>
 
         <View style={{ height: 40 }} />

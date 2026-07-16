@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Share } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Share, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import VoteControl from './VoteControl';
 import MediaBlock from './MediaBlock';
 import { colors } from '../utils/theme';
 import haptics from '../utils/haptics';
+import { recordShare, toggleSave } from '../services/api';
 
 const timeAgo = (d) => {
   const s = Math.floor((Date.now() - new Date(d).getTime()) / 1000);
@@ -19,15 +20,33 @@ const timeAgo = (d) => {
 // `expanded` = full post (detail screen): no body clamp, taller media.
 // `onAuthorPress(username)` opens the poster's profile (disabled for anonymous posts).
 export default function PostCard({ post, onPress, onAuthorPress, expanded = false }) {
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState(!!post.is_saved);
+
+  // Persist bookmark server-side, optimistically (revert on failure).
+  const onToggleSave = async () => {
+    haptics.light();
+    const next = !saved;
+    setSaved(next);
+    try {
+      const { data } = await toggleSave(post.id);
+      if (typeof data?.saved === 'boolean') setSaved(data.saved);
+    } catch (_) { setSaved(!next); } // revert on error
+  };
 
   const namedAuthor = !post.is_anonymous && post.author && post.author !== 'Anonymous';
   const canOpenAuthor = !!onAuthorPress && namedAuthor;
   const openAuthor = () => { if (canOpenAuthor) { haptics.light(); onAuthorPress(post.author); } };
 
-  const onShare = () => {
+  const onShare = async () => {
     haptics.light();
-    Share.share({ message: `"${post.title}" — a dream on ECHO\n\n${(post.body || '').slice(0, 200)}` }).catch(() => {});
+    try {
+      const res = await Share.share({ message: `"${post.title}" — a dream on ECHO\n\n${(post.body || '').slice(0, 200)}` });
+      // Only count a share the user actually completed (not a dismissed sheet).
+      // Web's Share has no `action`, so treat a resolved call there as shared.
+      if (res?.action === Share.sharedAction || (Platform.OS === 'web' && res !== undefined)) {
+        recordShare(post.id).catch(() => {}); // fire-and-forget, never blocks UI
+      }
+    } catch (_) { /* user cancelled or share unavailable */ }
   };
 
   return (
@@ -67,7 +86,7 @@ export default function PostCard({ post, onPress, onAuthorPress, expanded = fals
               <Ionicons name="arrow-redo-outline" size={16} color={colors.subtitle} />
               <Text style={s.actionTxt}>Share</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={s.action} onPress={() => { haptics.light(); setSaved((v) => !v); }} activeOpacity={0.7}>
+            <TouchableOpacity style={s.action} onPress={onToggleSave} activeOpacity={0.7}>
               <Ionicons name={saved ? 'bookmark' : 'bookmark-outline'} size={16} color={saved ? colors.gold : colors.subtitle} />
               <Text style={[s.actionTxt, saved && { color: colors.gold }]}>{saved ? 'Saved' : 'Save'}</Text>
             </TouchableOpacity>

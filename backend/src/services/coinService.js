@@ -114,6 +114,43 @@ async function adjustCoins({ userId, amount, by = null, reason = null }) {
   } finally { client.release(); }
 }
 
+// One-time welcome bonus for a BRAND-NEW account.
+//
+// Correctness guarantees (this touches revenue — the guarantees matter more
+// than the feature):
+//   • ONE-TIME: platform_receipt_id = `signup_bonus:<userId>` is covered by the
+//     unique index uniq_tx_receipt, so a second grant for the same user is a
+//     hard DB conflict (23505) that we swallow — never a double credit.
+//   • NEW USERS ONLY: this is called exclusively from account-creation paths,
+//     right after the users row is inserted. Login and every other flow never
+//     call it, so an existing user can never be granted retroactively.
+//   • NON-BLOCKING: any failure (including "already granted") is swallowed so a
+//     bonus problem can never stop a signup from succeeding.
+//   • AMOUNT AT GRANT TIME: the amount is read from coin_prices when the account
+//     is created, so an admin changing the bonus only affects FUTURE signups;
+//     users already granted keep what they got and are never re-granted.
+async function grantSignupBonus(userId) {
+  try {
+    const amount = await getPrice('signup_bonus');
+    if (!Number.isInteger(amount) || amount <= 0) return { granted: false, amount: 0 };
+    await creditCoins({
+      userId,
+      type: 'signup_bonus',
+      amount,
+      referenceId: 'signup_bonus',
+      platformReceiptId: `signup_bonus:${userId}`, // idempotency lock
+      metadata: { grantedAt: new Date().toISOString() },
+    });
+    return { granted: true, amount };
+  } catch (e) {
+    // 23505 = already granted (unique conflict); anything else = don't block signup.
+    if (e && e.code !== '23505') {
+      try { require('../config/logger').warn('signup bonus grant failed', { userId, error: e.message }); } catch (_) {}
+    }
+    return { granted: false, amount: 0 };
+  }
+}
+
 // Integrity check: the wallet balance must equal the sum of the ledger.
 async function reconcile(userId) {
   const r = await pool.query(
@@ -125,4 +162,4 @@ async function reconcile(userId) {
   return { ledger, wallet, ok: ledger === wallet };
 }
 
-module.exports = { CoinError, getPrice, getBalance, spendCoins, creditCoins, refund, adjustCoins, reconcile };
+module.exports = { CoinError, getPrice, getBalance, spendCoins, creditCoins, refund, adjustCoins, grantSignupBonus, reconcile };

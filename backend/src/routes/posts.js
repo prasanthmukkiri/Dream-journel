@@ -13,37 +13,34 @@ const { uploadImages } = require('../services/cloudinaryService');
 const { generateDreamVideo } = require('../services/videoService');
 const { embedText, dreamEmbeddingText, toVectorLiteral } = require('../services/embeddingService');
 const { getBlockedIds } = require('../services/moderation');
-const { isTextSafe } = require('../services/moderationAI');
+const { isTextSafe, isImageSafe } = require('../services/moderationAI');
 const { spendCoins, refund, getPrice, CoinError } = require('../services/coinService');
+const { aiGenerateLimiter, postCreateLimiter } = require('../middleware/rateLimiter');
+const { runDreamMatching } = require('../services/matchingService');
+const { GROUP, shapePost } = require('../utils/postShape');
+const { getSettings } = require('../services/appSettings');
 const crypto = require('crypto');
+
+// How many AI generations this user gets per day: their admin-set override,
+// else the app-wide default. 0 disables AI generation for them entirely.
+const getAiDailyLimit = async (userId) => {
+  const { rows } = await pool.query('SELECT ai_daily_limit FROM users WHERE id = $1', [userId]);
+  const perUser = rows[0]?.ai_daily_limit;
+  if (Number.isInteger(perUser) && perUser >= 0) return perUser;
+  const settings = await getSettings().catch(() => ({}));
+  const fallback = settings.default_ai_daily_limit;
+  return Number.isInteger(fallback) && fallback >= 0 ? fallback : 50;
+};
+
+// Hand a claimed slot back when the generation never happened.
+const releaseAiSlot = (userId) =>
+  pool.query(
+    'UPDATE ai_daily_usage SET count = GREATEST(count - 1, 0) WHERE user_id = $1 AND day = CURRENT_DATE',
+    [userId]
+  ).catch(() => {});
 const logger = require('../config/logger');
 
-const GROUP = 'Dreams'; // single community for now (label: d/Dreams)
 const PAGE = 15;
-
-const mediaType = (d) => (d.video_url ? 'video' : d.image_url ? 'image' : 'none');
-const shapePost = (r) => {
-  const anon = !!r.is_anonymous;
-  return {
-    id: r.id,
-    group: GROUP,
-    // Anonymous posts never expose the author's id, name, or avatar to anyone.
-    author_id: anon ? null : r.user_id,
-    author: anon ? 'Anonymous' : r.username,
-    author_avatar: anon ? null : r.avatar_url,
-    is_anonymous: anon,
-    title: r.title || 'Untitled dream',
-    body: r.transcript || '',
-    media_type: mediaType(r),
-    media_url: r.video_url || r.image_url || null,
-    image_url: r.image_url || null,
-    video_url: r.video_url || null,
-    score: Number(r.score || 0),
-    comment_count: Number(r.comment_count || 0),
-    my_vote: Number(r.my_vote || 0),
-    created_at: r.created_at,
-  };
-};
 
 // ── GET /api/posts/search?q=... — search public dreams by text, mood, symbol ──
 router.get('/search', authenticateToken, async (req, res, next) => {
@@ -73,6 +70,29 @@ router.get('/search', authenticateToken, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// ── GET /api/posts/saved — the user's bookmarked posts (newest saved first) ──
+// Declared before "/:id" so it isn't captured by the id route.
+router.get('/saved', authenticateToken, async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT d.id, d.user_id, d.title, d.transcript, d.image_url, d.video_url,
+              d.score, d.comment_count, d.created_at, d.is_anonymous,
+              u.username, u.avatar_url,
+              COALESCE(v.value, 0) AS my_vote,
+              true AS my_save
+       FROM saved_posts sp
+       JOIN dreams d ON d.id = sp.dream_id
+       JOIN users  u ON u.id = d.user_id
+       LEFT JOIN votes v ON v.target_id = d.id AND v.target_type = 'post' AND v.user_id = $1
+       WHERE sp.user_id = $1
+       ORDER BY sp.created_at DESC
+       LIMIT 100`,
+      [req.user.id]
+    );
+    res.json({ posts: rows.map(shapePost) });
+  } catch (err) { next(err); }
+});
+
 // ── GET /api/posts?sort=hot|new|top&cursor=<offset> ──────────────────────────
 router.get('/', authenticateToken, async (req, res, next) => {
   try {
@@ -91,10 +111,12 @@ router.get('/', authenticateToken, async (req, res, next) => {
       `SELECT d.id, d.user_id, d.title, d.transcript, d.image_url, d.video_url,
               d.score, d.comment_count, d.created_at, d.is_anonymous,
               u.username, u.avatar_url,
-              COALESCE(v.value, 0) AS my_vote
+              COALESCE(v.value, 0) AS my_vote,
+              (sp.user_id IS NOT NULL) AS my_save
        FROM dreams d
        JOIN users u ON u.id = d.user_id
        LEFT JOIN votes v ON v.target_id = d.id AND v.target_type = 'post' AND v.user_id = $1
+       LEFT JOIN saved_posts sp ON sp.dream_id = d.id AND sp.user_id = $1
        WHERE d.is_public = true
          AND u.show_in_feed = true
          AND d.user_id <> ALL($2::uuid[])
@@ -113,10 +135,12 @@ router.get('/:id', authenticateToken, param('id').isUUID(), async (req, res, nex
   try {
     const { rows } = await pool.query(
       `SELECT d.id, d.user_id, d.title, d.transcript, d.image_url, d.video_url,
-              d.score, d.comment_count, d.created_at, d.is_anonymous, u.username, u.avatar_url,
-              COALESCE(v.value, 0) AS my_vote
+              d.score, d.comment_count, d.created_at, d.is_anonymous, d.is_public, u.username, u.avatar_url,
+              COALESCE(v.value, 0) AS my_vote,
+              (sp.user_id IS NOT NULL) AS my_save
        FROM dreams d JOIN users u ON u.id = d.user_id
        LEFT JOIN votes v ON v.target_id = d.id AND v.target_type = 'post' AND v.user_id = $1
+       LEFT JOIN saved_posts sp ON sp.dream_id = d.id AND sp.user_id = $1
        WHERE d.id = $2`,
       [req.user.id, req.params.id]
     );
@@ -126,7 +150,7 @@ router.get('/:id', authenticateToken, param('id').isUUID(), async (req, res, nex
 });
 
 // ── POST /api/posts  { title, body, withMedia } ──────────────────────────────
-router.post('/', authenticateToken,
+router.post('/', authenticateToken, postCreateLimiter, aiGenerateLimiter,
   [
     body('title').trim().isLength({ min: 1, max: 100 }).withMessage('Title required (max 100)'),
     body('body').optional().trim().isLength({ max: 5000 }),
@@ -135,6 +159,8 @@ router.post('/', authenticateToken,
     body('withMedia').optional().isBoolean(), // legacy alias = image + video
     body('isPublic').optional().isBoolean(),
     body('anonymous').optional().isBoolean(),
+    body('lat').optional({ nullable: true }).isFloat({ min: -90, max: 90 }),
+    body('lng').optional({ nullable: true }).isFloat({ min: -180, max: 180 }),
   ],
   async (req, res, next) => {
     const errors = validationResult(req);
@@ -151,36 +177,73 @@ router.post('/', authenticateToken,
       // Default to public unless the user explicitly chose private (save to profile).
       const wantPublic = req.body.isPublic === undefined ? true : (req.body.isPublic === true || req.body.isPublic === 'true');
       const isAnonymous = truthy(req.body.anonymous);
+      // Optional dream-map location (validated above; both or neither).
+      // Anonymous dreams never store a location — a dot would de-anonymize.
+      const hasLoc = req.body.lat != null && req.body.lat !== '' && req.body.lng != null && req.body.lng !== '' && !isAnonymous;
+      const dreamLat = hasLoc ? Number(req.body.lat) : null;
+      const dreamLng = hasLoc ? Number(req.body.lng) : null;
       const promptText = `${title}. ${bodyText}`.trim();
 
       // Safety check on title+body — private posts skip the public-feed requirement
       const moderation = await isTextSafe(promptText);
-      const isPublic = wantPublic && moderation.safe;
+      let imageModeration = { safe: true, reason: '' }; // set after image generation
+      let isPublic = wantPublic && moderation.safe;
 
       let imageUrl = null, imageUrls = [], cloudinaryIds = [], analysis = {};
       let coinJob = null; // { jobId, action } — set only when coins were actually debited
+      let usageClaimed = false; // a slot was taken from today's AI allowance
       if (withMedia) {
         const action = withVideo ? 'spend_generation_video' : 'spend_generation_image';
-        // Free daily quota: image-only generations are free up to a per-day limit, so a
-        // brand-new (0-coin) user can still use the core feature. Video is always paid.
-        let isFree = false;
-        if (!withVideo) {
-          const freeLimit = (await getPrice('free_daily_image')) || 0;
-          if (freeLimit > 0) {
-            const used = await pool.query(
-              "SELECT COUNT(*)::int n FROM dreams WHERE user_id=$1 AND image_url IS NOT NULL AND video_url IS NULL AND created_at > NOW() - INTERVAL '24 hours'",
-              [req.user.id]
-            );
-            isFree = used.rows[0].n < freeLimit;
-          }
+
+        // Every generation — paid or free — takes one slot from the user's daily
+        // AI allowance. Claimed ATOMICALLY (an upsert with a guarded increment)
+        // so two simultaneous requests can't both pass a check-then-act and each
+        // take the last slot. The returned count is this generation's position in
+        // the day, which is also what decides whether it falls inside the free
+        // allowance — so the cap and the quota are read from one number and can
+        // never disagree.
+        // The `WHERE $2 > 0` on the insert is load-bearing: the DO UPDATE guard
+        // only runs on conflict, so without it the very first generation of the
+        // day would always be admitted — even for a user whose limit is 0.
+        const dailyLimit = await getAiDailyLimit(req.user.id);
+        const claim = await pool.query(
+          `INSERT INTO ai_daily_usage (user_id, day, count)
+           SELECT $1, CURRENT_DATE, 1 WHERE $2::int > 0
+           ON CONFLICT (user_id, day) DO UPDATE SET count = ai_daily_usage.count + 1
+           WHERE ai_daily_usage.count < $2::int
+           RETURNING count`,
+          [req.user.id, dailyLimit]
+        );
+        if (claim.rows.length === 0) {
+          return res.status(429).json({
+            error: dailyLimit <= 0
+              ? 'AI generation is disabled for your account.'
+              : `You've reached your daily AI limit of ${dailyLimit}. It resets tomorrow.`,
+            dailyLimit, dailyRemaining: 0,
+          });
         }
+        usageClaimed = true;
+        const nthToday = claim.rows[0].count;
+
+        // Free allowance covers the first N image generations of the day (0 = AI
+        // strictly requires coins). Video is never free.
+        const freeLimit = withVideo ? 0 : ((await getPrice('free_daily_image')) || 0);
+        const isFree = nthToday <= freeLimit;
+
         // Charge coins only when it's not covered by the free quota.
         if (!isFree) {
           const jobId = crypto.randomUUID();
           try {
-            await spendCoins({ userId: req.user.id, action, txType: 'spend_generation',
+            const spent = await spendCoins({ userId: req.user.id, action, txType: 'spend_generation',
               referenceId: jobId, metadata: { kind: withVideo ? 'video' : 'image' } });
+            // Remember the ACTUAL debited cost — refunds must return exactly what was
+            // taken, not whatever the price happens to be later (admin can edit prices).
+            coinJob = { jobId, action, cost: spent.cost };
           } catch (e) {
+            // Couldn't charge, so nothing was generated — hand the daily slot back
+            // rather than burning the user's allowance on a failed attempt.
+            await releaseAiSlot(req.user.id);
+            usageClaimed = false;
             if (e instanceof CoinError && e.code === 'INSUFFICIENT') {
               const cost = await getPrice(action);
               return res.status(402).json({ error: 'Not enough coins for AI generation.', needed: cost, action });
@@ -188,21 +251,27 @@ router.post('/', authenticateToken,
             if (e instanceof CoinError) return res.status(503).json({ error: 'AI generation is temporarily unavailable.' });
             throw e;
           }
-          coinJob = { jobId, action };
         }
         try {
           analysis = await analyzeDream(promptText).catch(() => ({}));
           const buffers = await generateDreamImage({ ...analysis, transcript: promptText });
+          // Vision-moderate the generated image before it can go public (the text
+          // prompt was already checked; this scans the actual pixels).
+          imageModeration = buffers[0] ? await isImageSafe(buffers[0]) : { safe: true, reason: '' };
+          if (!imageModeration.safe) isPublic = false; // keep it private; flag below
           const uploaded = await uploadImages(buffers);
           imageUrls = uploaded.map((r) => r.url);
           cloudinaryIds = uploaded.map((r) => r.publicId);
           imageUrl = imageUrls[0] || null;
           if (!imageUrl) throw new Error('no image produced');
         } catch (genErr) {
-          if (coinJob) {
-            const cost = await getPrice(coinJob.action);
-            if (cost) await refund({ userId: req.user.id, amount: cost, referenceId: coinJob.jobId, metadata: { reason: 'generation_failed' } }).catch(() => {});
+          // Nothing was produced, so the user should be left exactly as they
+          // started: coins back, and the daily slot handed back too.
+          if (coinJob?.cost) {
+            // Refund the exact amount that was debited for this job.
+            await refund({ userId: req.user.id, amount: coinJob.cost, referenceId: coinJob.jobId, metadata: { reason: 'generation_failed' } }).catch(() => {});
           }
+          if (usageClaimed) await releaseAiSlot(req.user.id);
           return res.status(502).json({ error: coinJob ? 'Dream visual generation failed — your coins were refunded.' : 'Dream visual generation failed. Please try again.' });
         }
       }
@@ -210,38 +279,47 @@ router.post('/', authenticateToken,
       const { rows } = await pool.query(
         `INSERT INTO dreams
            (id, user_id, transcript, image_url, image_urls, cloudinary_ids,
-            symbols, emotions, themes, mood, title, language, is_public, is_anonymous, score, comment_count)
-         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'english', $11, $12, 0, 0)
+            symbols, emotions, themes, mood, title, language, is_public, is_anonymous, score, comment_count, lat, lng)
+         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'english', $11, $12, 0, 0, $13, $14)
          RETURNING *`,
         [
           req.user.id, bodyText || title, imageUrl,
           JSON.stringify(imageUrls), JSON.stringify(cloudinaryIds),
           analysis.symbols || [], analysis.emotions || [], analysis.themes || [],
           analysis.mood || 'mysterious', title.substring(0, 100), isPublic, isAnonymous,
+          dreamLat, dreamLng,
         ]
       );
       const dream = rows[0];
 
-      if (!moderation.safe) {
+      if (!moderation.safe || !imageModeration.safe) {
+        const reason = !imageModeration.safe
+          ? `auto-moderation (image): ${imageModeration.reason || 'flagged'}`
+          : `auto-moderation: ${moderation.reason || 'flagged'}`;
         pool.query(`INSERT INTO reports (reporter_id, dream_id, reported_user_id, reason) VALUES ($1,$2,$1,$3)`,
-          [req.user.id, dream.id, `auto-moderation: ${moderation.reason || 'flagged'}`]).catch(() => {});
+          [req.user.id, dream.id, reason]).catch(() => {});
       }
       if (withVideo && imageUrl) generateDreamVideo(dream.id, imageUrl, pool).catch(async () => {
-        // Video failed but the user got the image — refund the video premium (video − image cost).
+        // Video failed but the user got the image — refund the video premium
+        // (what was ACTUALLY debited minus the image cost they effectively used).
         try {
           const img = await getPrice('spend_generation_image');
-          const vid = await getPrice('spend_generation_video');
-          const premium = Math.max(0, (vid || 0) - (img || 0));
+          const paid = coinJob?.cost || (await getPrice('spend_generation_video')) || 0;
+          const premium = Math.max(0, paid - (img || 0));
           if (premium > 0) await refund({ userId: req.user.id, amount: premium, referenceId: coinJob?.jobId, metadata: { reason: 'video_failed_partial_refund' } });
         } catch (_) {}
       });
+      // Dream matching: find public dreams that share ≥2 symbols (background).
+      if (isPublic && Array.isArray(dream.symbols) && dream.symbols.length >= 2) {
+        runDreamMatching(dream.id, dream.symbols).catch(() => {});
+      }
       // Embed for feed ranking / matching (background, degrades quietly)
       (async () => {
         const vec = await embedText(dreamEmbeddingText(dream));
         if (vec) await pool.query('UPDATE dreams SET embedding = $1::vector WHERE id = $2', [toVectorLiteral(vec), dream.id]);
       })().catch(() => {});
 
-      res.status(201).json({ post: shapePost({ ...dream, username: req.user.username, my_vote: 0 }), moderated: !moderation.safe });
+      res.status(201).json({ post: shapePost({ ...dream, username: req.user.username, my_vote: 0 }), moderated: !moderation.safe || !imageModeration.safe });
     } catch (err) { next(err); }
   }
 );
@@ -264,7 +342,7 @@ async function notifyActivity({ ownerId, actorId, type, dreamId, message, dedupe
       [ownerId, anonymous ? null : actorId, type, dreamId, message]
     );
     require('../services/pushService').pushToUser(ownerId, {
-      title: type === 'like' ? 'New upvote' : 'New comment',
+      title: type === 'like' ? 'New upvote' : type === 'share' ? 'Dream shared' : 'New comment',
       body: message,
       data: { type, dreamId },
     }).catch(() => {});
@@ -327,6 +405,51 @@ router.post('/vote', authenticateToken,
     } catch (err) { next(err); }
   }
 );
+
+// ── POST /api/posts/:id/share — record a share (deduped per user) ────────────
+// Fire-and-forget from the client after the native share sheet is used. Feeds
+// the bi-monthly Top-Dreams engagement ranking. share_count is kept = COUNT(*)
+// of dream_shares rows (same denormalisation pattern as like_count).
+router.post('/:id/share', authenticateToken, param('id').isUUID(), async (req, res, next) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ error: 'Invalid id' });
+  try {
+    const ins = await pool.query(
+      'INSERT INTO dream_shares (user_id, dream_id) VALUES ($1, $2) ON CONFLICT (user_id, dream_id) DO NOTHING RETURNING 1',
+      [req.user.id, req.params.id]
+    );
+    const c = await pool.query(
+      `UPDATE dreams SET share_count = (SELECT COUNT(*) FROM dream_shares WHERE dream_id = $1)
+       WHERE id = $1 RETURNING share_count, user_id, title`,
+      [req.params.id]
+    );
+    // Notify the owner on a NEW share (deduped, never self-notify).
+    if (ins.rows.length && c.rows[0]) {
+      notifyActivity({
+        ownerId: c.rows[0].user_id, actorId: req.user.id, type: 'share', dreamId: req.params.id,
+        message: `Someone shared "${c.rows[0].title || 'your dream'}"`, dedupe: true,
+      });
+    }
+    res.json({ shares: Number(c.rows[0]?.share_count || 0) });
+  } catch (err) { next(err); }
+});
+
+// ── POST /api/posts/:id/save — toggle bookmark. Returns { saved } ────────────
+router.post('/:id/save', authenticateToken, param('id').isUUID(), async (req, res, next) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ error: 'Invalid id' });
+  try {
+    const del = await pool.query(
+      'DELETE FROM saved_posts WHERE user_id = $1 AND dream_id = $2', [req.user.id, req.params.id]
+    );
+    if (del.rowCount > 0) return res.json({ saved: false }); // was saved → unsaved
+    await pool.query(
+      'INSERT INTO saved_posts (user_id, dream_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+      [req.user.id, req.params.id]
+    );
+    res.json({ saved: true });
+  } catch (err) { next(err); }
+});
 
 // ── GET /api/posts/:id/comments — flat list (client builds the tree) ─────────
 router.get('/:id/comments', authenticateToken, param('id').isUUID(), async (req, res, next) => {

@@ -6,10 +6,10 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import Stars from '../components/Stars';
-import { submitRating, submitBugReport, getSupportMessages, sendSupportMessage } from '../services/api';
-import { onSocket } from '../services/socket';
+import { submitRating, submitBugReport } from '../services/api';
 import { colors } from '../utils/theme';
 import haptics from '../utils/haptics';
+import SupportChatTab from '../components/SupportChatTab';
 
 const TABS = [
   { key: 'rate', label: 'Rate', icon: 'star' },
@@ -43,7 +43,7 @@ export default function SupportScreen({ navigation, route }) {
 
       {tab === 'rate' && <RateTab />}
       {tab === 'bug'  && <BugTab />}
-      {tab === 'chat' && <ChatTab />}
+      {tab === 'chat' && <SupportChatTab />}
     </View>
   );
 }
@@ -118,69 +118,6 @@ function BugTab() {
         <TextInput style={s.area} placeholder="What happened? Steps to reproduce…" placeholderTextColor={colors.muted} value={desc} onChangeText={setDesc} multiline maxLength={4000} />
         <PrimaryBtn label="Send report" busy={busy} onPress={submit} />
       </ScrollView>
-    </KeyboardAvoidingView>
-  );
-}
-
-// ── Support chat ──────────────────────────────────────────────────────────────
-function ChatTab() {
-  const [messages, setMessages] = useState([]);
-  const [text, setText] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [sending, setSending] = useState(false);
-  const listRef = useRef(null);
-
-  const load = useCallback(async () => {
-    try { const { data } = await getSupportMessages(); setMessages(data.messages || []); } catch (_) {} finally { setLoading(false); }
-  }, []);
-  useEffect(() => {
-    load();
-    const off = onSocket('support:new', () => { load(); setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 120); });
-    return () => off && off();
-  }, [load]);
-
-  const send = async () => {
-    const body = text.trim();
-    if (!body || sending) return;
-    setText(''); setSending(true);
-    try {
-      const { data } = await sendSupportMessage(body);
-      setMessages((m) => [...m, data.message]);
-      setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 80);
-    } catch (_) { setText(body); } finally { setSending(false); }
-  };
-
-  if (loading) return <View style={s.center}><ActivityIndicator color="#a855f7" /></View>;
-
-  return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={90}>
-      <FlatList
-        ref={listRef}
-        data={messages}
-        keyExtractor={(m) => m.id}
-        contentContainerStyle={{ padding: 16, flexGrow: 1 }}
-        onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
-        ListEmptyComponent={
-          <View style={s.center}>
-            <Ionicons name="chatbubbles-outline" size={40} color={colors.muted} />
-            <Text style={s.thanksSub}>Message our team — we'll reply here.</Text>
-          </View>
-        }
-        renderItem={({ item }) => (
-          <View style={[s.bubbleRow, item.sender === 'user' ? s.right : s.left]}>
-            <View style={[s.bubble, item.sender === 'user' ? s.mine : s.other]}>
-              {item.sender === 'admin' && <Text style={s.author}>ECHO Support</Text>}
-              <Text style={s.bubbleTxt}>{item.body}</Text>
-            </View>
-          </View>
-        )}
-      />
-      <View style={s.inputBar}>
-        <TextInput style={s.chatInput} placeholder="Type a message…" placeholderTextColor={colors.muted} value={text} onChangeText={setText} multiline />
-        <TouchableOpacity style={s.sendBtn} onPress={send} disabled={sending}>
-          <Ionicons name="send" size={18} color="#fff" />
-        </TouchableOpacity>
-      </View>
     </KeyboardAvoidingView>
   );
 }

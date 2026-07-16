@@ -8,6 +8,7 @@
 import { Platform } from 'react-native';
 import { requireOptionalNativeModule } from 'expo-modules-core';
 import { registerPushToken } from '../services/api';
+import { logError } from './logError';
 
 const hasNativePush = () => !!requireOptionalNativeModule('ExpoPushTokenManager');
 
@@ -58,6 +59,21 @@ export async function registerForPush() {
     const token = tokenResp?.data;
     if (token) await registerPushToken(token);
     return token;
+  } catch (e) {
+    logError('push.register', e);
+    return null;
+  }
+}
+
+// The data payload of the notification that COLD-STARTED the app (tapped while
+// the app was killed), or null. Lets us deep-link on launch, not only while
+// the app is already running.
+export async function getInitialNotificationData() {
+  if (!hasNativePush()) return null;
+  try {
+    const Notifications = require('expo-notifications');
+    const resp = await Notifications.getLastNotificationResponseAsync();
+    return resp?.notification?.request?.content?.data || null;
   } catch (_) {
     return null;
   }

@@ -58,18 +58,35 @@ app.use(
 const allowedOrigins = [
   process.env.FRONTEND_URL,
   'https://echo-dream.app',
-  ...(process.env.NODE_ENV === 'development' ? ['http://localhost:8081', 'exp://localhost:8081'] : []),
+  ...(process.env.NODE_ENV === 'development'
+    ? ['http://localhost:8081', 'exp://localhost:8081', 'http://localhost:8082', 'exp://localhost:8082',
+       'http://localhost:5173', 'http://127.0.0.1:5173', 'http://172.20.10.2:5173'] // ECHO web (Vite)
+    : []),
 ].filter(Boolean);
+
+// In development, also allow any localhost / private-LAN origin (any port) so the
+// web app works from the PC *and* from a phone's browser on the same Wi-Fi.
+const isDev = process.env.NODE_ENV === 'development';
+const devOriginAllowed = (origin) => {
+  try {
+    const { hostname } = new URL(origin);
+    return hostname === 'localhost' || hostname === '127.0.0.1'
+      || /^10\./.test(hostname) || /^192\.168\./.test(hostname)
+      || /^172\.(1[6-9]|2\d|3[01])\./.test(hostname);
+  } catch { return false; }
+};
+
+const corsOrigin = (origin, callback) => {
+  if (!origin || allowedOrigins.includes(origin) || (isDev && devOriginAllowed(origin))) {
+    callback(null, true);
+  } else {
+    callback(new Error('Not allowed by CORS'));
+  }
+};
 
 app.use(
   cors({
-    origin: (origin, callback) => {
-      if (!origin || allowedOrigins.includes(origin)) {
-        callback(null, true);
-      } else {
-        callback(new Error('Not allowed by CORS'));
-      }
-    },
+    origin: corsOrigin,
     methods: ['GET', 'POST', 'PUT', 'DELETE'],
     allowedHeaders: ['Content-Type', 'Authorization'],
     credentials: true,
@@ -104,6 +121,7 @@ app.use('/api/notifications', maintenanceGate, notificationRoutes);
 app.use('/api/connections', maintenanceGate, connectionRoutes);
 app.use('/api/app', maintenanceGate, appRoutes);
 app.use('/api/coins', maintenanceGate, coinRoutes);
+app.use('/api/top', maintenanceGate, require('./routes/top'));
 
 // 404
 app.use((req, res) => {
@@ -124,6 +142,9 @@ server.listen(PORT, '0.0.0.0', () => {
 
   // Daily push-campaign scheduler (super-admin controlled, IST).
   try { require('./services/pushScheduler').startScheduler(); } catch (e) { logger.warn('scheduler start failed', { error: e.message }); }
+
+  // Bi-monthly Top-Dreams snapshot scheduler (seeds current period on boot).
+  try { require('./services/topDreamsScheduler').startScheduler(); } catch (e) { logger.warn('top-dreams scheduler start failed', { error: e.message }); }
 
   // Warm up the DB connection immediately on start, then ping every 4 minutes
   // to prevent Neon from going to sleep between requests.

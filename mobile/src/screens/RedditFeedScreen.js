@@ -1,40 +1,36 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, RefreshControl, StatusBar, Platform } from 'react-native';
+import { View, Text, StyleSheet, FlatList, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl, StatusBar, Platform } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import PostCard from '../components/PostCard';
 import ErrorRetry from '../components/ErrorRetry';
 import { FeedSkeleton } from '../components/Skeleton';
 import CoinsBadge from '../components/CoinsBadge';
+import TopDreamsShowcase from '../components/TopDreamsShowcase';
 import { fetchFeed } from '../services/api';
 import { colors } from '../utils/theme';
 import haptics from '../utils/haptics';
 import { onPostDeleted } from '../utils/postEvents';
+import useCachedData from '../hooks/useCachedData';
 
 const SORTS = [['hot', 'Hot', 'flame'], ['new', 'New', 'sparkles'], ['top', 'Top', 'trophy']];
 
 export default function RedditFeedScreen({ navigation, route }) {
   const [sort, setSort] = useState('hot');
-  const [posts, setPosts] = useState([]);
   const [pinned, setPinned] = useState(null); // a just-created post, pinned on top this session
-  const [cursor, setCursor] = useState(0);
-  const [hasMore, setHasMore] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState(false);
+  const [topKey, setTopKey] = useState(0); // bump to remount (refetch) the Top-Dreams showcase
 
-  const load = useCallback(async (st) => {
-    setLoading(true); setError(false);
-    try {
-      const { data } = await fetchFeed(st, 0);
-      setPosts(data.posts || []);
-      setCursor(data.nextCursor ?? 0);
-      setHasMore(data.nextCursor != null);
-    } catch (_) { setError(true); } finally { setLoading(false); setRefreshing(false); }
-  }, []);
-
-  useEffect(() => { load(sort); }, [sort, load]);
+  // Last-seen feed renders instantly (even after an app restart) while a
+  // background fetch replaces it.
+  const { data: feed, loading, refreshing, error, refresh, setData } = useCachedData(
+    `feed:${sort}`,
+    async () => {
+      const { data } = await fetchFeed(sort, 0);
+      return { posts: data.posts || [], cursor: data.nextCursor ?? 0, hasMore: data.nextCursor != null };
+    }
+  );
+  const posts = feed?.posts || [];
 
   // A post just created in the composer arrives here as a param: pin it to the
   // top for this session (even if it's private or wouldn't sort to the top yet)
@@ -43,30 +39,32 @@ export default function RedditFeedScreen({ navigation, route }) {
     const np = route.params?.newPost;
     if (!np) return;
     setPinned(np);
-    load(sort);
+    refresh();
     navigation.setParams({ newPost: undefined });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [route.params?.newPost]);
 
   // Drop a post everywhere the instant it's deleted (e.g. from PostDetail).
   useEffect(() => onPostDeleted((id) => {
-    setPosts((p) => p.filter((x) => x.id !== id));
+    setData((prev) => prev && { ...prev, posts: prev.posts.filter((x) => x.id !== id) });
     setPinned((pp) => (pp && pp.id === id ? null : pp));
-  }), []);
+  }), [setData]);
 
   // Pinned-on-top list (deduped so the feed copy doesn't show twice).
   const data = pinned ? [pinned, ...posts.filter((p) => p.id !== pinned.id)] : posts;
 
   const loadMore = useCallback(async () => {
-    if (loadingMore || !hasMore || loading) return;
+    if (loadingMore || loading || !feed?.hasMore) return;
     setLoadingMore(true);
     try {
-      const { data } = await fetchFeed(sort, cursor);
-      setPosts((p) => [...p, ...(data.posts || [])]);
-      setCursor(data.nextCursor ?? cursor);
-      setHasMore(data.nextCursor != null);
+      const { data } = await fetchFeed(sort, feed.cursor);
+      setData((prev) => prev && {
+        posts: [...prev.posts, ...(data.posts || [])],
+        cursor: data.nextCursor ?? prev.cursor,
+        hasMore: data.nextCursor != null,
+      });
     } catch (_) {} finally { setLoadingMore(false); }
-  }, [loadingMore, hasMore, loading, sort, cursor]);
+  }, [loadingMore, loading, feed, sort, setData]);
 
   return (
     <View style={s.root}>
@@ -94,7 +92,20 @@ export default function RedditFeedScreen({ navigation, route }) {
         </View>
       </LinearGradient>
 
-      {loading ? (
+      {sort === 'top' ? (
+        // Top tab is the curated Top-Dreams showcase ONLY — no regular post list.
+        <ScrollView
+          contentContainerStyle={{ paddingTop: 8, paddingBottom: 90, flexGrow: 1 }}
+          showsVerticalScrollIndicator={false}
+          refreshControl={<RefreshControl refreshing={false} onRefresh={() => setTopKey((k) => k + 1)} tintColor="#a855f7" />}
+        >
+          <TopDreamsShowcase
+            key={topKey}
+            onPressPost={(post) => navigation.navigate('PostDetail', { postId: post.id, post })}
+            onSeeAll={() => navigation.navigate('TopDreams')}
+          />
+        </ScrollView>
+      ) : loading ? (
         <FeedSkeleton />
       ) : (
         <FlatList
@@ -102,12 +113,12 @@ export default function RedditFeedScreen({ navigation, route }) {
           keyExtractor={(p) => p.id}
           contentContainerStyle={{ paddingTop: 8, paddingBottom: 90, flexGrow: 1 }}
           renderItem={({ item }) => <PostCard post={item} onPress={() => navigation.navigate('PostDetail', { postId: item.id, post: item })} onAuthorPress={(u) => navigation.navigate('UserProfile', { username: u })} />}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setPinned(null); setRefreshing(true); load(sort); }} tintColor="#a855f7" />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setPinned(null); refresh(true); }} tintColor="#a855f7" />}
           onEndReached={loadMore}
           onEndReachedThreshold={0.5}
           ListFooterComponent={loadingMore ? <ActivityIndicator color="#a855f7" style={{ marginVertical: 18 }} /> : null}
           ListEmptyComponent={error
-            ? <ErrorRetry onRetry={() => load(sort)} />
+            ? <ErrorRetry onRetry={() => refresh()} />
             : <View style={s.center}><Ionicons name="cloud-outline" size={40} color={colors.muted} /><Text style={s.empty}>No dreams yet. Be the first to post.</Text></View>}
         />
       )}

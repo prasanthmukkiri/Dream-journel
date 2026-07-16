@@ -6,7 +6,8 @@ const redis = require('../config/redis');
 const { authenticateToken } = require('../middleware/auth');
 const { dreamCreateLimiter } = require('../middleware/rateLimiter');
 const { transcribeAudio, analyzeDream, generateDreamImage } = require('../services/aiService');
-const { uploadAudio, uploadImages, deleteByPublicId, extractPublicId } = require('../services/cloudinaryService');
+const { uploadAudio, uploadImages } = require('../services/cloudinaryService');
+const { purgeDream } = require('../services/purgeService');
 const { runDreamMatching } = require('../services/matchingService');
 const { generateDreamVideo } = require('../services/videoService');
 const { spendCoins, refund, getPrice, CoinError } = require('../services/coinService');
@@ -325,25 +326,52 @@ router.get('/foryou', authenticateToken, async (req, res, next) => {
 // plus the viewer's accepted-connection arcs. Returns empty pre-migration.
 router.get('/map', authenticateToken, async (req, res, next) => {
   try {
+    // Dots: public, located, non-anonymous dreams from the last 7 days.
     const points = await pool.query(
-      `SELECT d.id, d.lat, d.lng, d.mood, (d.emotions)[1] AS emotion, u.username
+      `SELECT d.id, d.lat, d.lng, d.mood, d.title, (d.emotions)[1] AS emotion, u.username,
+              (d.user_id = $1) AS mine
        FROM dreams d JOIN users u ON u.id = d.user_id
        WHERE d.is_public = true AND d.lat IS NOT NULL
+         AND d.is_anonymous = false
          AND u.public_profile = true
-         AND d.created_at > NOW() - INTERVAL '24 hours'
+         AND d.created_at > NOW() - INTERVAL '7 days'
        ORDER BY d.created_at DESC
-       LIMIT 500`
-    );
-    const arcs = await pool.query(
-      `SELECT da.lat AS s_lat, da.lng AS s_lng, db.lat AS e_lat, db.lng AS e_lng
-       FROM connections c
-       JOIN dreams da ON da.id = c.dream_a
-       JOIN dreams db ON db.id = c.dream_b
-       WHERE c.status = 'accepted' AND (c.user_a = $1 OR c.user_b = $1)
-         AND da.lat IS NOT NULL AND db.lat IS NOT NULL`,
+       LIMIT 1000`,
       [req.user.id]
     );
-    res.json({ dreams: points.rows, arcs: arcs.rows });
+    // Lightning: every DREAM MATCH whose two dreams are both public + located
+    // (the "two dreams matched → dots connect" effect), plus the viewer's own
+    // accepted connections.
+    const [matchArcs, connArcs] = await Promise.all([
+      pool.query(
+        `SELECT da.lat AS s_lat, da.lng AS s_lng, db.lat AS e_lat, db.lng AS e_lng
+         FROM dream_matches dm
+         JOIN dreams da ON da.id = dm.dream_id_1
+         JOIN dreams db ON db.id = dm.dream_id_2
+         WHERE da.lat IS NOT NULL AND db.lat IS NOT NULL
+           AND da.is_public = true AND db.is_public = true
+           AND da.is_anonymous = false AND db.is_anonymous = false
+         ORDER BY dm.similarity_score DESC
+         LIMIT 300`
+      ).catch(() => ({ rows: [] })),
+      pool.query(
+        `SELECT da.lat AS s_lat, da.lng AS s_lng, db.lat AS e_lat, db.lng AS e_lng
+         FROM connections c
+         JOIN dreams da ON da.id = c.dream_a
+         JOIN dreams db ON db.id = c.dream_b
+         WHERE c.status = 'accepted' AND (c.user_a = $1 OR c.user_b = $1)
+           AND da.lat IS NOT NULL AND db.lat IS NOT NULL`,
+        [req.user.id]
+      ).catch(() => ({ rows: [] })),
+    ]);
+    // De-dup identical arcs (a match pair may also be a connection).
+    const seen = new Set();
+    const arcs = [...matchArcs.rows, ...connArcs.rows].filter((a) => {
+      const k = [a.s_lat, a.s_lng, a.e_lat, a.e_lng].map((n) => Number(n).toFixed(4)).join('|');
+      if (seen.has(k)) return false;
+      seen.add(k); return true;
+    });
+    res.json({ dreams: points.rows, arcs });
   } catch (_) {
     res.json({ dreams: [], arcs: [] }); // pre-migration / no data → let the client fall back
   }
@@ -438,74 +466,13 @@ router.delete(
     if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg });
 
     try {
-      const { rows } = await pool.query(
-        `SELECT id, image_url, image_urls, cloudinary_ids,
-                audio_url, audio_public_id, video_url, video_public_id, user_id
-         FROM dreams WHERE id = $1`,
-        [req.params.id]
-      );
-
+      const { rows } = await pool.query('SELECT user_id FROM dreams WHERE id = $1', [req.params.id]);
       if (rows.length === 0) return res.status(404).json({ error: 'Dream not found' });
       if (rows[0].user_id !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
 
-      const dream = rows[0];
-
-      // Votes are polymorphic (no FK), so they don't cascade. Clean up votes on
-      // this post AND on its comments before the comments cascade-delete with the dream.
-      await pool.query(
-        `DELETE FROM votes WHERE target_id = $1
-            OR target_id IN (SELECT id FROM comments WHERE dream_id = $1)`,
-        [req.params.id]
-      );
-
-      // Delete from DB (comments cascade via FK)
-      await pool.query('DELETE FROM dreams WHERE id = $1', [req.params.id]);
-
-      // ── Delete all Cloudinary assets ──────────────────────────────────────
-      // Prefer stored public IDs; fall back to URL extraction for old records
-      const parseJson = (v) => {
-        if (Array.isArray(v)) return v;
-        try { return JSON.parse(v || '[]'); } catch { return []; }
-      };
-
-      const storedIds = parseJson(dream.cloudinary_ids).filter(Boolean);
-      if (storedIds.length > 0) {
-        // New records: use stored public IDs directly
-        storedIds.forEach(pid =>
-          deleteByPublicId(pid, 'image').catch(err =>
-            logger.error('Cloudinary image delete failed', { pid, err: err.message })
-          )
-        );
-      } else {
-        // Old records: extract from URLs
-        const allUrls = [dream.image_url, ...parseJson(dream.image_urls)].filter(Boolean);
-        const seen = new Set();
-        allUrls.forEach(url => {
-          const pid = extractPublicId(url);
-          if (pid && !seen.has(pid)) {
-            seen.add(pid);
-            deleteByPublicId(pid, 'image').catch(err =>
-              logger.error('Cloudinary image delete (legacy) failed', { pid, err: err.message })
-            );
-          }
-        });
-      }
-
-      // Audio
-      const audioPid = dream.audio_public_id || extractPublicId(dream.audio_url);
-      if (audioPid) {
-        deleteByPublicId(audioPid, 'video').catch(err =>
-          logger.error('Cloudinary audio delete failed', { audioPid, err: err.message })
-        );
-      }
-
-      // Video
-      const videoPid = dream.video_public_id || extractPublicId(dream.video_url);
-      if (videoPid) {
-        deleteByPublicId(videoPid, 'video').catch(err =>
-          logger.error('Cloudinary video delete failed', { videoPid, err: err.message })
-        );
-      }
+      // Removes the row (comments cascade), the polymorphic votes, and all
+      // Cloudinary media (AI images, audio, video).
+      await purgeDream(req.params.id);
 
       redis.del(`feed:${req.user.id}:1`).catch(() => {});
       redis.del(`feed:${req.user.id}:2`).catch(() => {});

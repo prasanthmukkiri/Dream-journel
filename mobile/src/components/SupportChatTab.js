@@ -1,0 +1,245 @@
+// ── Support chat — conversational assistant → live human team ───────────────
+// Tier 1: the ECHO Assistant answers instantly from the shared knowledge base
+// (typing dots, topic chips, personality). Tier 2: seamless hand-off to the
+// human support thread (socket-live replies). Mirrors the website's /support.
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import {
+  View, Text, StyleSheet, TextInput, TouchableOpacity, ActivityIndicator,
+  FlatList, Platform, KeyboardAvoidingView,
+} from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Ionicons } from '@expo/vector-icons';
+import { getSupportMessages, sendSupportMessage } from '../services/api';
+import { onSocket } from '../services/socket';
+import { colors } from '../utils/theme';
+import haptics from '../utils/haptics';
+import { KB, matchKB } from '../utils/supportKB';
+
+const Orb = ({ size = 26 }) => (
+  <LinearGradient colors={['#7c3aed', '#d946ef', '#ec4899']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
+    style={{ width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center' }}>
+    <Text style={{ fontSize: size * 0.46 }}>🎧</Text>
+  </LinearGradient>
+);
+
+function TypingDots() {
+  const [tick, setTick] = useState(0);
+  useEffect(() => { const iv = setInterval(() => setTick((t) => (t + 1) % 3), 320); return () => clearInterval(iv); }, []);
+  return (
+    <View style={{ flexDirection: 'row', gap: 4, paddingVertical: 4, paddingHorizontal: 2 }}>
+      {[0, 1, 2].map((i) => (
+        <View key={i} style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#9d93bd', opacity: tick === i ? 1 : 0.3 }} />
+      ))}
+    </View>
+  );
+}
+
+export default function SupportChatTab() {
+  const [thread, setThread] = useState([]);   // server messages
+  const [items, setItems] = useState([]);     // assistant timeline
+  const [humanMode, setHumanMode] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const [showChips, setShowChips] = useState(false);
+  const [text, setText] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [sending, setSending] = useState(false);
+  const listRef = useRef(null);
+  const booted = useRef(false);
+
+  const scrollEnd = () => setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 120);
+
+  const botSay = useCallback((body, extra = {}, delay = 750) => {
+    setTyping(true);
+    setTimeout(() => {
+      setTyping(false);
+      setItems((i) => [...i, { kind: 'bot', body, id: 'b' + Date.now() + Math.random(), ...extra }]);
+      scrollEnd();
+    }, delay);
+  }, []);
+  const meSay = (body) => { setItems((i) => [...i, { kind: 'me', body, id: 'm' + Date.now() }]); scrollEnd(); };
+
+  const load = useCallback(async () => {
+    try { const { data } = await getSupportMessages(); setThread(data.messages || []); return data.messages || []; }
+    catch (_) { return []; } finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => {
+    if (booted.current) return;
+    booted.current = true;
+    load().then((msgs) => {
+      if (msgs.length) {
+        // Returning user: keep the team thread, but the assistant still greets.
+        setHumanMode(true);
+        botSay('Welcome back 👋 Need an instant answer? Pick a topic below — or message the team directly and they’ll reply here.', {}, 800);
+        setShowChips(true);
+      } else {
+        botSay("Hi 👋 I'm the ECHO Assistant. Pick a topic or type your question — I answer instantly. Anything deeper, I'll bring in our human team.", { chips: true }, 900);
+      }
+    });
+    const off = onSocket('support:new', () => { load(); scrollEnd(); });
+    return () => off && off();
+  }, [load, botSay]);
+
+  const pickTopic = (entry) => {
+    haptics.select();
+    setShowChips(false);
+    meSay(entry.chip.replace(/^\S+\s/, ''));
+    botSay(entry.answer, { offerHuman: true });
+  };
+
+  const connectHuman = async (prefill) => {
+    haptics.medium();
+    setShowChips(false);
+    if (humanMode && !prefill) {
+      botSay('You’re already connected to the team — just type your message below 👇', {}, 400);
+      return;
+    }
+    if (!humanMode) setItems((i) => [...i, { kind: 'sys', body: 'Connecting you to the ECHO support team…', id: 's' + Date.now() }]);
+    setHumanMode(true);
+    if (prefill) { try { const { data } = await sendSupportMessage(prefill); setThread((t) => [...t, data.message]); } catch (_) {} }
+    scrollEnd();
+  };
+
+  const send = async () => {
+    const body = text.trim();
+    if (!body || sending) return;
+    setText('');
+    if (humanMode) {
+      setSending(true);
+      try { const { data } = await sendSupportMessage(body); setThread((m) => [...m, data.message]); scrollEnd(); }
+      catch (_) { setText(body); } finally { setSending(false); }
+      return;
+    }
+    meSay(body);
+    const hit = matchKB(body);
+    if (hit) botSay(hit.answer, { offerHuman: true });
+    else botSay("That one's beyond me — but our human team will know. Want me to connect you? Your question goes straight to them.", { offerConnect: body });
+  };
+
+  if (loading) return <View style={c.center}><ActivityIndicator color="#a855f7" /></View>;
+
+  const rows = [
+    ...items.map((m) => ({ ...m, src: 'assistant' })),
+    ...(humanMode ? thread.map((m) => ({ ...m, src: 'thread', kind: m.sender === 'user' ? 'me' : 'staff' })) : []),
+  ];
+
+  return (
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={90}>
+      <View style={c.status}>
+        <View style={[c.dot, { backgroundColor: humanMode ? '#22c55e' : '#22d3ee' }]} />
+        <Text style={c.statusTxt}>{humanMode ? 'ECHO team · typically replies within a few hours' : 'ECHO Assistant · replies instantly'}</Text>
+        {humanMode ? (
+          <TouchableOpacity onPress={() => { haptics.select(); setShowChips((v) => !v); scrollEnd(); }}>
+            <Text style={{ fontSize: 15 }}>✨</Text>
+          </TouchableOpacity>
+        ) : null}
+      </View>
+
+      <FlatList
+        ref={listRef}
+        data={rows}
+        keyExtractor={(m) => String(m.id)}
+        contentContainerStyle={{ padding: 16, flexGrow: 1 }}
+        onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
+        renderItem={({ item }) => {
+          if (item.kind === 'sys') return (
+            <View style={c.sysRow}><View style={c.sysLine} /><Text style={c.sysTxt}>{item.body}</Text><View style={c.sysLine} /></View>
+          );
+          const mine = item.kind === 'me';
+          return (
+            <View style={[c.row, mine ? c.rowMe : c.rowThem]}>
+              {!mine ? <Orb /> : null}
+              <View style={{ maxWidth: '80%' }}>
+                <View style={[c.bubble, mine ? c.bubMe : item.kind === 'staff' ? c.bubStaff : c.bubBot]}>
+                  {item.kind === 'staff' ? <Text style={c.staffName}>ECHO Support</Text> : null}
+                  <Text style={c.bubTxt}>{item.body}</Text>
+                </View>
+                {item.offerHuman ? (
+                  <View style={c.actions}>
+                    <TouchableOpacity style={c.mini} activeOpacity={0.8}
+                      onPress={() => { haptics.select(); setItems((x) => x.map((y) => (y.id === item.id ? { ...y, offerHuman: false } : y))); botSay('Anything else? Just ask ✨', { chips: true }, 500); }}>
+                      <Text style={c.miniTxt}>👍 That helped</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity style={[c.mini, c.miniHuman]} activeOpacity={0.8} onPress={() => connectHuman()}>
+                      <Text style={[c.miniTxt, c.miniHumanTxt]}>🎧 Talk to the team</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : null}
+                {item.offerConnect ? (
+                  <View style={c.actions}>
+                    <TouchableOpacity style={[c.mini, c.miniHuman]} activeOpacity={0.8} onPress={() => connectHuman(item.offerConnect)}>
+                      <Text style={[c.miniTxt, c.miniHumanTxt]}>🎧 Yes — send it to the team</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : null}
+              </View>
+            </View>
+          );
+        }}
+        ListFooterComponent={
+          <>
+            {((items.some((m) => m.chips) && !humanMode) || showChips) && !typing ? (
+              <View style={c.chips}>
+                {KB.map((k) => (
+                  <TouchableOpacity key={k.id} style={c.chip} onPress={() => pickTopic(k)} activeOpacity={0.8}>
+                    <Text style={c.chipTxt}>{k.chip}</Text>
+                  </TouchableOpacity>
+                ))}
+                {!humanMode ? (
+                  <TouchableOpacity style={[c.chip, c.chipHuman]} onPress={() => connectHuman()} activeOpacity={0.8}>
+                    <Text style={[c.chipTxt, c.miniHumanTxt]}>🎧 Talk to the team</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            ) : null}
+            {typing ? (
+              <View style={[c.row, c.rowThem]}><Orb /><View style={[c.bubble, c.bubBot]}><TypingDots /></View></View>
+            ) : null}
+            {humanMode && thread.length === 0 ? (
+              <View style={[c.row, c.rowThem]}><Orb /><View style={[c.bubble, c.bubBot]}><Text style={c.bubTxt}>You're connected 🎧 Describe your issue — the team sees it immediately and you'll get a notification when they reply.</Text></View></View>
+            ) : null}
+          </>
+        }
+      />
+
+      <View style={c.inputBar}>
+        <TextInput style={c.chatInput} placeholder={humanMode ? 'Message the support team…' : 'Ask me anything…'}
+          placeholderTextColor={colors.muted} value={text} onChangeText={setText} multiline />
+        <TouchableOpacity style={c.sendBtn} onPress={send} disabled={sending}>
+          <Ionicons name="send" size={18} color="#fff" />
+        </TouchableOpacity>
+      </View>
+    </KeyboardAvoidingView>
+  );
+}
+
+const c = StyleSheet.create({
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  status: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 16, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.05)' },
+  dot: { width: 7, height: 7, borderRadius: 4 },
+  statusTxt: { flex: 1, color: colors.subtitle, fontSize: 11.5 },
+  row: { flexDirection: 'row', gap: 8, marginBottom: 10 },
+  rowMe: { justifyContent: 'flex-end' },
+  rowThem: { justifyContent: 'flex-start', alignItems: 'flex-end' },
+  bubble: { paddingHorizontal: 13, paddingVertical: 9, borderRadius: 17 },
+  bubMe: { backgroundColor: '#7c3aed', borderBottomRightRadius: 5 },
+  bubBot: { backgroundColor: 'rgba(255,255,255,0.08)', borderBottomLeftRadius: 5 },
+  bubStaff: { backgroundColor: 'rgba(139,92,246,0.22)', borderWidth: 1, borderColor: 'rgba(139,92,246,0.4)', borderBottomLeftRadius: 5 },
+  bubTxt: { color: '#f1edff', fontSize: 13.5, lineHeight: 20 },
+  staffName: { color: '#c4b5fd', fontSize: 10, fontWeight: '800', marginBottom: 3 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginTop: 7 },
+  mini: { backgroundColor: 'rgba(255,255,255,0.06)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)', borderRadius: 50, paddingHorizontal: 11, paddingVertical: 6 },
+  miniTxt: { color: colors.subtitle, fontSize: 11.5, fontWeight: '700' },
+  miniHuman: { backgroundColor: 'rgba(168,85,247,0.18)', borderColor: 'rgba(168,85,247,0.45)' },
+  miniHumanTxt: { color: '#c4b5fd' },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, paddingLeft: 34, marginBottom: 10 },
+  chip: { backgroundColor: 'rgba(255,255,255,0.06)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)', borderRadius: 50, paddingHorizontal: 12, paddingVertical: 7 },
+  chipTxt: { color: '#cdc6e8', fontSize: 12, fontWeight: '700' },
+  chipHuman: { backgroundColor: 'rgba(168,85,247,0.16)', borderColor: 'rgba(168,85,247,0.4)' },
+  sysRow: { flexDirection: 'row', alignItems: 'center', gap: 9, marginVertical: 8 },
+  sysLine: { flex: 1, height: 1, backgroundColor: 'rgba(255,255,255,0.07)' },
+  sysTxt: { color: '#6c648c', fontSize: 10.5, fontWeight: '700' },
+  inputBar: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, padding: 12, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.06)' },
+  chatInput: { flex: 1, backgroundColor: 'rgba(255,255,255,0.06)', borderRadius: 22, paddingHorizontal: 15, paddingVertical: 10, color: '#fff', fontSize: 14, maxHeight: 110, borderWidth: 1, borderColor: 'rgba(139,92,246,0.25)' },
+  sendBtn: { width: 42, height: 42, borderRadius: 21, backgroundColor: '#7c3aed', alignItems: 'center', justifyContent: 'center' },
+});

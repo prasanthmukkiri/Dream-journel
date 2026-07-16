@@ -4,7 +4,7 @@ These are the remaining tasks to take ECHO to a Google Play closed test and laun
 The app code is done and tested; everything below is infrastructure/account setup
 that needs your credentials. Work top to bottom.
 
-_Last updated: 2026-06-27_
+_Last updated: 2026-07-12_
 
 ---
 
@@ -126,6 +126,7 @@ Declare honestly:
 ---
 
 ## Optional / nice-to-have later
+- [ ] **Persist backend logs to disk.** Winston currently logs to the **console only** (`backend/src/config/logger.js` has just a `Console` transport), so backend logs aren't kept anywhere durable — they vanish on restart. Add file transports (`backend/logs/app.log` + a separate `error.log`), ideally rotating (`winston-daily-rotate-file`), so logs survive restarts and are grep-able. Sentry already captures errors remotely; this is for local/self-hosted log history. (~5-line change.)
 - Decide whether to rotate 3rd-party API keys (only needed if any were exposed —
   you said they weren't). JWT secrets + DB password are the highest-value if ever in doubt.
 - Implement OTP delivery for phone (Twilio) or hide phone-OTP options in the UI.

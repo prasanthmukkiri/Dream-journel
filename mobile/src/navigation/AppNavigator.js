@@ -12,7 +12,7 @@ import Animated, { useSharedValue, useAnimatedStyle, withSpring } from 'react-na
 import { getUnreadCount, getMe } from '../services/api';
 import haptics from '../utils/haptics';
 import { getToken, clearToken } from '../utils/tokenStore';
-import { registerForPush, onNotificationTap } from '../utils/push';
+import { registerForPush, onNotificationTap, getInitialNotificationData } from '../utils/push';
 import { connectSocket } from '../services/socket';
 
 import SplashScreen from '../screens/SplashScreen';
@@ -26,6 +26,14 @@ import RecordDreamScreen from '../screens/RecordDreamScreen';
 import RedditFeedScreen from '../screens/RedditFeedScreen';
 import CreatePostScreen from '../screens/CreatePostScreen';
 import PostDetailScreen from '../screens/PostDetailScreen';
+import TopDreamsScreen from '../screens/TopDreamsScreen';
+import SavedScreen from '../screens/SavedScreen';
+import MessageRequestsScreen from '../screens/MessageRequestsScreen';
+import MatchesScreen from '../screens/MatchesScreen';
+import HelpSupportScreen from '../screens/HelpSupportScreen';
+import FaqScreen from '../screens/FaqScreen';
+import FeedbackScreen from '../screens/FeedbackScreen';
+import AboutScreen from '../screens/AboutScreen';
 import MessagesScreen from '../screens/MessagesScreen';
 import ChatScreen from '../screens/ChatScreen';
 import ProfileScreen from '../screens/ProfileScreen';
@@ -141,7 +149,25 @@ function MainTabs({ navigation: rootNav }) {
         }
       } catch (_) {}
     })();
-    const unsub = onNotificationTap(() => { try { (rootNav)?.navigate('Notifications'); } catch (_) {} });
+    // Deep-link a tapped notification to the exact screen its payload points to.
+    const routeFromPush = (data) => {
+      if (!data || !rootNav) return;
+      try {
+        const t = data.type;
+        if ((t === 'like' || t === 'comment') && data.dreamId) {
+          rootNav.navigate('PostDetail', { postId: data.dreamId });
+        } else if (t === 'dm' && data.from) {
+          rootNav.navigate('Chat', { match: { matched_user_id: data.from, matched_username: data.fromName || '', matched_symbols: [] } });
+        } else if (t === 'support') {
+          rootNav.navigate('Support');
+        } else {
+          rootNav.navigate('Notifications'); // follow / announcement / campaign / fallback
+        }
+      } catch (_) {}
+    };
+    const unsub = onNotificationTap(routeFromPush);
+    // Also handle a tap that cold-started the app from a killed state.
+    getInitialNotificationData().then((d) => { if (d) routeFromPush(d); });
     return unsub;
   }, []);
 
@@ -240,6 +266,14 @@ export default function AppNavigator() {
         <Stack.Screen name="Support"            component={SupportScreen}           options={{ headerShown: false }} />
         <Stack.Screen name="CreatePost"         component={CreatePostScreen}        options={{ headerShown: false, presentation: 'modal' }} />
         <Stack.Screen name="PostDetail"         component={PostDetailScreen}        options={{ headerShown: false }} />
+        <Stack.Screen name="TopDreams"          component={TopDreamsScreen}         options={{ headerShown: false }} />
+        <Stack.Screen name="Saved"              component={SavedScreen}             options={{ headerShown: false }} />
+        <Stack.Screen name="MessageRequests"    component={MessageRequestsScreen}   options={{ headerShown: false }} />
+        <Stack.Screen name="Matches"            component={MatchesScreen}           options={{ headerShown: false }} />
+        <Stack.Screen name="HelpSupport"        component={HelpSupportScreen}       options={{ headerShown: false }} />
+        <Stack.Screen name="Faq"                component={FaqScreen}               options={{ headerShown: false }} />
+        <Stack.Screen name="Feedback"           component={FeedbackScreen}          options={{ headerShown: false }} />
+        <Stack.Screen name="About"              component={AboutScreen}             options={{ headerShown: false }} />
       </Stack.Navigator>
     </NavigationContainer>
   );

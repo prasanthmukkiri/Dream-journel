@@ -48,31 +48,28 @@ const kw = StyleSheet.create({
   dot: { color: colors.subtitle },
 });
 
-// Single echo card matching the reference exactly
-const EchoCard = ({ item, index, onPress }) => {
+// Single echo card: tap opens the matched dream; the button starts a chat.
+const EchoCard = ({ item, index, onPress, onMessage }) => {
   const pct = Math.round((item.similarity_score || 0) * 100);
   const gradient = AVATAR_GRADIENTS[index % AVATAR_GRADIENTS.length];
   const isHighMatch = pct >= 80;
 
   return (
     <TouchableOpacity style={card.container} onPress={onPress} activeOpacity={0.88}>
-      {/* Gradient avatar square */}
       <LinearGradient colors={gradient} style={card.avatar} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}>
-        <Text style={card.avatarInitial}>
-          {(item.matched_username || '?')[0].toUpperCase()}
-        </Text>
+        <Text style={card.avatarInitial}>{(item.matched_username || '?')[0].toUpperCase()}</Text>
       </LinearGradient>
 
-      {/* Middle content */}
       <View style={card.body}>
-        <Text style={card.username}>{item.matched_username}</Text>
+        <View style={card.nameRow}>
+          <Text style={card.username}>{item.matched_username}</Text>
+          <Text style={[card.pct, isHighMatch && card.pctHigh]}>{pct}%</Text>
+        </View>
         <HighlightedKeywords symbols={item.matched_symbols || []} />
-      </View>
-
-      {/* Match % */}
-      <View style={card.matchCol}>
-        <Text style={[card.pct, isHighMatch && card.pctHigh]}>{pct}%</Text>
-        <Text style={card.matchLabel}>MATCH</Text>
+        <TouchableOpacity style={card.msgBtn} onPress={onMessage} activeOpacity={0.85}>
+          <Ionicons name="chatbubble-ellipses" size={14} color="#fff" />
+          <Text style={card.msgTxt}>Message</Text>
+        </TouchableOpacity>
       </View>
     </TouchableOpacity>
   );
@@ -103,12 +100,13 @@ const card = StyleSheet.create({
     fontWeight: '700',
     color: 'rgba(255,255,255,0.9)',
   },
-  body: { flex: 1, gap: 4 },
-  username: { color: colors.text, fontSize: fontSize.md, fontWeight: '700', letterSpacing: 0.2 },
-  matchCol: { alignItems: 'flex-end', flexShrink: 0 },
-  pct: { fontSize: 20, fontWeight: '800', color: '#f97316', letterSpacing: -0.5 },
+  body: { flex: 1, gap: 5 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  username: { color: colors.text, fontSize: fontSize.md, fontWeight: '700', letterSpacing: 0.2, flex: 1 },
+  pct: { fontSize: 18, fontWeight: '800', color: '#f97316', letterSpacing: -0.5 },
   pctHigh: { color: '#22d3ee' },
-  matchLabel: { fontSize: 9, color: colors.subtitle, letterSpacing: 1.5, fontWeight: '600', marginTop: 1 },
+  msgBtn: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6, paddingHorizontal: 14, paddingVertical: 7, borderRadius: 50, backgroundColor: '#7c3aed' },
+  msgTxt: { color: '#fff', fontSize: 12.5, fontWeight: '800' },
 });
 
 export default function MatchesScreen({ navigation }) {
@@ -121,7 +119,14 @@ export default function MatchesScreen({ navigation }) {
     setLoading(true);
     try {
       const { data } = await getMatches();
-      setMatches(data.matches || []);
+      // Dedupe by user — one card per person (matches come highest-score first).
+      const seen = new Set();
+      const unique = (data.matches || []).filter((m) => {
+        if (!m.matched_user_id || seen.has(m.matched_user_id)) return false;
+        seen.add(m.matched_user_id);
+        return true;
+      });
+      setMatches(unique);
     } catch (_) {
     } finally {
       setLoading(false);
@@ -147,6 +152,13 @@ export default function MatchesScreen({ navigation }) {
       {/* Header */}
       <LinearGradient colors={['rgba(59,7,100,0.9)', 'transparent']} style={styles.headerBg}>
         <View style={styles.header}>
+          <TouchableOpacity
+            onPress={() => navigation.canGoBack() ? navigation.goBack() : navigation.navigate('MainTabs')}
+            style={styles.back}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          >
+            <Ionicons name="arrow-back" size={24} color={colors.text} />
+          </TouchableOpacity>
           <Text style={styles.headerTitle}>
             Tonight, the world{' '}
             <Text style={styles.headerItalic}>dreamt together.</Text>
@@ -171,7 +183,12 @@ export default function MatchesScreen({ navigation }) {
             ) : null
           }
           renderItem={({ item, index }) => (
-            <EchoCard item={item} index={index} onPress={() => navigateToDream(item)} />
+            <EchoCard
+              item={item}
+              index={index}
+              onPress={() => navigateToDream(item)}
+              onMessage={() => navigation.navigate('Chat', { match: { matched_user_id: item.matched_user_id, matched_username: item.matched_username, matched_symbols: item.matched_symbols || [] } })}
+            />
           )}
           ListEmptyComponent={
             <View style={styles.empty}>
@@ -208,10 +225,11 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   headerBg: { paddingBottom: spacing.md },
   header: {
-    paddingTop: 58,
+    paddingTop: 52,
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.sm,
   },
+  back: { width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(255,255,255,0.07)', alignItems: 'center', justifyContent: 'center', marginBottom: 14 },
   headerTitle: {
     fontSize: 26,
     fontWeight: '700',

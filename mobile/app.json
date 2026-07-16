@@ -2,10 +2,18 @@
   "expo": {
     "name": "ECHO",
     "slug": "echo-dream",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "sdkVersion": "52.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "enabled": true,
+      "fallbackToCacheTimeout": 0,
+      "checkAutomatically": "ON_LOAD"
+    },
     "icon": "./assets/icon.png",
     "splash": {
       "image": "./assets/splash.png",
@@ -27,7 +35,7 @@
     },
     "android": {
       "package": "app.echodream",
-      "versionCode": 1,
+      "versionCode": 2,
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon.png",
         "backgroundColor": "#0a0015"
@@ -76,6 +84,10 @@
       ],
       "react-native-iap",
       "@sentry/react-native"
-    ]
+    ],
+    "extra": {
+      "MAPBOX_TOKEN": "pk.eyJ1IjoicHJhc2FudGhtdWtraXJpIiwiYSI6ImNtcmtiOWk4MDI2cXoyeXF6MnpraHE5aW0ifQ.sKwIW08YS519zrzlVolQew",
+      "API_URL": "https://echo-dream.up.railway.app"
+    }
   }
 }

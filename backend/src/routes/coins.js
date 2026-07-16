@@ -9,6 +9,7 @@ const pool = require('../config/database');
 const logger = require('../config/logger');
 const { authenticateToken } = require('../middleware/auth');
 const { purchaseLimiter } = require('../middleware/rateLimiter');
+const { getSettings } = require('../services/appSettings');
 const { getBalance, creditCoins, reconcile, getPrice, CoinError } = require('../services/coinService');
 const { verifyAndroidPurchase, consumeAndroid, playConfigured, DEV_PURCHASES } = require('../services/playVerify');
 const { razorpayConfigured, keyId: rpKeyId, createOrder: rpCreateOrder, fetchPayment: rpFetchPayment, verifyPaymentSignature } = require('../services/razorpay');
@@ -28,7 +29,7 @@ router.get('/wallet', async (req, res, next) => {
 router.get('/packs', async (req, res, next) => {
   try {
     const { rows } = await pool.query(
-      `SELECT id, coin_amount, price_cents, currency, platform, platform_product_id
+      `SELECT id, coin_amount, price_cents, original_price_cents, currency, label, badge, platform, platform_product_id
        FROM coin_packs WHERE active = true AND platform = 'android' ORDER BY sort_order ASC`
     );
     res.json({ packs: rows });
@@ -51,13 +52,28 @@ router.get('/ai-status', async (req, res, next) => {
     const [imgCost, vidCost, freeImg] = await Promise.all([
       getPrice('spend_generation_image'), getPrice('spend_generation_video'), getPrice('free_daily_image'),
     ]);
-    const used = await pool.query(
-      "SELECT COUNT(*)::int n FROM dreams WHERE user_id=$1 AND image_url IS NOT NULL AND video_url IS NULL AND created_at > NOW() - INTERVAL '24 hours'",
-      [req.user.id]
-    );
+    // Read the SAME counter the claim uses (ai_daily_usage, per calendar day) —
+    // counting dreams over a rolling 24h window showed "free left" that didn't
+    // match what the composer would actually be charged.
+    const [used, limitRow, settings] = await Promise.all([
+      pool.query('SELECT count FROM ai_daily_usage WHERE user_id = $1 AND day = CURRENT_DATE', [req.user.id])
+        .catch(() => ({ rows: [] })),
+      pool.query('SELECT ai_daily_limit FROM users WHERE id = $1', [req.user.id]).catch(() => ({ rows: [] })),
+      getSettings().catch(() => ({})),
+    ]);
+    const usedToday = used.rows[0]?.count || 0;
+    const perUser = limitRow.rows[0]?.ai_daily_limit;
+    const dailyLimit = Number.isInteger(perUser) && perUser >= 0
+      ? perUser
+      : (Number.isInteger(settings.default_ai_daily_limit) ? settings.default_ai_daily_limit : 50);
+    const dailyRemaining = Math.max(0, dailyLimit - usedToday);
+
     res.json({
-      image: { cost: imgCost || 0, freeRemaining: Math.max(0, (freeImg || 0) - used.rows[0].n), freeDaily: freeImg || 0 },
-      video: { cost: vidCost || 0, freeRemaining: 0 },
+      // freeDaily 0 = AI strictly costs coins; the apps read this to decide
+      // whether to show "free today" or the coin price.
+      image: { cost: imgCost || 0, freeRemaining: Math.max(0, (freeImg || 0) - usedToday), freeDaily: freeImg || 0 },
+      video: { cost: vidCost || 0, freeRemaining: 0, freeDaily: 0 },
+      daily: { limit: dailyLimit, used: usedToday, remaining: dailyRemaining },
     });
   } catch (err) { next(err); }
 });
@@ -97,6 +113,11 @@ router.post('/purchase', purchaseLimiter,
       const pack = packQ.rows[0];
 
       // 2) Replay protection: claim this receipt token atomically (UNIQUE constraint).
+      // Already-consumed tokens return idempotently, but 'failed'/'pending' rows are
+      // RETRYABLE — otherwise a crash mid-verify (or Google's transient "Pending"
+      // purchaseState, e.g. cash/UPI-later payments) would burn the token forever:
+      // the user paid but coins could never be credited. Double-credit is prevented
+      // by the FOR UPDATE consumed-recheck inside the credit transaction below.
       const claim = await pool.query(
         `INSERT INTO purchase_receipts (user_id, platform, product_id, receipt_token, verification_status)
          VALUES ($1,$2,$3,$4,'pending')
@@ -104,12 +125,22 @@ router.post('/purchase', purchaseLimiter,
          RETURNING id`,
         [req.user.id, platform, productId, token]
       );
-      if (!claim.rows[0]) {
-        // Token already seen — return current balance idempotently (don't credit twice).
-        const balance = await getBalance(req.user.id);
-        return res.json({ balance, idempotent: true });
+      let receiptId = claim.rows[0]?.id;
+      if (!receiptId) {
+        const ex = await pool.query(
+          'SELECT id, user_id, verification_status FROM purchase_receipts WHERE platform = $1 AND receipt_token = $2',
+          [platform, token]
+        );
+        const r0 = ex.rows[0];
+        if (!r0) return res.status(409).json({ error: 'Purchase is being processed. Try again.' });
+        if (r0.user_id !== req.user.id) return res.status(400).json({ error: 'This purchase belongs to another account.' });
+        if (r0.verification_status === 'consumed') {
+          const balance = await getBalance(req.user.id);
+          return res.json({ balance, idempotent: true }); // already credited
+        }
+        receiptId = r0.id; // 'failed' or stale 'pending' → retry verification
+        await pool.query(`UPDATE purchase_receipts SET verification_status = 'pending' WHERE id = $1`, [receiptId]).catch(() => {});
       }
-      const receiptId = claim.rows[0].id;
 
       // 3) Verify with Google (or the strictly-gated dev path).
       let verify;
@@ -139,6 +170,16 @@ router.post('/purchase', purchaseLimiter,
       let newBalance;
       try {
         await client.query('BEGIN');
+        // Lock the receipt and re-check under the lock — concurrent retries of the
+        // same token serialize here, and the loser sees 'consumed' and bails.
+        const lock = await client.query(
+          'SELECT verification_status FROM purchase_receipts WHERE id = $1 FOR UPDATE', [receiptId]
+        );
+        if (lock.rows[0]?.verification_status === 'consumed') {
+          await client.query('COMMIT');
+          const balance = await getBalance(req.user.id);
+          return res.json({ balance, idempotent: true });
+        }
         const credit = await creditCoins({
           userId: req.user.id, type: 'purchase', amount: pack.coin_amount,
           referenceId: pack.id, platformReceiptId: verify.orderId, metadata: { productId }, client,

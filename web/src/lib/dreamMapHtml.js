@@ -1,0 +1,247 @@
+// ─────────────────────────────────────────────────────────────────────────
+//  ECHO Dream Map — ONE HTML template shared by Android (WebView) and the
+//  website (iframe srcDoc). KEEP IN SYNC with mobile/src/utils/dreamMapHtml.js.
+//
+//  With a Mapbox token → Mapbox GL JS v3: a cartoon "toon" globe (cream land,
+//  teal water, candy parks) with atmosphere + stars — the Snap-Map look.
+//  Without a token → MapLibre + raster tiles fallback so the map always works.
+//
+//  Data: points  [{ lat, lng, label, title, mood, color, mine }]
+//        arcs    [{ s_lat, s_lng, e_lat, e_lng }]  ← dream-match lightning
+//        focus   { lat, lng } | null               ← the viewer ("You" pin)
+// ─────────────────────────────────────────────────────────────────────────
+export const buildDreamMapHTML = ({ points = [], arcs = [], focus = null, token = '' }) => `<!DOCTYPE html>
+<html style="margin:0;height:100%">
+<head>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=10,user-scalable=yes">
+${token
+    ? `<link href="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.css" rel="stylesheet"/>`
+    : `<link href="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.css" rel="stylesheet"/>`}
+<style>
+  html,body,#m{margin:0;padding:0;height:100%;width:100%;background:#070312;}
+  .mapboxgl-popup-content,.maplibregl-popup-content{background:rgba(21,16,42,.95);color:#fff;border:1px solid rgba(168,85,247,.55);border-radius:14px;font-size:13px;line-height:1.45;padding:10px 14px;box-shadow:0 10px 36px rgba(0,0,0,.65),0 0 24px rgba(139,92,246,.25);backdrop-filter:blur(6px);}
+  .mapboxgl-popup-tip,.maplibregl-popup-tip{display:none;}
+  /* Required by Mapbox free-tier ToS + OSM license — kept, but as small and
+     subtle as allowed: tiny dim logo + attribution collapsed into an (i). */
+  .mapboxgl-ctrl-logo{transform:scale(.72);transform-origin:bottom left;opacity:.28;}
+  .mapboxgl-ctrl-attrib{opacity:.35;}
+  .mapboxgl-ctrl-attrib.mapboxgl-compact,.maplibregl-ctrl-attrib.maplibregl-compact{min-height:20px;}
+  .mapboxgl-ctrl-attrib-button,.maplibregl-ctrl-attrib-button{width:20px;height:20px;}
+  .open-btn{margin-top:8px;padding:7px 12px;border-radius:999px;text-align:center;font-weight:800;font-size:12px;
+    background:linear-gradient(90deg,#7c3aed,#ec4899);color:#fff;cursor:pointer;user-select:none;}
+  .open-btn:active{opacity:.8;}
+</style>
+</head>
+<body>
+<div id="m"></div>
+${token
+    ? `<script src="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.js"></script>`
+    : `<script src="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.js"></script>`}
+<script>
+  const TOKEN = ${JSON.stringify(token || '')};
+  const pts   = ${JSON.stringify(points)};
+  const arcs  = ${JSON.stringify(arcs)};
+  const focus = ${JSON.stringify(focus)};
+  const GL = TOKEN ? mapboxgl : maplibregl;
+  if (TOKEN) mapboxgl.accessToken = TOKEN;
+
+  // ── single style: TOON (cartoon recolor of Mapbox streets) ────────────
+  const STREETS = 'mapbox://styles/mapbox/streets-v12';   // base for the toon recolor
+  function rasterStyle(){
+    const tiles = ['a','b','c','d'].map(s => 'https://' + s + '.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png');
+    return { version:8, sources:{ r:{ type:'raster', tiles, tileSize:256, attribution:'' } }, layers:[{ id:'r', type:'raster', source:'r' }] };
+  }
+
+  // Cinematic intro: open as a spinning globe in space, then sweep down and
+  // land on the whole of India (Kashmir → Kanyakumari). fitBounds adapts to
+  // ANY screen shape, so narrow phones show the complete country too.
+  const INDIA = [[67.5, 6.0], [98.0, 36.5]]; // [west,south],[east,north]
+  const FIT = { padding: { top: 70, bottom: 60, left: 24, right: 24 } };
+  const map = new GL.Map({
+    container:'m',
+    style: TOKEN ? STREETS : rasterStyle(),
+    center: [28.5, 14],   // starts west of India; the spin carries us there
+    zoom: 1.15,           // full globe in space
+    attributionControl: false,
+    dragRotate: true,
+    projection: 'globe',
+    antialias: true,
+  });
+
+  // ── intro animation: ~2.4s of globe rotation → glide into India ───────
+  let introDone = false;
+  function playIntro(){
+    if (introDone) return; introDone = true;
+    const t0 = Date.now(), SPIN_MS = 2400, SPEED = 0.35; // ≈50° of rotation
+    (function spin(){
+      if (Date.now() - t0 < SPIN_MS) {
+        const c = map.getCenter(); c.lng += SPEED; map.setCenter(c);
+        requestAnimationFrame(spin);
+      } else {
+        map.fitBounds(INDIA, Object.assign({}, FIT, { duration: 2600 }));
+      }
+    })();
+  }
+  // Any user gesture skips straight to manual control.
+  ['mousedown','touchstart','wheel'].forEach(ev =>
+    map.getContainer().addEventListener(ev, () => { introDone = true; }));
+  // Attribution collapsed to a tiny (i) — expandable, so it stays compliant.
+  try { map.addControl(new GL.AttributionControl({ compact: true }), 'bottom-right'); } catch(e){}
+
+  // ── TOON: Snap-Map-style cartoon recolor of the streets style ─────────
+  //  cream land · bright teal water · candy parks · white/yellow roads ·
+  //  bubbly labels with fat white halos.
+  function cartoonize(){
+    if (!TOKEN) return;
+    const style = map.getStyle(); if (!style || !style.layers) return;
+    const P = (id, prop, val) => { try { map.setPaintProperty(id, prop, val); } catch(e){} };
+    style.layers.forEach(l => {
+      const id = l.id;
+      if (l.type === 'background') P(id, 'background-color', '#F9F2DF');
+      if (l.type === 'fill') {
+        if (/water|ocean|sea|lake/.test(id)) P(id, 'fill-color', '#4FC8F0');
+        else if (/park|grass|pitch|golf|cemet|wood|forest|landcover|vegetation|national|scrub/.test(id)) P(id, 'fill-color', '#9EE37D');
+        else if (/sand|beach/.test(id)) P(id, 'fill-color', '#FBE7A6');
+        else if (/snow|glacier|ice/.test(id)) P(id, 'fill-color', '#FFFFFF');
+        else if (/building/.test(id)) { P(id, 'fill-color', '#F1E4C7'); P(id, 'fill-outline-color', '#DCC89D'); }
+        else if (/landuse|land-structure|airport|industr/.test(id)) P(id, 'fill-color', '#F3ECD8');
+      }
+      if (l.type === 'line') {
+        if (/waterway|river|canal|stream/.test(id)) P(id, 'line-color', '#4FC8F0');
+        else if (/motorway|trunk/.test(id)) P(id, 'line-color', /case/.test(id) ? '#F0B429' : '#FFD166');
+        else if (/primary|secondary|tertiary|street|road|minor|service|path|track|link|pedestrian/.test(id)) P(id, 'line-color', /case/.test(id) ? '#E5D7B6' : '#FFFFFF');
+        else if (/admin|boundary/.test(id)) { P(id, 'line-color', '#C9A7E0'); P(id, 'line-dasharray', [2,2]); }
+        else if (/rail|transit|ferry|aeroway/.test(id)) P(id, 'line-color', '#DCCBA8');
+      }
+      if (l.type === 'symbol') { P(id, 'text-color', '#4A3B2A'); P(id, 'text-halo-color', '#FFFFFF'); P(id, 'text-halo-width', 1.6); }
+      if (l.type === 'fill-extrusion') P(id, 'fill-extrusion-color', '#F1E4C7');
+      if (l.type === 'hillshade') P(id, 'hillshade-exaggeration', 0.15);
+    });
+  }
+
+  // ── atmosphere: bright playful halo around the toon globe ─────────────
+  function setAtmosphere(){
+    if (!map.setFog) return;
+    try {
+      map.setFog({
+        'color': 'rgba(125, 200, 255, 0.55)',
+        'high-color': 'rgba(80, 140, 255, 0.45)',
+        'horizon-blend': 0.14,
+        'space-color': '#0b0a2a',
+        'star-intensity': 0.65,
+      });
+    } catch(e){}
+  }
+
+  // ── curved lightning arcs between matched dreams ──────────────────────
+  function arcCoords(a){
+    const s = [a.s_lng, a.s_lat], e = [a.e_lng, a.e_lat];
+    let dLng = e[0] - s[0];
+    if (dLng > 180) e[0] -= 360; else if (dLng < -180) e[0] += 360;
+    const steps = 48, out = [];
+    const dist = Math.hypot(e[0]-s[0], e[1]-s[1]);
+    const lift = Math.min(14, dist * 0.18);
+    for (let i = 0; i <= steps; i++){
+      const t = i/steps;
+      out.push([ s[0] + (e[0]-s[0])*t, s[1] + (e[1]-s[1])*t + Math.sin(Math.PI*t)*lift ]);
+    }
+    return out;
+  }
+
+  let dashStep = 0;
+  const DASHES = [[0,4,3],[1,4,2],[2,4,1],[3,4,0]];
+  function addArcs(){
+    if (!arcs.length || map.getSource('arcs')) return;
+    map.addSource('arcs', { type:'geojson', lineMetrics:true, data:{ type:'FeatureCollection',
+      features: arcs.map(a => ({ type:'Feature', properties:{}, geometry:{ type:'LineString', coordinates: arcCoords(a) } })) } });
+    map.addLayer({ id:'arc-glow-outer', type:'line', source:'arcs',
+      paint:{ 'line-color':'#ec4899', 'line-width':12, 'line-opacity':0.16, 'line-blur':8 } });
+    map.addLayer({ id:'arc-glow', type:'line', source:'arcs',
+      paint:{ 'line-color':'#a855f7', 'line-width':5.5, 'line-opacity':0.45, 'line-blur':2.5 } });
+    // rainbow energy core: cyan → violet → pink along the line
+    try {
+      map.addLayer({ id:'arc-core', type:'line', source:'arcs',
+        paint:{ 'line-width':2.4, 'line-gradient':[ 'interpolate', ['linear'], ['line-progress'],
+          0, '#22d3ee', 0.5, '#c084fc', 1, '#ec4899' ] } });
+    } catch(e){
+      map.addLayer({ id:'arc-core', type:'line', source:'arcs', paint:{ 'line-color':'#e9d5ff', 'line-width':2.4 } });
+    }
+    // white spark marching along the arc (the "electric" pulse)
+    map.addLayer({ id:'arc-spark', type:'line', source:'arcs',
+      paint:{ 'line-color':'#ffffff', 'line-width':1.6, 'line-dasharray': DASHES[0], 'line-opacity':0.95 } });
+  }
+  setInterval(() => {
+    if (!map.getLayer || !map.getLayer('arc-spark')) return;
+    dashStep = (dashStep + 1) % DASHES.length;
+    try { map.setPaintProperty('arc-spark', 'line-dasharray', DASHES[dashStep]); } catch(e){}
+  }, 130);
+
+  // ── dream dots as GL circle layers — clipped correctly by the globe ───
+  //  (DOM markers float over the far side of the sphere; layers don't.)
+  function addDots(){
+    if (map.getSource('dreams')) return;
+    const feats = pts.map(d => ({ type:'Feature',
+      properties:{ id: d.id || '', color: d.color || '#8b5cf6', title: d.title || '', label: d.label || 'dreamer', mood: d.mood || '', you: !!d.mine },
+      geometry:{ type:'Point', coordinates:[d.lng, d.lat] } }));
+    if (focus) feats.push({ type:'Feature', properties:{ id:'', color:'#22d3ee', title:'', label:'', mood:'', you:true, isFocus:true },
+      geometry:{ type:'Point', coordinates:[focus.lng, focus.lat] } });
+    map.addSource('dreams', { type:'geojson', data:{ type:'FeatureCollection', features: feats } });
+    map.addLayer({ id:'dream-pulse', type:'circle', source:'dreams',
+      paint:{ 'circle-color':['get','color'], 'circle-radius':8, 'circle-opacity':0.4, 'circle-pitch-alignment':'map' } });
+    map.addLayer({ id:'dream-glow', type:'circle', source:'dreams',
+      paint:{ 'circle-color':['get','color'], 'circle-radius':11, 'circle-opacity':0.28, 'circle-blur':1 } });
+    map.addLayer({ id:'dream-core', type:'circle', source:'dreams',
+      paint:{ 'circle-color':['get','color'],
+              'circle-radius':['case', ['get','you'], 8, 6.5],
+              'circle-stroke-color':'#ffffff', 'circle-stroke-width':2 } });
+    map.on('click', 'dream-core', (e) => {
+      const f = e.features && e.features[0]; if (!f) return;
+      const p = f.properties;
+      let html = p.isFocus ? '<b>You</b>'
+        : '<b>' + (p.title ? String(p.title).replace(/</g,'&lt;') : '@' + p.label) + '</b>'
+          + (p.title ? '<br><span style="color:#9d93bd">@' + p.label + '</span>' : '')
+          + (p.mood ? '<br><span style="color:#c4b5fd">✨ ' + p.mood + '</span>' : '');
+      if (p.id) html += '<div class="open-btn" onclick="openDream(\\'' + p.id + '\\')">View dream →</div>';
+      new GL.Popup({ offset:12, closeButton:false }).setLngLat(f.geometry.coordinates).setHTML(html).addTo(map);
+    });
+    map.on('mouseenter', 'dream-core', () => { map.getCanvas().style.cursor = 'pointer'; });
+    map.on('mouseleave', 'dream-core', () => { map.getCanvas().style.cursor = ''; });
+  }
+
+  // breathing pulse, animated in-GL so it stays glued to the globe
+  (function pulse(){
+    const t = (Date.now() % 2200) / 2200;
+    try {
+      if (map.getLayer && map.getLayer('dream-pulse')) {
+        map.setPaintProperty('dream-pulse', 'circle-radius', 7 + t * 18);
+        map.setPaintProperty('dream-pulse', 'circle-opacity', 0.42 * (1 - t));
+      }
+    } catch(e){}
+    requestAnimationFrame(pulse);
+  })();
+
+  map.on('style.load', () => {
+    try { map.setProjection && map.setProjection(TOKEN ? 'globe' : { type:'globe' }); } catch(e){}
+    cartoonize();
+    setAtmosphere();
+    addArcs();
+    addDots();
+  });
+
+  map.on('load', () => { addDots(); playIntro(); });
+
+  // Tap "View dream →" → tell the host app to open the dream post.
+  // Android: WebView bridge. Web: iframe → parent postMessage (same-origin).
+  window.openDream = (id) => {
+    try {
+      if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify({ type:'openDream', id }));
+      else if (window.parent && window.parent !== window) window.parent.postMessage({ type:'openDream', id }, '*');
+    } catch(e){}
+  };
+
+  window.zoomIn    = () => map.zoomIn();
+  window.zoomOut   = () => map.zoomOut();
+  window.resetView = () => { try { map.fitBounds(INDIA, { ...FIT, duration:1600 }); } catch(e){} };
+  window.flyToMe   = () => { if (focus) map.flyTo({ center:[focus.lng, focus.lat], zoom:12.5, pitch:45, duration:2200 }); else window.resetView(); };
+</script>
+</body></html>`;

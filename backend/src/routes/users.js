@@ -5,6 +5,7 @@ const pool = require('../config/database');
 const redis = require('../config/redis');
 const { authenticateToken } = require('../middleware/auth');
 const { canonicalUsername, isReservedUsername, usernameChangeBlock } = require('../utils/username');
+const { purgeUser } = require('../services/purgeService');
 const cloudinary = require('cloudinary').v2;
 cloudinary.config({
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
@@ -288,7 +289,8 @@ router.get('/my-dreams', authenticateToken, async (req, res, next) => {
   try {
     const { rows } = await pool.query(
       `SELECT d.id, d.title, d.transcript, d.image_url, d.video_url, d.mood, d.score,
-              d.like_count, d.is_public, d.is_anonymous, d.comment_count, d.created_at
+              d.like_count, d.is_public, d.is_anonymous, d.comment_count, d.created_at,
+              d.symbols, d.themes
        FROM dreams d
        WHERE d.user_id = $1
        ORDER BY d.created_at DESC`,
@@ -324,9 +326,29 @@ router.delete('/:id/block', authenticateToken, param('id').isUUID(), async (req,
   } catch (err) { next(err); }
 });
 
+// POST /api/users/:id/report  { reason } — report a user to the moderation queue
+router.post('/:id/report', authenticateToken, param('id').isUUID(),
+  body('reason').optional().trim().isLength({ max: 500 }),
+  async (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ error: 'Invalid report' });
+    try {
+      if (req.user.id === req.params.id) return res.status(400).json({ error: 'Cannot report yourself' });
+      await pool.query(
+        `INSERT INTO reports (reporter_id, reported_user_id, reason) VALUES ($1, $2, $3)`,
+        [req.user.id, req.params.id, (req.body.reason || 'user report').slice(0, 500)]
+      );
+      res.json({ reported: true });
+    } catch (err) { next(err); }
+  }
+);
+
 router.delete('/account', authenticateToken, async (req, res, next) => {
   try {
-    await pool.query('DELETE FROM users WHERE id = $1', [req.user.id]);
+    // purgeUser also removes votes on the user's content and every Cloudinary
+    // asset they own (dream AI images/audio/video + avatar) — the FK cascades
+    // only cover the database rows.
+    await purgeUser(req.user.id);
     res.clearCookie('refreshToken');
     res.json({ message: 'Account deleted successfully' });
   } catch (err) {

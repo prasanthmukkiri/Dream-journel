@@ -1,4 +1,5 @@
 const axios = require('axios');
+const FormData = require('form-data');
 const Groq = require('groq-sdk');
 const logger = require('../config/logger');
 
@@ -70,112 +71,208 @@ Dream: "${transcript}"`,
   return JSON.parse(jsonMatch[0]);
 };
 
-// Uses Groq to craft a DRYM-spec Stability AI prompt from the full dream context
+// ── Dream → image prompt ────────────────────────────────────────────────────
+// The single most important rule here is BREVITY. Image models weight the
+// opening words most heavily and dilute everything after, so a long prompt
+// buries the very details that make the picture *this dreamer's* dream. The
+// concrete subject therefore goes first and the styling is left to the fixed
+// anchor below, which is appended once rather than re-invented per prompt.
+const STYLE_ANCHOR =
+  'Dreamlike cinematic concept art, volumetric light, soft ethereal edges, rich atmospheric depth, highly detailed.';
+
+const NEGATIVE_PROMPT =
+  'ugly, deformed, blurry, low quality, bad anatomy, extra limbs, extra fingers, text, watermark, ' +
+  'signature, duplicate, collage, split frame, border, cropped';
+
+// Mood → palette. Kept in code rather than in the LLM prompt so it's cheap,
+// deterministic, and costs none of the model's attention budget.
+const MOOD_PALETTE = {
+  scary: 'dark palette, deep shadows, crimson accents',
+  nightmare: 'dark palette, deep shadows, crimson accents',
+  happy: 'warm gold, soft morning light, amber tones',
+  joyful: 'warm gold, soft morning light, amber tones',
+  confusing: 'impossible Escher geometry, disorienting perspective',
+  romantic: 'lavender mist, rose hues, intimate glow',
+  peaceful: 'soft blues, gentle light, still air',
+  bittersweet: 'muted blue and amber, wistful light',
+  sad: 'desaturated blues, rain-soft light',
+  anxious: 'high contrast, motion blur, tense shadows',
+};
+
+const paletteFor = (mood) => {
+  const key = String(mood || '').toLowerCase();
+  return MOOD_PALETTE[Object.keys(MOOD_PALETTE).find((m) => key.includes(m))] || '';
+};
+
 const buildStabilityPrompt = async (dreamData) => {
   const groq = getGroq();
-  const { transcript, title, symbols = [], emotions = [], themes = [], mood, visualDescription } = dreamData;
+  const { transcript, title, symbols = [], emotions = [], mood, visualDescription } = dreamData;
 
   const completion = await groq.chat.completions.create({
     model: 'llama-3.3-70b-versatile',
     messages: [
       {
         role: 'system',
-        content: `You are DRYM's dream visualization expert.
-Your only job is to convert dream descriptions into perfect Stability AI image prompts.
+        content: `You turn a dream into ONE short image-generation prompt.
 
-STRICT RULES:
-- Always start with: "Surreal dreamscape,"
-- Identify the main emotion first and let it drive the entire palette and atmosphere
-- Scary dream = dark palette, deep shadows, crimson accents, horror atmosphere
-- Happy dream = warm gold, soft morning light, amber tones, joyful energy
-- Confusing dream = impossible geometry, M.C. Escher-like surreal architecture, disorienting
-- Romantic dream = lavender mist, rose hues, soft glow, intimate warmth
-- Flying dream = vast open sky, weightlessness, expansive clouds, freedom
-- Chasing dream = motion blur, dark forest, high contrast, adrenaline tension
-- Water dream = deep teal, mirror reflections, fluid motion, submerged light
-- If the dream mentions India, Indian people, Indian locations, or Indian culture = add subtle Indian architectural or cultural visual elements (temple motifs, marigold garlands, rangoli patterns, sari fabric, etc.)
-- Always end with: cinematic lighting, hyperrealistic, 8K resolution, volumetric fog, award-winning concept art, dreamlike soft edges, no text, no watermarks
-- Maximum 120 words total
-- Return ONLY the Stability AI prompt — zero explanation, zero labels, zero extra text`,
+RULES:
+- 45 words MAXIMUM. Shorter is better. This is a hard limit.
+- FIRST clause = the literal main subject and what it is doing, exactly as the dreamer described it. Never open with a generic scene-setter.
+- Keep the dreamer's specific, concrete nouns (a grandmother, a mirrored tower, a red door). Those details are the whole point — never generalise them into "a figure" or "a building".
+- State the viewpoint if the dream implies one (flying above, looking up, underwater).
+- Add at most 3 atmosphere words.
+- Do NOT add quality words (8K, hyperrealistic, award-winning) — those are appended separately.
+- Do NOT add style words, camera brands, or artist names.
+- If the dream references India or Indian culture, keep those specific cultural details.
+- Output ONLY the prompt. No quotes, no labels, no explanation.`,
       },
       {
         role: 'user',
-        content: `Convert this dream into a Stability AI image prompt:
-
-Title: ${title}
-Dreamer's words: ${transcript}
-Core symbols: ${symbols.join(', ')}
-Emotions: ${emotions.join(', ')}
-Themes: ${themes.join(', ')}
-Mood: ${mood}
-Key visual scene: ${visualDescription}`,
+        content: `Dream: ${transcript}
+${title ? `Title: ${title}` : ''}
+${symbols.length ? `Symbols: ${symbols.slice(0, 5).join(', ')}` : ''}
+${emotions.length ? `Emotions: ${emotions.slice(0, 3).join(', ')}` : ''}
+${mood ? `Mood: ${mood}` : ''}
+${visualDescription ? `Scene: ${visualDescription}` : ''}`,
       },
     ],
-    temperature: 0.7,
-    max_tokens: 200,
+    temperature: 0.6,
+    max_tokens: 110,
   });
 
-  return completion.choices[0].message.content.trim();
+  const core = completion.choices[0].message.content.trim().replace(/^["']|["']$/g, '');
+  if (!core) throw new Error('empty prompt from Groq');
+
+  const palette = paletteFor(mood);
+  return [core, palette, STYLE_ANCHOR].filter(Boolean).join(' ');
+};
+
+// SD 3.5 follows a prompt far more literally than SDXL 1.0 did — it actually
+// renders "the grandmother waving on the rooftop" instead of a generic city.
+// Overridable so the model can be traded against credit cost without a deploy.
+const STABILITY_MODEL = process.env.STABILITY_MODEL || 'sd3.5-large';
+const STABILITY_URL = 'https://api.stability.ai/v2beta/stable-image/generate/sd3';
+
+const isTransient = (err) => {
+  const status = err.response?.status;
+  if (status && status >= 500) return true;              // Stability hiccup
+  if (status === 429) return true;                       // rate limited
+  return /certificate|ECONNRESET|ETIMEDOUT|ENOTFOUND|socket hang up|timeout/i.test(err.message || '');
+};
+
+const callStability = async (prompt) => {
+  const form = new FormData();
+  form.append('prompt', prompt);
+  form.append('negative_prompt', NEGATIVE_PROMPT);
+  form.append('model', STABILITY_MODEL);
+  form.append('aspect_ratio', '1:1');
+  form.append('output_format', 'png');
+
+  const res = await axios.post(STABILITY_URL, form, {
+    headers: { Authorization: `Bearer ${process.env.STABILITY_API_KEY}`, Accept: 'image/*', ...form.getHeaders() },
+    responseType: 'arraybuffer',
+    timeout: 120000,
+  });
+  return Buffer.from(res.data);
 };
 
 const generateDreamImage = async (dreamData) => {
   // dreamData can be a string (legacy) or a full dream object
   const isLegacy = typeof dreamData === 'string';
-  let optimisedPrompt;
+  let prompt;
 
   if (isLegacy) {
-    optimisedPrompt = dreamData;
+    prompt = dreamData;
   } else {
     try {
-      optimisedPrompt = await buildStabilityPrompt(dreamData);
-      logger.info('Built Stability prompt via Groq', { prompt: optimisedPrompt.slice(0, 120) });
+      prompt = await buildStabilityPrompt(dreamData);
     } catch (err) {
-      logger.warn('Groq prompt build failed, falling back to visualDescription', { error: err.message });
-      optimisedPrompt = dreamData.visualDescription || '';
+      // Degrade to the raw dream rather than to an empty string: the old
+      // fallback silently sent "" whenever the analysis had no
+      // visualDescription, and an empty prompt yields a meaningless image.
+      logger.warn('Groq prompt build failed, using dream text directly', { error: err.message });
+      const raw = dreamData.visualDescription || dreamData.transcript || '';
+      prompt = raw ? `${raw.slice(0, 300)} ${STYLE_ANCHOR}` : '';
     }
   }
 
-  try {
-    const response = await axios.post(
-      'https://api.stability.ai/v1/generation/stable-diffusion-xl-1024-v1-0/text-to-image',
-      {
-        text_prompts: [
-          {
-            text: optimisedPrompt,
-            weight: 1,
-          },
-          {
-            text: 'ugly, deformed, blurry, low quality, bad anatomy, text, watermark, signature, duplicate, extra limbs, realistic photograph',
-            weight: -1,
-          },
-        ],
-        cfg_scale: 8,
-        height: 1024,
-        width: 1024,
-        steps: 40,
-        samples: 2,
-        style_preset: 'fantasy-art',
-      },
-      {
-        headers: {
-          Authorization: `Bearer ${process.env.STABILITY_API_KEY}`,
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        timeout: 90000,
+  if (!prompt.trim()) throw new Error('cannot generate an image from an empty prompt');
+  logger.info('Stability prompt', { model: STABILITY_MODEL, prompt: prompt.slice(0, 160) });
+
+  // Network interference and provider blips are transient — retry before
+  // failing, since failing costs the user their coins and their dream visual.
+  let lastErr;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      return [await callStability(prompt)];
+    } catch (err) {
+      lastErr = err;
+      const detail = err.response?.data ? Buffer.from(err.response.data).toString().slice(0, 200) : err.message;
+      if (!isTransient(err) || attempt === 3) {
+        logger.error('Stability image generation failed', { attempt, status: err.response?.status, detail });
+        break;
       }
-    );
-    // Return all generated images as an array of Buffers
-    return response.data.artifacts.map(a => Buffer.from(a.base64, 'base64'));
-  } catch (err) {
-    logger.warn('Stability AI image failed, using fallback', { error: err.message });
-    const seed = encodeURIComponent(optimisedPrompt.slice(0, 30));
-    const fallbackRes = await axios.get(
-      `https://picsum.photos/seed/${seed}/1024/1024`,
-      { responseType: 'arraybuffer', timeout: 10000 }
-    );
-    return [Buffer.from(fallbackRes.data)];
+      logger.warn('Stability transient failure — retrying', { attempt, detail: String(detail).slice(0, 100) });
+      await new Promise((r) => setTimeout(r, attempt * 1500));
+    }
   }
+
+  // Deliberately no stock-photo fallback. Substituting an unrelated picture
+  // silently gave the dreamer someone else's image and still charged them;
+  // callers refund the coins and surface a real error instead.
+  throw lastErr || new Error('Stability image generation failed');
 };
 
-module.exports = { transcribeAudio, analyzeDream, generateDreamImage };
+// ── Bi-monthly "Top Dreams" AI review ───────────────────────────────────────
+// Given the period's ranked winners, returns ONE JSON object with an editorial
+// "curator's note" for the whole period plus a short blurb per dream. A single
+// Groq call keeps this cheap. Caller must degrade gracefully on throw.
+const reviewTopDreams = async (periodLabel, dreams) => {
+  const groq = getGroq();
+
+  const list = dreams
+    .map((d, i) => `${i + 1}. id=${d.id} | "${d.title}" — likes ${d.likes}, comments ${d.comments}, shares ${d.shares}\n   ${(d.body || '').slice(0, 300)}`)
+    .join('\n');
+
+  const completion = await groq.chat.completions.create({
+    model: 'llama-3.3-70b-versatile',
+    messages: [
+      {
+        role: 'system',
+        content: `You are the Editorial Curator for ECHO, a dream-sharing platform. You write the editor's note for a hand-picked "Top Dreams" showcase.
+Voice: refined, professional, understated — the tone of a respected magazine's editor's note, NOT marketing copy.
+Principle: this is a CURATED selection judged on quality and resonance, not a popularity contest. Frame it as a deliberate editorial choice — quality over quantity.
+Rules: no exclamation marks, no hype, no clichés ("captivated our imagination", "on a deeper level", "vivid worlds"), no emoji. Be specific and confident. Always respond with valid JSON only — no markdown, no explanation.`,
+      },
+      {
+        role: 'user',
+        content: `These are the ${dreams.length} dreams selected for ECHO's ${periodLabel} Top Dreams — chosen for craft and the depth of engagement they earned, not raw volume.
+
+${list}
+
+Return a JSON object with EXACTLY these fields:
+{
+  "editorial": "A polished 2-3 sentence editor's note framing this period's selection. Make clear these were chosen for quality and resonance — a considered edit, not the loudest posts. Name the moods or themes that distinguished them, without listing dreams individually. Professional and measured; evocative but never gushing.",
+  "reviews": [
+    { "id": "<the id of the dream>", "review": "One precise sentence on what earns this dream its place — a distinctive image, its emotional craft, or the response it drew. Second person, composed, no hype or spoilers." }
+  ]
+}
+
+Include exactly one review object for every dream id above. Keep each review under 30 words.`,
+      },
+    ],
+    temperature: 0.6,
+    max_tokens: 1200,
+  });
+
+  const raw = completion.choices[0].message.content.trim();
+  const jsonMatch = raw.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) throw new Error('Groq did not return valid JSON for top-dreams review');
+  const parsed = JSON.parse(jsonMatch[0]);
+  return {
+    editorial: typeof parsed.editorial === 'string' ? parsed.editorial.trim() : null,
+    reviews: Array.isArray(parsed.reviews) ? parsed.reviews : [],
+  };
+};
+
+module.exports = { transcribeAudio, analyzeDream, generateDreamImage, reviewTopDreams };

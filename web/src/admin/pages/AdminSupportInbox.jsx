@@ -1,0 +1,129 @@
+import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { adminApi, ADMIN_BASE_URL, getAdminToken } from '../adminApi';
+import AdminShell from '../AdminShell.jsx';
+import { timeAgo } from '../../components/JournalCard.jsx';
+import { io } from 'socket.io-client';
+
+// ── Support Inbox: live customer-support console for superadmin + support
+//    staff. Threads on the left (unread-first), conversation on the right.
+//    New user messages arrive in real time over the staff socket room.
+
+const timeShort = (d) => new Date(d).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+export default function AdminSupportInbox() {
+  const [threads, setThreads] = useState([]);
+  const [sel, setSel] = useState(null);           // selected thread (user)
+  const [messages, setMessages] = useState([]);
+  const [text, setText] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [msgLoading, setMsgLoading] = useState(false);
+  const [sending, setSending] = useState(false);
+  const endRef = useRef(null);
+  const selRef = useRef(null);
+  selRef.current = sel;
+
+  const loadThreads = useCallback(() => {
+    adminApi.supportThreads()
+      .then((d) => setThreads((d.threads || []).sort((a, b) => Number(b.unread) - Number(a.unread) || new Date(b.last_at) - new Date(a.last_at))))
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => { loadThreads(); }, [loadThreads]);
+
+  // Staff socket: user messages land instantly (admins join the 'staff' room).
+  useEffect(() => {
+    const s = io(ADMIN_BASE_URL, { auth: { token: getAdminToken() }, transports: ['websocket', 'polling'] });
+    s.on('support:new', (m) => {
+      loadThreads();
+      if (m?.userId && selRef.current?.user_id === m.userId && m.message) {
+        setMessages((x) => (x.some((y) => y.id === m.message.id) ? x : [...x, m.message]));
+      }
+    });
+    const iv = setInterval(loadThreads, 30000); // polling fallback
+    return () => { s.disconnect(); clearInterval(iv); };
+  }, [loadThreads]);
+
+  useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [messages]);
+
+  const openThread = async (t) => {
+    setSel(t); setMsgLoading(true);
+    try {
+      const d = await adminApi.supportThread(t.user_id);
+      setMessages(d.messages || []);
+      setThreads((ts) => ts.map((x) => (x.user_id === t.user_id ? { ...x, unread: 0 } : x)));
+    } catch { /* ignore */ }
+    finally { setMsgLoading(false); }
+  };
+
+  const reply = async () => {
+    const body = text.trim();
+    if (!body || !sel || sending) return;
+    setSending(true); setText('');
+    try {
+      const r = await adminApi.replySupport(sel.user_id, body);
+      setMessages((m) => [...m, r.message]);
+      loadThreads();
+    } catch { setText(body); }
+    finally { setSending(false); }
+  };
+
+  const totalUnread = threads.reduce((s, t) => s + Number(t.unread || 0), 0);
+
+  return (
+    <AdminShell title="Support Inbox" subtitle={totalUnread ? `${totalUnread} unread message${totalUnread === 1 ? '' : 's'}` : 'All caught up'}>
+      <div className="adm-inbox">
+        {/* Threads */}
+        <div className="adm-inbox-list">
+          {loading ? <div className="adm-loading"><span className="adm-spin" /></div>
+          : threads.length === 0 ? <div className="adm-empty" style={{ padding: 30 }}>No support conversations yet.</div>
+          : threads.map((t) => (
+            <button key={t.user_id} className={'adm-thread' + (sel?.user_id === t.user_id ? ' active' : '')} onClick={() => openThread(t)}>
+              {t.avatar_url ? <img className="adm-mini-av img" src={t.avatar_url} alt="" /> : <div className="adm-mini-av">{(t.username || '?')[0].toUpperCase()}</div>}
+              <div className="adm-mini-body">
+                <div className="adm-thread-top">
+                  <span className="adm-mini-name">@{t.username}</span>
+                  <span className="adm-thread-time">{timeAgo(t.last_at)}</span>
+                </div>
+                <div className={'adm-mini-sub' + (Number(t.unread) ? ' unread' : '')}>
+                  {t.last_sender === 'admin' ? 'You: ' : ''}{t.last_body}
+                </div>
+              </div>
+              {Number(t.unread) ? <span className="adm-navbadge">{t.unread}</span> : null}
+            </button>
+          ))}
+        </div>
+
+        {/* Conversation */}
+        <div className="adm-inbox-chat">
+          {!sel ? (
+            <div className="adm-empty" style={{ margin: 'auto' }}>Select a conversation to reply.<br /><span style={{ fontSize: 12 }}>Users see replies instantly in their app + website, with a push notification.</span></div>
+          ) : (
+            <>
+              <div className="adm-inbox-head">
+                {sel.avatar_url ? <img className="adm-mini-av img" src={sel.avatar_url} alt="" /> : <div className="adm-mini-av">{(sel.username || '?')[0].toUpperCase()}</div>}
+                <div className="adm-mini-name">@{sel.username}</div>
+              </div>
+              <div className="adm-inbox-msgs">
+                {msgLoading ? <div className="adm-loading"><span className="adm-spin" /></div>
+                : messages.map((m) => (
+                  <div key={m.id} className={'adm-smsg ' + (m.sender === 'admin' ? 'mine' : 'theirs')}>
+                    <div className="adm-sbubble">{m.body}</div>
+                    <div className="adm-stime">{m.sender === 'admin' ? 'Support' : `@${sel.username}`} · {timeShort(m.created_at)}</div>
+                  </div>
+                ))}
+                <div ref={endRef} />
+              </div>
+              <div className="adm-inbox-input">
+                <input className="adm-input" placeholder={`Reply to @${sel.username}…`} value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') reply(); }} />
+                <button className="adm-btn adm-btn-primary" onClick={reply} disabled={sending || !text.trim()}>{sending ? <span className="adm-spin" /> : 'Send'}</button>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </AdminShell>
+  );
+}

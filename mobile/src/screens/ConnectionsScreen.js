@@ -11,6 +11,7 @@ import { getConnections, respondConnection } from '../services/api';
 import Stars from '../components/Stars';
 import { colors, fontSize } from '../utils/theme';
 import haptics from '../utils/haptics';
+import useCachedData from '../hooks/useCachedData';
 
 const SERIF = Platform.select({ ios: 'Georgia', android: 'serif', default: 'serif' });
 const STATUS_TOP = Platform.OS === 'android' ? (StatusBar.currentHeight || 24) : 52;
@@ -67,27 +68,27 @@ const Row = ({ item, onRespond, onChat }) => {
 };
 
 export default function ConnectionsScreen({ navigation }) {
-  const [items, setItems] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+  // Last-seen list renders instantly (even after an app restart); the focus
+  // effect refreshes it in the background.
+  const { data, loading, refreshing, refresh, setData } = useCachedData(
+    'connections',
+    async () => {
+      const { data: d } = await getConnections();
+      return d.connections || [];
+    },
+    { autoFetch: false }
+  );
+  const items = data || [];
 
-  const load = useCallback(async () => {
-    try {
-      const { data } = await getConnections();
-      setItems(data.connections || []);
-    } catch (_) {}
-    finally { setLoading(false); setRefreshing(false); }
-  }, []);
-
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  useFocusEffect(useCallback(() => { refresh(); }, [refresh]));
 
   const onRespond = async (id, accept) => {
     accept ? haptics.success() : haptics.light();
-    setItems(prev => prev.map(c => c.id === id
+    setData(prev => (prev || []).map(c => c.id === id
       ? (accept ? { ...c, my_accepted: true, status: c.their_accepted ? 'accepted' : 'pending' } : null)
       : c).filter(Boolean));
     try { await respondConnection(id, accept); } catch (_) {}
-    load();
+    refresh();
   };
 
   const onChat = (item) => {
@@ -114,7 +115,7 @@ export default function ConnectionsScreen({ navigation }) {
           keyExtractor={i => i.id}
           renderItem={({ item }) => <Row item={item} onRespond={onRespond} onChat={onChat} />}
           contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor="#a78bfa" />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => refresh(true)} tintColor="#a78bfa" />}
           ListEmptyComponent={
             <View style={s.empty}>
               <Ionicons name="git-merge-outline" size={46} color="rgba(167,139,250,0.35)" />

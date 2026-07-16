@@ -25,7 +25,10 @@ const verifyOTP = async (phone, otp) => {
     return true;
   }
   const stored = await redis.get(`otp:${phone}`);
-  if (!stored || stored !== otp) return false;
+  // The Upstash REST client auto-parses values as JSON, so an all-digit OTP
+  // comes back as a number and would never strictly equal the string we were
+  // given. Compare as strings.
+  if (stored == null || String(stored) !== String(otp)) return false;
   await redis.del(`otp:${phone}`);
   return true;
 };

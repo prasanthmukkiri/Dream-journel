@@ -37,23 +37,31 @@ export default function SearchScreen({ navigation }) {
   const [trending, setTrending] = useState([]);
   const [loading, setLoading] = useState(false);
   const debounce = useRef();
+  const reqId = useRef(0); // guards against out-of-order responses
 
   useEffect(() => { getTrending().then((r) => setTrending(r.data.trending || [])).catch(() => {}); }, []);
 
   useEffect(() => {
     if (debounce.current) clearTimeout(debounce.current);
+    // Bump on every keystroke (incl. clearing) so any in-flight request from an
+    // earlier query is invalidated and can't overwrite the current results.
+    const myId = ++reqId.current;
     const term = q.trim();
     if (!term) { setDreams([]); setPeople([]); setLoading(false); return; }
     setLoading(true);
     debounce.current = setTimeout(async () => {
       try {
         const [d, p] = await Promise.all([searchDreams(term), searchUsers(term)]);
+        if (myId !== reqId.current) return; // a newer search superseded this one
         setDreams(d.data.posts || []);
         setPeople(p.data.users || []);
-      } catch (_) {}
-      finally { setLoading(false); }
+      } catch (_) {
+        if (myId !== reqId.current) return;
+      } finally {
+        if (myId === reqId.current) setLoading(false);
+      }
     }, 350);
-    return () => debounce.current && clearTimeout(debounce.current);
+    return () => { if (debounce.current) clearTimeout(debounce.current); };
   }, [q]);
 
   const hasQuery = q.trim().length > 0;

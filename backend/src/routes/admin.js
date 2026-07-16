@@ -11,6 +11,7 @@ const { authenticateAdmin, requireRole } = require('../middleware/adminAuth');
 const { getSettings, invalidate } = require('../services/appSettings');
 const { canonicalUsername, isReservedUsername } = require('../utils/username');
 const { logAudit } = require('../services/auditService');
+const { purgeDream, purgeUser } = require('../services/purgeService');
 const { emitToUser, emitToAdmin, emitToStaff } = require('../socket');
 const logger = require('../config/logger');
 
@@ -18,9 +19,12 @@ const logger = require('../config/logger');
 router.use(authenticateAdmin);
 
 // Role tiers: superadmin/admin use the full admin console; 'manager' is the
-// restricted management team. adminOnly blocks managers from sensitive ops.
+// restricted management team; 'support' only handles the customer inbox.
+// adminOnly blocks managers from sensitive ops; notSupport keeps support
+// agents out of user management, dashboards and moderation entirely.
 const ADMIN_ROLES = ['superadmin', 'admin'];
 const adminOnly = requireRole('superadmin', 'admin');
+const notSupport = requireRole('superadmin', 'admin', 'manager');
 
 // ── current admin ───────────────────────────────────────────────────────────
 router.get('/me', async (req, res, next) => {
@@ -36,7 +40,7 @@ router.get('/me', async (req, res, next) => {
 // ═══════════════════════════════ MANAGEMENT ═════════════════════════════════
 
 // List / search users
-router.get('/users', async (req, res, next) => {
+router.get('/users', notSupport, async (req, res, next) => {
   try {
     const page = Math.max(1, parseInt(req.query.page) || 1);
     const limit = 25;
@@ -63,7 +67,7 @@ router.get('/users', async (req, res, next) => {
 });
 
 // User detail
-router.get('/users/:id', async (req, res, next) => {
+router.get('/users/:id', notSupport, async (req, res, next) => {
   try {
     const { rows } = await pool.query(
       `SELECT id, username, email, full_name, avatar_url, account_status, banned_until,
@@ -88,7 +92,7 @@ router.get('/users/:id', async (req, res, next) => {
 });
 
 // Ban (temp or permanent)
-router.post('/users/:id/ban', async (req, res, next) => {
+router.post('/users/:id/ban', notSupport, async (req, res, next) => {
   try {
     const { type, days, reason } = req.body; // type: 'temp' | 'perm'
     if (!['temp', 'perm'].includes(type)) return res.status(400).json({ error: 'type must be temp or perm' });
@@ -116,7 +120,7 @@ router.post('/users/:id/ban', async (req, res, next) => {
 });
 
 // Unban
-router.post('/users/:id/unban', async (req, res, next) => {
+router.post('/users/:id/unban', notSupport, async (req, res, next) => {
   try {
     const { rows } = await pool.query(
       `UPDATE users SET account_status = 'active', banned_until = NULL, ban_reason = NULL
@@ -191,18 +195,19 @@ router.post('/users/:id/ai-limit', adminOnly, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-// Delete a user
+// Delete a user. purgeUser also removes votes on their content and all their
+// Cloudinary media (dream assets + avatar), which the FK cascades can't reach.
 router.delete('/users/:id', requireRole('superadmin', 'admin'), async (req, res, next) => {
   try {
-    const { rowCount } = await pool.query('DELETE FROM users WHERE id = $1', [req.params.id]);
-    if (!rowCount) return res.status(404).json({ error: 'User not found' });
+    const existed = await purgeUser(req.params.id);
+    if (!existed) return res.status(404).json({ error: 'User not found' });
     logAudit(req.admin, 'delete_user', { targetType: 'user', targetId: req.params.id });
     res.json({ deleted: true });
   } catch (err) { next(err); }
 });
 
 // Create a new user (admin-issued credentials)
-router.post('/users',
+router.post('/users', adminOnly,
   [
     body('username').trim().isLength({ min: 3, max: 30 }).matches(/^[a-z0-9_]+$/).withMessage('Username: lowercase letters, numbers, underscores only (no spaces)'),
     body('email').isEmail().normalizeEmail().withMessage('Enter a valid email'),
@@ -226,6 +231,7 @@ router.post('/users',
          RETURNING id, username, email, full_name, created_at`,
         [uuidv4(), email, hash, fullName || username, username, canon]
       );
+      await require('../services/coinService').grantSignupBonus(rows[0].id).catch(() => {}); // one-time welcome coins (new account only)
       logAudit(req.admin, 'create_user', { targetType: 'user', targetId: rows[0].id, detail: `@${rows[0].username}` });
       res.status(201).json({ user: rows[0] });
     } catch (err) { next(err); }
@@ -234,7 +240,7 @@ router.post('/users',
 
 // ═══════════════════════════════ DASHBOARD ══════════════════════════════════
 
-router.get('/dashboard', async (req, res, next) => {
+router.get('/dashboard', adminOnly, async (req, res, next) => {
   try {
     const [totals, ratings, bugs, settings, coins, push, revenue] = await Promise.all([
       pool.query(`SELECT
@@ -278,7 +284,7 @@ router.get('/settings', async (req, res, next) => {
   try { res.json({ settings: await getSettings() }); } catch (err) { next(err); }
 });
 
-router.put('/settings', adminOnly, async (req, res, next) => {
+router.put('/settings', requireRole('superadmin'), async (req, res, next) => {
   try {
     const allowed = ['maintenance_mode', 'app_enabled', 'maintenance_message', 'default_ai_daily_limit'];
     const updates = {};
@@ -325,7 +331,7 @@ router.put('/bugs/:id', async (req, res, next) => {
 
 // ═══════════════════════════════ ANALYTICS ══════════════════════════════════
 
-router.get('/analytics', async (req, res, next) => {
+router.get('/analytics', adminOnly, async (req, res, next) => {
   try {
     const [signups, dreamsDaily, ratingDist, topDreams] = await Promise.all([
       pool.query(`SELECT to_char(date_trunc('day', created_at), 'YYYY-MM-DD') AS day, COUNT(*) AS n
@@ -487,7 +493,7 @@ router.post('/profile/password',
 // ═══════════════════════════════ MODERATION ═════════════════════════════════
 
 // List reports (reported + AI-flagged content)
-router.get('/reports', async (req, res, next) => {
+router.get('/reports', notSupport, async (req, res, next) => {
   try {
     const status = req.query.status || 'pending';
     const page = Math.max(1, parseInt(req.query.page) || 1);
@@ -514,7 +520,7 @@ router.get('/reports', async (req, res, next) => {
 });
 
 // Dismiss a report (content is fine)
-router.post('/reports/:id/dismiss', async (req, res, next) => {
+router.post('/reports/:id/dismiss', notSupport, async (req, res, next) => {
   try {
     const { rows } = await pool.query(
       "UPDATE reports SET status = 'reviewed' WHERE id = $1 RETURNING id, status",
@@ -527,7 +533,7 @@ router.post('/reports/:id/dismiss', async (req, res, next) => {
 });
 
 // Take down the reported dream (unpublish) and mark the report actioned
-router.post('/reports/:id/remove-dream', async (req, res, next) => {
+router.post('/reports/:id/remove-dream', notSupport, async (req, res, next) => {
   try {
     const r = await pool.query('SELECT dream_id FROM reports WHERE id = $1', [req.params.id]);
     if (!r.rows[0]) return res.status(404).json({ error: 'Report not found' });
@@ -541,7 +547,7 @@ router.post('/reports/:id/remove-dream', async (req, res, next) => {
 });
 
 // Take down the reported comment (delete it) and mark the report actioned
-router.post('/reports/:id/remove-comment', async (req, res, next) => {
+router.post('/reports/:id/remove-comment', notSupport, async (req, res, next) => {
   try {
     const r = await pool.query('SELECT comment_id FROM reports WHERE id = $1', [req.params.id]);
     if (!r.rows[0]) return res.status(404).json({ error: 'Report not found' });
@@ -555,7 +561,7 @@ router.post('/reports/:id/remove-comment', async (req, res, next) => {
 });
 
 // Remove the reported content AND ban its author in one action
-router.post('/reports/:id/remove-and-ban', async (req, res, next) => {
+router.post('/reports/:id/remove-and-ban', notSupport, async (req, res, next) => {
   try {
     const banType = req.body.banType === 'perm' ? 'perm' : 'temp';
     if (banType === 'perm' && !ADMIN_ROLES.includes(req.admin.role)) {
@@ -584,7 +590,7 @@ router.post('/reports/:id/remove-and-ban', async (req, res, next) => {
 
 // ═══════════════════════════════ AUDIT LOG ══════════════════════════════════
 
-router.get('/audit', async (req, res, next) => {
+router.get('/audit', adminOnly, async (req, res, next) => {
   try {
     const search = (req.query.search || '').trim();
     const page = Math.max(1, parseInt(req.query.page) || 1);
@@ -640,7 +646,7 @@ router.post('/broadcast', adminOnly,
 );
 
 // Recent broadcasts
-router.get('/broadcasts', async (req, res, next) => {
+router.get('/broadcasts', adminOnly, async (req, res, next) => {
   try {
     const { rows } = await pool.query(
       `SELECT b.id, b.title, b.message, b.recipients, b.created_at, a.username AS admin_username
@@ -675,18 +681,23 @@ router.post('/staff', staffMgmt,
     if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg });
     try {
       const { username, email, password, fullName } = req.body;
-      // Policy: there is exactly ONE superadmin (the owner). Every account
-      // created here is a Management-team member.
-      const role = 'manager';
+      // Policy: there is exactly ONE superadmin (the owner). Staff created here
+      // are either Management-team members or dedicated Customer-Support agents.
+      // Admin/superadmin can NEVER be minted through this endpoint.
+      const role = req.body.role === 'support' ? 'support' : 'manager';
       const dupe = await pool.query('SELECT id FROM admins WHERE username=$1 OR email=$2', [username.toLowerCase(), email]);
       if (dupe.rows.length) return res.status(409).json({ error: 'Username or email already in use' });
+      // A staff email must not belong to a USER account — the login endpoint
+      // checks admins first, which would lock that user out of their account.
+      const userClash = await pool.query('SELECT id FROM users WHERE email=$1', [email]);
+      if (userClash.rows.length) return res.status(409).json({ error: 'That email belongs to an app user account. Use a different email for staff.' });
       const hash = await bcrypt.hash(password, 12);
       const { rows } = await pool.query(
         `INSERT INTO admins (username, email, password_hash, full_name, role)
          VALUES ($1,$2,$3,$4,$5) RETURNING id, username, email, full_name, role, is_active, created_at`,
         [username.toLowerCase(), email, hash, fullName || username, role]
       );
-      logAudit(req.admin, 'create_staff', { targetType: 'admin', targetId: rows[0].id, detail: `@${rows[0].username} (manager)` });
+      logAudit(req.admin, 'create_staff', { targetType: 'admin', targetId: rows[0].id, detail: `@${rows[0].username} (${role})` });
       res.status(201).json({ staff: rows[0] });
     } catch (err) { next(err); }
   }
@@ -971,6 +982,156 @@ router.post('/users/:userId/coins', requireRole('superadmin'), async (req, res, 
   } catch (err) { next(err); }
 });
 
+// ═══════════════════════ COIN ECONOMY CONFIG (super-admin) ══════════════════
+// Read/update the coin packs, spend prices and the one-time signup bonus. All
+// values are server-authoritative — the store and purchase flows read them here.
+
+// GET /api/admin/coin-config — everything the economy page needs
+router.get('/coin-config', requireRole('superadmin'), async (req, res, next) => {
+  try {
+    const [packs, prices] = await Promise.all([
+      pool.query(`SELECT id, label, badge, coin_amount, price_cents, original_price_cents, currency,
+                         platform, platform_product_id, active, sort_order
+                  FROM coin_packs WHERE platform = 'android' ORDER BY sort_order ASC, price_cents ASC`),
+      pool.query('SELECT action, cost FROM coin_prices'),
+    ]);
+    const priceMap = {};
+    prices.rows.forEach((r) => { priceMap[r.action] = r.cost; });
+    res.json({
+      signupBonus: priceMap.signup_bonus || 0,
+      spend: {
+        image: priceMap.spend_generation_image || 0,
+        video: priceMap.spend_generation_video || 0,
+        freeDailyImage: priceMap.free_daily_image || 0,
+      },
+      packs: packs.rows,
+    });
+  } catch (err) { next(err); }
+});
+
+// PUT /api/admin/coin-config/bonus — set the one-time new-user welcome bonus.
+// Changing this affects ONLY future signups; already-granted users are untouched
+// (the grant is idempotent per user via platform_receipt_id).
+router.put('/coin-config/bonus', requireRole('superadmin'), async (req, res, next) => {
+  try {
+    const amount = parseInt(req.body.amount, 10);
+    if (!Number.isInteger(amount) || amount < 0 || amount > 100000) {
+      return res.status(400).json({ error: 'Bonus must be an integer between 0 and 100000 (0 disables it).' });
+    }
+    await pool.query(
+      `INSERT INTO coin_prices (action, cost, active) VALUES ('signup_bonus', $1, true)
+       ON CONFLICT (action) DO UPDATE SET cost = $1, active = true, updated_at = NOW()`,
+      [amount]
+    );
+    logAudit(req.admin, 'coin_bonus_set', { detail: `new-user bonus = ${amount} coins` });
+    res.json({ signupBonus: amount });
+  } catch (err) { next(err); }
+});
+
+// PUT /api/admin/coin-config/prices — set the spend costs (image/video/free-daily).
+router.put('/coin-config/prices', requireRole('superadmin'), async (req, res, next) => {
+  try {
+    const map = {
+      spend_generation_image: req.body.image,
+      spend_generation_video: req.body.video,
+      free_daily_image: req.body.freeDailyImage,
+    };
+    const updates = [];
+    for (const [action, raw] of Object.entries(map)) {
+      if (raw === undefined || raw === null) continue;
+      const cost = parseInt(raw, 10);
+      if (!Number.isInteger(cost) || cost < 0 || cost > 100000) {
+        return res.status(400).json({ error: `Invalid cost for ${action}` });
+      }
+      updates.push([action, cost]);
+    }
+    if (!updates.length) return res.status(400).json({ error: 'Nothing to update' });
+    for (const [action, cost] of updates) {
+      await pool.query(
+        `INSERT INTO coin_prices (action, cost, active) VALUES ($1, $2, true)
+         ON CONFLICT (action) DO UPDATE SET cost = $2, active = true, updated_at = NOW()`,
+        [action, cost]
+      );
+    }
+    logAudit(req.admin, 'coin_prices_set', { detail: updates.map(([a, c]) => `${a}=${c}`).join(', ') });
+    res.json({ updated: Object.fromEntries(updates) });
+  } catch (err) { next(err); }
+});
+
+// PUT /api/admin/coin-packs/:id — edit a pack (coins, price, discount, label, active).
+router.put('/coin-packs/:id', requireRole('superadmin'), async (req, res, next) => {
+  try {
+    const fields = {};
+    if (req.body.coin_amount !== undefined) {
+      const n = parseInt(req.body.coin_amount, 10);
+      if (!Number.isInteger(n) || n <= 0 || n > 10000000) return res.status(400).json({ error: 'coin_amount must be a positive integer' });
+      fields.coin_amount = n;
+    }
+    if (req.body.price_cents !== undefined) {
+      const n = parseInt(req.body.price_cents, 10);
+      if (!Number.isInteger(n) || n < 100 || n > 100000000) return res.status(400).json({ error: 'price must be at least ₹1' });
+      fields.price_cents = n;
+    }
+    if (req.body.original_price_cents !== undefined) {
+      // null / 0 clears the strikethrough
+      const raw = req.body.original_price_cents;
+      fields.original_price_cents = raw ? Math.max(0, parseInt(raw, 10) || 0) : null;
+    }
+    if (req.body.label !== undefined) fields.label = String(req.body.label).slice(0, 40) || null;
+    if (req.body.badge !== undefined) fields.badge = req.body.badge ? String(req.body.badge).slice(0, 24) : null;
+    if (req.body.active !== undefined) fields.active = req.body.active === true || req.body.active === 'true';
+    if (req.body.sort_order !== undefined) fields.sort_order = parseInt(req.body.sort_order, 10) || 0;
+
+    const keys = Object.keys(fields);
+    if (!keys.length) return res.status(400).json({ error: 'Nothing to update' });
+    const set = keys.map((k, i) => `${k} = $${i + 1}`).join(', ');
+    const { rows } = await pool.query(
+      `UPDATE coin_packs SET ${set} WHERE id = $${keys.length + 1} RETURNING *`,
+      [...Object.values(fields), req.params.id]
+    );
+    if (!rows[0]) return res.status(404).json({ error: 'Pack not found' });
+    logAudit(req.admin, 'coin_pack_update', { detail: `${rows[0].label || rows[0].platform_product_id}: ${rows[0].coin_amount} coins ₹${rows[0].price_cents / 100}` });
+    res.json({ pack: rows[0] });
+  } catch (err) { next(err); }
+});
+
+// POST /api/admin/coin-packs — create a new pack
+router.post('/coin-packs', requireRole('superadmin'), async (req, res, next) => {
+  try {
+    const coins = parseInt(req.body.coin_amount, 10);
+    const price = parseInt(req.body.price_cents, 10);
+    if (!Number.isInteger(coins) || coins <= 0) return res.status(400).json({ error: 'coin_amount must be a positive integer' });
+    if (!Number.isInteger(price) || price < 100) return res.status(400).json({ error: 'price must be at least ₹1' });
+    const pid = (req.body.platform_product_id || `coins_${coins}`).toString().slice(0, 60).replace(/[^a-z0-9_]/gi, '_');
+    const { rows } = await pool.query(
+      `INSERT INTO coin_packs (coin_amount, price_cents, currency, platform, platform_product_id, active, sort_order, label, badge, original_price_cents)
+       VALUES ($1,$2,'INR','android',$3,true,$4,$5,$6,$7)
+       ON CONFLICT (platform, platform_product_id) DO UPDATE SET
+         coin_amount = EXCLUDED.coin_amount, price_cents = EXCLUDED.price_cents, active = true,
+         sort_order = EXCLUDED.sort_order, label = EXCLUDED.label, badge = EXCLUDED.badge,
+         original_price_cents = EXCLUDED.original_price_cents
+       RETURNING *`,
+      [coins, price, pid, parseInt(req.body.sort_order, 10) || 99,
+       (req.body.label || '').slice(0, 40) || null,
+       req.body.badge ? String(req.body.badge).slice(0, 24) : null,
+       req.body.original_price_cents ? parseInt(req.body.original_price_cents, 10) : null],
+    );
+    logAudit(req.admin, 'coin_pack_create', { detail: `${rows[0].coin_amount} coins ₹${rows[0].price_cents / 100}` });
+    res.status(201).json({ pack: rows[0] });
+  } catch (err) { next(err); }
+});
+
+// DELETE /api/admin/coin-packs/:id — deactivate (never hard-delete; past
+// transactions reference packs for revenue reporting).
+router.delete('/coin-packs/:id', requireRole('superadmin'), async (req, res, next) => {
+  try {
+    const { rows } = await pool.query('UPDATE coin_packs SET active = false WHERE id = $1 RETURNING label, platform_product_id', [req.params.id]);
+    if (!rows[0]) return res.status(404).json({ error: 'Pack not found' });
+    logAudit(req.admin, 'coin_pack_deactivate', { detail: rows[0].label || rows[0].platform_product_id });
+    res.json({ deactivated: true });
+  } catch (err) { next(err); }
+});
+
 // ─── Admin Two-Factor Auth (TOTP — authenticator app, free, no SMS) ─────────
 const { authenticator } = require('otplib');
 const QRCode = require('qrcode');
@@ -1148,6 +1309,198 @@ router.get('/push/runs', superOnly, async (req, res, next) => {
   try {
     const { rows } = await pool.query('SELECT id, title, recipients, success, trigger, sent_by, sent_at FROM push_runs ORDER BY sent_at DESC LIMIT 50');
     res.json({ runs: rows });
+  } catch (err) { next(err); }
+});
+
+// ═══════════════════════ OVERVIEW — advanced dashboard ══════════════════════
+// One-call aggregation for the admin dashboard: totals with vs-previous-30d
+// deltas, DAU/WAU, AI usage & health, top dream categories & countries, growth
+// + revenue series, recent activity and pending reports. Every sub-query
+// degrades gracefully so one missing table never blanks the whole dashboard.
+router.get('/overview', adminOnly, async (req, res, next) => {
+  const safe = (p, fallback) => p.catch(() => ({ rows: Array.isArray(fallback) ? fallback : [fallback] }));
+  try {
+    const [
+      totals, deltas, dau, series, revSeries, categories, countries,
+      ai, aiPrev, recentUsers, recentDreams, pendingReports, reportCount,
+      bugs, coins, revenue, ratings,
+    ] = await Promise.all([
+      safe(pool.query(`SELECT
+        (SELECT COUNT(*) FROM users)::int AS total_users,
+        (SELECT COUNT(*) FROM dreams)::int AS total_dreams,
+        (SELECT COUNT(*) FROM dreams WHERE is_public = true)::int AS public_dreams,
+        (SELECT COUNT(*) FROM users WHERE account_status <> 'active')::int AS banned_users,
+        (SELECT COUNT(*) FROM users WHERE created_at > NOW() - INTERVAL '30 days')::int AS new_users_30d,
+        (SELECT COUNT(*) FROM dreams WHERE created_at > NOW() - INTERVAL '30 days')::int AS dreams_30d`), {}),
+      // Previous 30-day window (for the ↑/↓ % chips)
+      safe(pool.query(`SELECT
+        (SELECT COUNT(*) FROM users  WHERE created_at BETWEEN NOW() - INTERVAL '60 days' AND NOW() - INTERVAL '30 days')::int AS prev_users,
+        (SELECT COUNT(*) FROM dreams WHERE created_at BETWEEN NOW() - INTERVAL '60 days' AND NOW() - INTERVAL '30 days')::int AS prev_dreams`), {}),
+      // DAU/WAU — distinct users with ANY activity (post, vote, comment, DM)
+      safe(pool.query(`SELECT
+        (SELECT COUNT(DISTINCT uid) FROM (
+          SELECT user_id AS uid FROM dreams   WHERE created_at > NOW() - INTERVAL '24 hours'
+          UNION SELECT user_id   FROM votes    WHERE created_at > NOW() - INTERVAL '24 hours'
+          UNION SELECT user_id   FROM comments WHERE created_at > NOW() - INTERVAL '24 hours'
+          UNION SELECT sender_id FROM messages WHERE created_at > NOW() - INTERVAL '24 hours') a)::int AS dau,
+        (SELECT COUNT(DISTINCT uid) FROM (
+          SELECT user_id AS uid FROM dreams   WHERE created_at > NOW() - INTERVAL '7 days'
+          UNION SELECT user_id   FROM votes    WHERE created_at > NOW() - INTERVAL '7 days'
+          UNION SELECT user_id   FROM comments WHERE created_at > NOW() - INTERVAL '7 days'
+          UNION SELECT sender_id FROM messages WHERE created_at > NOW() - INTERVAL '7 days') b)::int AS wau`), { dau: 0, wau: 0 }),
+      // Growth series: signups + dreams per day, last 30 days (zero-filled)
+      safe(pool.query(`WITH days AS (SELECT generate_series(CURRENT_DATE - 29, CURRENT_DATE, '1 day')::date AS day)
+        SELECT to_char(d.day, 'MM-DD') AS day,
+               (SELECT COUNT(*) FROM users  u WHERE u.created_at::date = d.day)::int AS signups,
+               (SELECT COUNT(*) FROM dreams x WHERE x.created_at::date = d.day)::int AS dreams
+        FROM days d ORDER BY d.day`), []),
+      // Revenue per day, 30d (paise)
+      safe(pool.query(`WITH days AS (SELECT generate_series(CURRENT_DATE - 29, CURRENT_DATE, '1 day')::date AS day)
+        SELECT to_char(d.day, 'MM-DD') AS day,
+               COALESCE((SELECT SUM(p.price_cents) FROM transactions t JOIN coin_packs p ON p.id::text = t.reference_id
+                          WHERE t.type='purchase' AND t.created_at::date = d.day), 0)::bigint AS cents
+        FROM days d ORDER BY d.day`), []),
+      // Top dream categories (themes, 30d)
+      safe(pool.query(`SELECT unnest(themes) AS name, COUNT(*)::int AS n
+        FROM dreams WHERE created_at > NOW() - INTERVAL '30 days'
+        GROUP BY 1 ORDER BY n DESC LIMIT 6`), []),
+      // Top countries
+      safe(pool.query(`SELECT country AS name, COUNT(*)::int AS n FROM users
+        WHERE country IS NOT NULL AND country <> '' GROUP BY country ORDER BY n DESC LIMIT 6`), []),
+      // AI usage & health (30d): generations, videos, paid spends, failures (refunds)
+      safe(pool.query(`SELECT
+        (SELECT COUNT(*) FROM dreams WHERE image_url IS NOT NULL AND created_at > NOW() - INTERVAL '30 days')::int AS generations,
+        (SELECT COUNT(*) FROM dreams WHERE video_url IS NOT NULL AND created_at > NOW() - INTERVAL '30 days')::int AS videos,
+        (SELECT COUNT(*) FROM transactions WHERE type='spend_generation' AND created_at > NOW() - INTERVAL '30 days')::int AS paid,
+        (SELECT COUNT(*) FROM transactions WHERE type='refund' AND created_at > NOW() - INTERVAL '30 days')::int AS failures`), {}),
+      safe(pool.query(`SELECT
+        (SELECT COUNT(*) FROM dreams WHERE image_url IS NOT NULL AND created_at BETWEEN NOW() - INTERVAL '60 days' AND NOW() - INTERVAL '30 days')::int AS prev_generations`), {}),
+      safe(pool.query(`SELECT id, username, full_name, email, avatar_url, account_status, created_at
+        FROM users ORDER BY created_at DESC LIMIT 6`), []),
+      safe(pool.query(`SELECT d.id, d.title, d.is_public, d.image_url, d.created_at, u.username,
+               EXISTS(SELECT 1 FROM reports r WHERE r.dream_id = d.id AND r.status = 'pending') AS reported
+        FROM dreams d JOIN users u ON u.id = d.user_id ORDER BY d.created_at DESC LIMIT 6`), []),
+      safe(pool.query(`SELECT r.id, r.reason, r.created_at,
+               CASE WHEN r.comment_id IS NOT NULL THEN 'comment' ELSE 'dream' END AS kind,
+               ru.username AS reported_username
+        FROM reports r LEFT JOIN users ru ON ru.id = r.reported_user_id
+        WHERE r.status = 'pending' ORDER BY r.created_at DESC LIMIT 6`), []),
+      safe(pool.query(`SELECT COUNT(*)::int AS n FROM reports WHERE status = 'pending'`), { n: 0 }),
+      safe(pool.query(`SELECT COUNT(*)::int AS n FROM bug_reports WHERE status = 'open'`), { n: 0 }),
+      safe(pool.query(`SELECT COALESCE(SUM(balance),0)::bigint AS circulation FROM wallets`), { circulation: 0 }),
+      safe(pool.query(`SELECT
+        COALESCE(SUM(p.price_cents),0)::bigint AS total_cents,
+        COALESCE(SUM(p.price_cents) FILTER (WHERE t.created_at > NOW() - INTERVAL '30 days'),0)::bigint AS month_cents,
+        COALESCE(SUM(p.price_cents) FILTER (WHERE t.created_at BETWEEN NOW() - INTERVAL '60 days' AND NOW() - INTERVAL '30 days'),0)::bigint AS prev_month_cents
+        FROM transactions t JOIN coin_packs p ON p.id::text = t.reference_id WHERE t.type = 'purchase'`), {}),
+      safe(pool.query(`SELECT COUNT(*)::int AS n, COALESCE(AVG(rating),0) AS avg FROM app_ratings`), { n: 0, avg: 0 }),
+    ]);
+
+    // DB latency probe (health card)
+    const t0 = Date.now();
+    await pool.query('SELECT 1');
+    const dbMs = Date.now() - t0;
+
+    const pct = (cur, prev) => (prev > 0 ? Math.round(((cur - prev) / prev) * 1000) / 10 : (cur > 0 ? 100 : 0));
+    const T = totals.rows[0] || {}; const P = deltas.rows[0] || {};
+    const A = ai.rows[0] || {}; const AP = aiPrev.rows[0] || {};
+    const R = revenue.rows[0] || {};
+    const mem = process.memoryUsage();
+
+    res.json({
+      totals: {
+        users: T.total_users || 0, dreams: T.total_dreams || 0, publicDreams: T.public_dreams || 0,
+        banned: T.banned_users || 0, newUsers30d: T.new_users_30d || 0, dreams30d: T.dreams_30d || 0,
+        dau: dau.rows[0]?.dau || 0, wau: dau.rows[0]?.wau || 0,
+        pendingReports: reportCount.rows[0]?.n || 0, openBugs: bugs.rows[0]?.n || 0,
+        coinCirculation: Number(coins.rows[0]?.circulation || 0),
+        revenueTotalCents: Number(R.total_cents || 0), revenueMonthCents: Number(R.month_cents || 0),
+        ratings: { count: Number(ratings.rows[0]?.n || 0), average: Number(ratings.rows[0]?.avg || 0) },
+      },
+      deltas: {
+        users: pct(T.new_users_30d || 0, P.prev_users || 0),
+        dreams: pct(T.dreams_30d || 0, P.prev_dreams || 0),
+        revenue: pct(Number(R.month_cents || 0), Number(R.prev_month_cents || 0)),
+        ai: pct(A.generations || 0, AP.prev_generations || 0),
+      },
+      ai: {
+        generations: A.generations || 0, videos: A.videos || 0, paid: A.paid || 0, failures: A.failures || 0,
+        successRate: (A.generations || 0) + (A.failures || 0) > 0
+          ? Math.round(((A.generations || 0) / ((A.generations || 0) + (A.failures || 0))) * 1000) / 10 : 100,
+      },
+      series: series.rows, revenueSeries: revSeries.rows,
+      categories: categories.rows, countries: countries.rows,
+      recentUsers: recentUsers.rows, recentDreams: recentDreams.rows, pendingReports: pendingReports.rows,
+      system: {
+        uptimeSec: Math.round(process.uptime()), memMB: Math.round(mem.rss / 1024 / 1024),
+        nodeEnv: process.env.NODE_ENV || 'development', node: process.version, dbLatencyMs: dbMs,
+      },
+    });
+  } catch (err) { next(err); }
+});
+
+// ═══════════════════════ DREAMS — content management ════════════════════════
+// GET /api/admin/dreams?search=&filter=all|public|private|reported&page=
+router.get('/dreams', notSupport, async (req, res, next) => {
+  try {
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = 20, offset = (page - 1) * limit;
+    const q = (req.query.search || '').trim();
+    const filter = req.query.filter || 'all';
+    const where = ['1=1'];
+    const params = [];
+    if (q) { params.push(`%${q}%`); where.push(`(d.title ILIKE $${params.length} OR d.transcript ILIKE $${params.length} OR u.username ILIKE $${params.length})`); }
+    if (filter === 'public') where.push('d.is_public = true');
+    if (filter === 'private') where.push('d.is_public = false');
+    if (filter === 'reported') where.push(`EXISTS(SELECT 1 FROM reports r WHERE r.dream_id = d.id AND r.status = 'pending')`);
+    const { rows } = await pool.query(
+      `SELECT d.id, d.title, d.transcript, d.image_url, d.video_url, d.is_public, d.is_anonymous,
+              d.score, d.comment_count, d.mood, d.created_at, u.username, u.id AS user_id,
+              EXISTS(SELECT 1 FROM reports r WHERE r.dream_id = d.id AND r.status = 'pending') AS reported
+       FROM dreams d JOIN users u ON u.id = d.user_id
+       WHERE ${where.join(' AND ')}
+       ORDER BY d.created_at DESC LIMIT ${limit} OFFSET ${offset}`, params);
+    res.json({ dreams: rows, page, hasMore: rows.length === limit });
+  } catch (err) { next(err); }
+});
+
+// PUT /api/admin/dreams/:id/visibility  { isPublic } — force a dream public/private
+router.put('/dreams/:id/visibility', notSupport, async (req, res, next) => {
+  try {
+    const isPublic = req.body.isPublic === true || req.body.isPublic === 'true';
+    const { rows } = await pool.query(
+      'UPDATE dreams SET is_public = $1 WHERE id = $2 RETURNING id, title, is_public', [isPublic, req.params.id]);
+    if (!rows[0]) return res.status(404).json({ error: 'Dream not found' });
+    logAudit(req.admin, isPublic ? 'dream_publish' : 'dream_unpublish', { targetType: 'dream', targetId: req.params.id, detail: rows[0].title });
+    res.json({ dream: rows[0] });
+  } catch (err) { next(err); }
+});
+
+// DELETE /api/admin/dreams/:id — hard-remove a dream (moderation).
+// purgeDream also removes the polymorphic votes and the Cloudinary media
+// (AI images, audio, video) that the row's FK cascades can't reach.
+router.delete('/dreams/:id', notSupport, async (req, res, next) => {
+  try {
+    const dream = await purgeDream(req.params.id);
+    if (!dream) return res.status(404).json({ error: 'Dream not found' });
+    logAudit(req.admin, 'dream_delete', { targetType: 'dream', targetId: req.params.id, detail: dream.title });
+    res.json({ deleted: true });
+  } catch (err) { next(err); }
+});
+
+// ═══════════════════════ GLOBAL SEARCH (admin topbar) ═══════════════════════
+router.get('/search', notSupport, async (req, res, next) => {
+  try {
+    const q = (req.query.q || '').trim();
+    if (q.length < 2) return res.json({ users: [], dreams: [] });
+    const like = `%${q}%`;
+    const [users, dreams] = await Promise.all([
+      pool.query(`SELECT id, username, email, full_name, avatar_url, account_status FROM users
+                  WHERE username ILIKE $1 OR email ILIKE $1 OR full_name ILIKE $1 LIMIT 6`, [like]),
+      pool.query(`SELECT d.id, d.title, d.is_public, u.username FROM dreams d JOIN users u ON u.id = d.user_id
+                  WHERE d.title ILIKE $1 OR d.transcript ILIKE $1 ORDER BY d.created_at DESC LIMIT 6`, [like]),
+    ]);
+    res.json({ users: users.rows, dreams: dreams.rows });
   } catch (err) { next(err); }
 });
 

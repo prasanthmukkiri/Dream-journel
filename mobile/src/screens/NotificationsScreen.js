@@ -6,18 +6,21 @@ import {
 import { Image as FastImage } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { getNotifications, markAllRead } from '../services/api';
+import { getNotifications, markAllRead, acceptMessageRequest, declineMessageRequest } from '../services/api';
 import { colors, fontSize, spacing, borderRadius } from '../utils/theme';
 import Stars from '../components/Stars';
 import { NotifSkeleton } from '../components/Skeleton';
+import haptics from '../utils/haptics';
 
 const ICONS = {
   like:    { name: 'heart',           color: '#ec4899', bg: 'rgba(236,72,153,0.15)' },
   comment: { name: 'chatbubble',      color: '#8b5cf6', bg: 'rgba(139,92,246,0.15)' },
   follow:  { name: 'person-add',      color: '#22c55e', bg: 'rgba(34,197,94,0.15)'  },
+  share:   { name: 'arrow-redo',      color: '#22d3ee', bg: 'rgba(34,211,238,0.15)' },
   match:   { name: 'git-merge',       color: '#f59e0b', bg: 'rgba(245,158,11,0.15)' },
   match_request:  { name: 'git-merge', color: '#a855f7', bg: 'rgba(168,85,247,0.18)' },
   match_accepted: { name: 'sparkles',  color: '#22d3ee', bg: 'rgba(34,211,238,0.16)' },
+  message_request: { name: 'chatbubble-ellipses', color: '#a855f7', bg: 'rgba(168,85,247,0.18)' },
   default: { name: 'notifications',   color: '#a78bfa', bg: 'rgba(167,139,250,0.15)' },
 };
 
@@ -31,9 +34,10 @@ const timeAgo = (dateStr) => {
   return `${Math.floor(h / 24)}d ago`;
 };
 
-const NotifRow = ({ item, onPress }) => {
+const NotifRow = ({ item, onPress, onAccept, onDecline }) => {
   const cfg = ICONS[item.type] || ICONS.default;
-  const Wrapper = onPress ? TouchableOpacity : View;
+  const isRequest = item.type === 'message_request';
+  const Wrapper = onPress && !isRequest ? TouchableOpacity : View;
   return (
     <Wrapper style={[s.row, !item.read && s.rowUnread]} onPress={onPress} activeOpacity={0.7}>
       {/* Actor avatar + type icon */}
@@ -47,19 +51,29 @@ const NotifRow = ({ item, onPress }) => {
         </View>
       </View>
 
-      {/* Message */}
+      {/* Message + inline actions */}
       <View style={s.body}>
         <Text style={s.message} numberOfLines={2}>{item.message}</Text>
         <Text style={s.time}>{timeAgo(item.created_at)}</Text>
+        {isRequest && (
+          <View style={s.reqBtns}>
+            <TouchableOpacity style={s.acceptBtn} onPress={onAccept} activeOpacity={0.85}>
+              <Text style={s.acceptTxt}>Accept</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={s.declineBtn} onPress={onDecline} activeOpacity={0.85}>
+              <Text style={s.declineTxt}>Decline</Text>
+            </TouchableOpacity>
+          </View>
+        )}
       </View>
 
       {/* Dream thumbnail if available */}
-      {item.dream_image ? (
+      {!isRequest && item.dream_image ? (
         <FastImage source={{ uri: item.dream_image }} style={s.thumb} contentFit="cover" />
       ) : null}
 
       {/* Unread dot */}
-      {!item.read && <View style={s.dot} />}
+      {!item.read && !isRequest && <View style={s.dot} />}
     </Wrapper>
   );
 };
@@ -84,7 +98,9 @@ export default function NotificationsScreen({ navigation }) {
   const unreadCount = notifs.filter(n => !n.read).length;
 
   const openNotif = (item) => {
-    if (item.type === 'match' || item.type === 'match_request' || item.type === 'match_accepted') {
+    if (item.type === 'match') {
+      navigation.navigate('Matches');
+    } else if (item.type === 'match_request' || item.type === 'match_accepted') {
       navigation.navigate('Connections');
     } else if (item.dream_id) {
       navigation.navigate('PostDetail', { postId: item.dream_id });
@@ -92,6 +108,20 @@ export default function NotificationsScreen({ navigation }) {
   };
   const destOf = (item) =>
     (item.type === 'match' || item.type === 'match_request' || item.type === 'match_accepted') || item.dream_id;
+
+  const onAcceptRequest = async (item) => {
+    haptics.success();
+    setNotifs(p => p.filter(n => n.id !== item.id));
+    try {
+      await acceptMessageRequest(item.actor_id);
+      navigation.navigate('Chat', { match: { matched_user_id: item.actor_id, matched_username: item.actor_username, matched_symbols: [] } });
+    } catch (_) {}
+  };
+  const onDeclineRequest = async (item) => {
+    haptics.light();
+    setNotifs(p => p.filter(n => n.id !== item.id));
+    try { await declineMessageRequest(item.actor_id); } catch (_) {}
+  };
 
   return (
     <View style={s.container}>
@@ -122,6 +152,8 @@ export default function NotificationsScreen({ navigation }) {
             <NotifRow
               item={item}
               onPress={destOf(item) ? () => openNotif(item) : undefined}
+              onAccept={() => onAcceptRequest(item)}
+              onDecline={() => onDeclineRequest(item)}
             />
           )}
           contentContainerStyle={{ paddingTop: 90, paddingBottom: 40 }}
@@ -167,6 +199,11 @@ const s = StyleSheet.create({
   time: { color: colors.subtitle, fontSize: fontSize.xs, marginTop: 3 },
   thumb: { width: 46, height: 46, borderRadius: 8, borderWidth: 1, borderColor: 'rgba(139,92,246,0.2)' },
   dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#8b5cf6' },
+  reqBtns: { flexDirection: 'row', gap: 10, marginTop: 10 },
+  acceptBtn: { paddingHorizontal: 18, paddingVertical: 7, borderRadius: 50, backgroundColor: '#7c3aed' },
+  acceptTxt: { color: '#fff', fontSize: 13, fontWeight: '800' },
+  declineBtn: { paddingHorizontal: 18, paddingVertical: 7, borderRadius: 50, backgroundColor: 'rgba(255,255,255,0.08)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)' },
+  declineTxt: { color: colors.subtitle, fontSize: 13, fontWeight: '700' },
   sep: { height: 1, backgroundColor: 'rgba(255,255,255,0.04)', marginLeft: 74 },
 
   empty: { alignItems: 'center', paddingTop: 80 },

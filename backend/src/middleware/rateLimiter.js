@@ -52,4 +52,32 @@ const spendLimiter = rateLimit({
   keyGenerator: (req) => `spend:${req.user?.id || req.ip}`,
 });
 
-module.exports = { globalLimiter, authLimiter, dreamCreateLimiter, purchaseLimiter, spendLimiter };
+// AI generation burst guard. The daily allowance and the coin cost are the real
+// limits; this only stops a scripted flood from firing many paid Stability calls
+// at once. Counts ONLY requests that actually ask for AI media, so ordinary
+// text posts are never blocked by it. Mount AFTER authenticateToken so the key
+// is the account, not a shared/NAT IP.
+const aiGenerateLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: process.env.NODE_ENV === 'development' ? 1000 : 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many AI generations in a short time. Please wait a bit.' },
+  keyGenerator: (req) => `ai:${req.user?.id || req.ip}`,
+  skip: (req) => !(req.body?.withImage || req.body?.withVideo),
+});
+
+// Ordinary posting (no AI): stops feed flooding.
+const postCreateLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: process.env.NODE_ENV === 'development' ? 10000 : 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'You are posting too quickly. Please wait a bit.' },
+  keyGenerator: (req) => `post:${req.user?.id || req.ip}`,
+});
+
+module.exports = {
+  globalLimiter, authLimiter, dreamCreateLimiter, purchaseLimiter, spendLimiter,
+  aiGenerateLimiter, postCreateLimiter,
+};

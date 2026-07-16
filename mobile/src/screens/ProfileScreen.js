@@ -13,9 +13,10 @@ import { getProfile, getMyDreams, deleteDream, getUnreadCount, getWallet } from 
 import { onPostDeleted, emitPostDeleted } from '../utils/postEvents';
 import Stars from '../components/Stars';
 import { Skeleton, JournalSkeleton } from '../components/Skeleton';
-import JournalCard from '../components/JournalCard';
+import DreamCalendar from '../components/DreamCalendar';
 import { colors, fontSize, borderRadius } from '../utils/theme';
 import haptics from '../utils/haptics';
+import useCachedData from '../hooks/useCachedData';
 
 const SERIF = Platform.select({ ios: 'Georgia', android: 'serif', default: 'serif' });
 const STATUS_TOP = Platform.OS === 'android' ? (StatusBar.currentHeight || 24) : 52;
@@ -50,33 +51,37 @@ const getZodiac = (dob) => {
 
 // ── Main screen ──────────────────────────────────────────────────────────────
 export default function ProfileScreen({ navigation }) {
-  const [user, setUser] = useState(null);
-  const [dreams, setDreams] = useState([]);
   const [filter, setFilter] = useState('all'); // all | public | private
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
   const [unread, setUnread] = useState(0);
   const [coins, setCoins] = useState(null);
 
-  const load = useCallback(async () => {
-    try {
+  // Last-seen profile + journal render instantly (even after an app restart);
+  // the focus effect below refreshes them in the background.
+  const { data: prof, loading, refreshing, refresh, setData } = useCachedData(
+    'profile:me',
+    async () => {
       const stored = JSON.parse(await AsyncStorage.getItem('user') || '{}');
+      let user = stored;
       try {
         const { data } = await getProfile(stored.username);
-        setUser(data.user);
-      } catch (_) { setUser(stored); }
+        user = data.user;
+      } catch (_) {}
       const { data: dreamsData } = await getMyDreams();
-      setDreams(dreamsData.dreams || []);
-      getUnreadCount().then((r) => setUnread(r.data.count || 0)).catch(() => {});
-      getWallet().then((r) => setCoins(r.data.balance)).catch(() => {});
-    } catch (_) {}
-    finally { setLoading(false); setRefreshing(false); }
-  }, []);
+      return { user, dreams: dreamsData.dreams || [] };
+    },
+    { autoFetch: false }
+  );
+  const user = prof?.user ?? null;
+  const dreams = prof?.dreams || [];
 
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  useFocusEffect(useCallback(() => {
+    refresh();
+    getUnreadCount().then((r) => setUnread(r.data.count || 0)).catch(() => {});
+    getWallet().then((r) => setCoins(r.data.balance)).catch(() => {});
+  }, [refresh]));
 
   // Keep the journal in sync when a post is deleted elsewhere (e.g. PostDetail).
-  useEffect(() => onPostDeleted((id) => setDreams(prev => prev.filter(d => d.id !== id))), []);
+  useEffect(() => onPostDeleted((id) => setData(prev => prev && { ...prev, dreams: prev.dreams.filter(d => d.id !== id) })), [setData]);
 
   const handleDelete = useCallback((id) => {
     Alert.alert('Delete Dream', 'Permanently delete this dream and its images?', [
@@ -86,13 +91,13 @@ export default function ProfileScreen({ navigation }) {
           haptics.warning();
           try {
             await deleteDream(id);
-            setDreams(prev => prev.filter(d => d.id !== id));
+            setData(prev => prev && { ...prev, dreams: prev.dreams.filter(d => d.id !== id) });
             emitPostDeleted(id);
           } catch (_) { Alert.alert('Error', 'Could not delete. Try again.'); }
         },
       },
     ]);
-  }, []);
+  }, [setData]);
 
   const zodiac = getZodiac(user?.dob);
   const totalLikes = dreams.reduce((sum, d) => sum + (d.like_count || 0), 0);
@@ -111,7 +116,7 @@ export default function ProfileScreen({ navigation }) {
     },
   });
 
-  if (loading) return (
+  if (loading || !prof) return (
     <View style={s.root}>
       <Stars />
       <View style={{ paddingTop: 72, alignItems: 'center' }}>
@@ -131,7 +136,7 @@ export default function ProfileScreen({ navigation }) {
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 40 }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor="#a78bfa" />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => refresh(true)} tintColor="#a78bfa" />}
       >
         {/* ── Cover ── */}
         <View style={s.cover}>
@@ -228,16 +233,7 @@ export default function ProfileScreen({ navigation }) {
             </TouchableOpacity>
           </View>
         ) : (
-          <View style={s.journal}>
-            {shown.map(item => (
-              <JournalCard
-                key={item.id}
-                item={item}
-                onPress={openPost}
-                onDelete={handleDelete}
-              />
-            ))}
-          </View>
+          <DreamCalendar dreams={shown} onPress={openPost} onDelete={handleDelete} />
         )}
       </ScrollView>
 
@@ -252,6 +248,9 @@ export default function ProfileScreen({ navigation }) {
           {unread > 0 && (
             <View style={s.bellBadge}><Text style={s.bellBadgeTxt}>{unread > 9 ? '9+' : unread}</Text></View>
           )}
+        </TouchableOpacity>
+        <TouchableOpacity onPress={() => { haptics.light(); navigation.navigate('Saved'); }} style={s.topBtn} activeOpacity={0.8}>
+          <Ionicons name="bookmark-outline" size={21} color="#fff" />
         </TouchableOpacity>
         <TouchableOpacity onPress={() => { haptics.light(); navigation.navigate('Settings'); }} style={s.topBtn} activeOpacity={0.8}>
           <Ionicons name="settings-outline" size={21} color="#fff" />

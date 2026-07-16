@@ -1,132 +1,198 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
-  ActivityIndicator,
+  ActivityIndicator, RefreshControl, TextInput,
 } from 'react-native';
+import { Swipeable } from 'react-native-gesture-handler';
 import { Image as FastImage } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getMatches } from '../services/api';
+import { getConversations, getMessageRequests, muteConversation, deleteConversation, markThreadRead } from '../services/api';
+import { onSocket, connectSocket } from '../services/socket';
 import Stars from '../components/Stars';
 import LoginGate from '../components/LoginGate';
 import { colors, fontSize, spacing, borderRadius } from '../utils/theme';
 import haptics from '../utils/haptics';
 import { getToken as getTokenSecure } from '../utils/tokenStore';
+import useCachedData from '../hooks/useCachedData';
 
 const AVATAR_GRADS = [
   ['#1e40af','#7c3aed'], ['#6d28d9','#ec4899'],
   ['#0e7490','#1d4ed8'], ['#7c3aed','#db2777'],
 ];
 
-const timeAgo = (d) => {
+const timeLabel = (d) => {
   if (!d) return '';
-  const s = Math.floor((Date.now() - new Date(d)) / 1000);
+  const date = new Date(d);
+  const s = Math.floor((Date.now() - date.getTime()) / 1000);
   if (s < 60) return 'now';
-  if (s < 3600) return `${Math.floor(s/60)}m`;
-  if (s < 86400) return `${Math.floor(s/3600)}h`;
-  return `${Math.floor(s/86400)}d`;
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h`;
+  const days = Math.floor(s / 86400);
+  if (days === 1) return 'Yesterday';
+  if (days < 7) return `${days}d`;
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 };
 
-const ConvRow = ({ item, index, onPress }) => {
-  const pct = Math.round((item.similarity_score || 0) * 100);
+const ConvRow = ({ item, index, onPress, onMute, onDelete, onMarkRead }) => {
+  const swipeRef = useRef(null);
   const grad = AVATAR_GRADS[index % AVATAR_GRADS.length];
-  const isNew = index < 2;
+  const unread = item.unread > 0;
+  const close = () => swipeRef.current?.close?.();
+
+  const preview = item.content
+    ? (item.last_mine ? `You: ${item.content}` : item.content)
+    : 'Tap to open the conversation';
+
+  const rightActions = () => (
+    <View style={row.actions}>
+      {unread && (
+        <TouchableOpacity style={[row.action, { backgroundColor: '#0e7490' }]} onPress={() => { close(); onMarkRead(item); }}>
+          <Ionicons name="checkmark-done" size={18} color="#fff" />
+          <Text style={row.actionTxt}>Read</Text>
+        </TouchableOpacity>
+      )}
+      <TouchableOpacity style={[row.action, { backgroundColor: '#6d28d9' }]} onPress={() => { close(); onMute(item); }}>
+        <Ionicons name={item.muted ? 'notifications' : 'notifications-off'} size={18} color="#fff" />
+        <Text style={row.actionTxt}>{item.muted ? 'Unmute' : 'Mute'}</Text>
+      </TouchableOpacity>
+      <TouchableOpacity style={[row.action, { backgroundColor: '#b91c1c' }]} onPress={() => { close(); onDelete(item); }}>
+        <Ionicons name="trash" size={18} color="#fff" />
+        <Text style={row.actionTxt}>Delete</Text>
+      </TouchableOpacity>
+    </View>
+  );
 
   return (
-    <TouchableOpacity style={row.container} onPress={onPress} activeOpacity={0.85}>
-      {/* Avatar */}
-      <LinearGradient colors={grad} style={row.avatar} start={{x:0,y:0}} end={{x:1,y:1}}>
-        <Text style={row.avatarText}>{(item.matched_username||'?')[0].toUpperCase()}</Text>
-        {isNew && <View style={row.onlineDot} />}
-      </LinearGradient>
-
-      {/* Content */}
-      <View style={row.body}>
-        <View style={row.topLine}>
-          <Text style={row.name}>{item.matched_username}</Text>
-          <Text style={row.time}>{timeAgo(item.matched_at)}</Text>
+    <Swipeable ref={swipeRef} renderRightActions={rightActions} overshootRight={false} friction={2}>
+      <TouchableOpacity style={[row.container, unread && row.containerUnread]} onPress={onPress} activeOpacity={0.85}>
+        <View>
+          {item.avatar ? (
+            <FastImage source={{ uri: item.avatar }} style={row.avatarImg} />
+          ) : (
+            <LinearGradient colors={grad} style={row.avatar} start={{x:0,y:0}} end={{x:1,y:1}}>
+              <Text style={row.avatarText}>{(item.username||'?')[0].toUpperCase()}</Text>
+            </LinearGradient>
+          )}
+          {item.online && <View style={row.onlineDot} />}
         </View>
-        <View style={row.bottomLine}>
-          <Text style={row.preview} numberOfLines={1}>
-            {(item.matched_symbols||[]).length
-              ? `Shared dream: ${item.matched_symbols.slice(0,2).join(', ')}`
-              : 'Tap to start the conversation'}
-          </Text>
-          <View style={[row.matchBadge, pct >= 80 && row.matchHigh]}>
-            <Text style={[row.matchText, pct >= 80 && row.matchTextHigh]}>{pct}%</Text>
+
+        <View style={row.body}>
+          <View style={row.topLine}>
+            <Text style={[row.name, unread && row.nameUnread]} numberOfLines={1}>{item.username}</Text>
+            <Text style={[row.time, unread && row.timeUnread]}>{timeLabel(item.lastAt)}</Text>
+          </View>
+          <View style={row.bottomLine}>
+            {item.muted && <Ionicons name="notifications-off" size={12} color={colors.muted} style={{ marginRight: 4 }} />}
+            <Text style={[row.preview, unread && row.previewUnread]} numberOfLines={1}>{preview}</Text>
+            {unread ? (
+              <View style={row.badge}><Text style={row.badgeTxt}>{item.unread > 99 ? '99+' : item.unread}</Text></View>
+            ) : null}
           </View>
         </View>
-      </View>
-    </TouchableOpacity>
+      </TouchableOpacity>
+    </Swipeable>
   );
 };
 
 const row = StyleSheet.create({
   container: {
     flexDirection: 'row', alignItems: 'center',
-    paddingVertical: 12, paddingHorizontal: spacing.md,
-    borderRadius: borderRadius.lg, marginBottom: 4, gap: spacing.md,
-    backgroundColor: 'rgba(255,255,255,0.03)',
-    borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)',
+    paddingVertical: 12, paddingHorizontal: spacing.md, gap: spacing.md,
+    backgroundColor: colors.background,
   },
-  avatar: {
-    width: 54, height: 54, borderRadius: 27,
-    alignItems: 'center', justifyContent: 'center', position: 'relative',
-    shadowColor: '#7c3aed', shadowOpacity: 0.5, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 6,
-  },
+  containerUnread: { backgroundColor: 'rgba(139,92,246,0.06)' },
+  avatar: { width: 54, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center' },
+  avatarImg: { width: 54, height: 54, borderRadius: 27, borderWidth: 1.5, borderColor: 'rgba(139,92,246,0.3)' },
   avatarText: { color: '#fff', fontSize: 22, fontWeight: '800' },
-  onlineDot: {
-    position: 'absolute', bottom: 2, right: 2,
-    width: 12, height: 12, borderRadius: 6,
-    backgroundColor: '#22d3ee', borderWidth: 2, borderColor: colors.background,
-  },
+  onlineDot: { position: 'absolute', bottom: 1, right: 1, width: 14, height: 14, borderRadius: 7, backgroundColor: '#34d399', borderWidth: 2.5, borderColor: colors.background },
   body: { flex: 1 },
-  topLine: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 5 },
-  name: { color: colors.text, fontSize: fontSize.md, fontWeight: '700' },
+  topLine: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4, gap: 8 },
+  name: { color: colors.textDim, fontSize: fontSize.md, fontWeight: '600', flex: 1 },
+  nameUnread: { color: colors.text, fontWeight: '800' },
   time: { color: colors.subtitle, fontSize: 12 },
-  bottomLine: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  timeUnread: { color: colors.accent, fontWeight: '700' },
+  bottomLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   preview: { color: colors.subtitle, fontSize: fontSize.sm, flex: 1 },
-  matchBadge: {
-    paddingHorizontal: 8, paddingVertical: 3, borderRadius: 20,
-    backgroundColor: 'rgba(249,115,22,0.15)',
-  },
-  matchHigh: { backgroundColor: 'rgba(34,211,238,0.15)' },
-  matchText: { color: '#f97316', fontSize: 11, fontWeight: '700' },
-  matchTextHigh: { color: '#22d3ee' },
+  previewUnread: { color: colors.textDim, fontWeight: '600' },
+  badge: { minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 6, backgroundColor: '#8b5cf6', alignItems: 'center', justifyContent: 'center' },
+  badgeTxt: { color: '#fff', fontSize: 11, fontWeight: '800' },
+  actions: { flexDirection: 'row' },
+  action: { width: 72, alignItems: 'center', justifyContent: 'center', gap: 3 },
+  actionTxt: { color: '#fff', fontSize: 11, fontWeight: '700' },
 });
 
 export default function MessagesScreen({ navigation }) {
   const [authed, setAuthed] = useState(null);
-  const [matches, setMatches] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState('');
+  const [requestCount, setRequestCount] = useState(0);
+
+  const { data, loading, refreshing, refresh, setData } = useCachedData(
+    'conversations',
+    async () => {
+      const { data: d } = await getConversations();
+      return (d.conversations || []).map((c) => ({
+        other_id: c.other_id, username: c.other_username, avatar: c.other_avatar,
+        content: c.content, lastAt: c.created_at, last_mine: c.last_mine,
+        unread: c.unread || 0, muted: c.muted, online: c.online,
+      }));
+    },
+    { autoFetch: false }
+  );
+  const conversations = data || [];
+
+  const loadRequests = useCallback(async () => {
+    try { const { data: d } = await getMessageRequests(); setRequestCount((d.requests || []).length); } catch (_) {}
+  }, []);
 
   useEffect(() => {
-    const check = async () => {
-      const token = await getTokenSecure();
-      setAuthed(!!token);
-    };
+    const check = async () => setAuthed(!!(await getTokenSecure()));
     check();
-    const unsub = navigation.addListener('focus', check);
-    return unsub;
+    return navigation.addListener('focus', check);
   }, [navigation]);
 
-  useEffect(() => { if (authed) load(); }, [authed]);
+  useEffect(() => { if (authed) { refresh(); loadRequests(); } }, [authed, refresh, loadRequests]);
+  useEffect(() => navigation.addListener('focus', () => { if (authed) { refresh(); loadRequests(); } }), [navigation, authed, refresh, loadRequests]);
 
-  const load = async () => {
-    try {
-      const { data } = await getMatches();
-      setMatches(data.matches || []);
-    } catch (_) {}
-    finally { setLoading(false); }
+  // Live: new DMs refresh the list; presence updates flip the online dots.
+  useEffect(() => {
+    if (!authed) return;
+    const offs = [];
+    (async () => {
+      await connectSocket();
+      offs.push(onSocket('dm:new', () => { refresh(); loadRequests(); }));
+      offs.push(onSocket('notif:new', () => loadRequests()));
+      offs.push(onSocket('presence', ({ userId, online }) => {
+        setData((prev) => prev && prev.map((c) => (c.other_id === userId ? { ...c, online } : c)));
+      }));
+    })();
+    return () => offs.forEach((f) => f && f());
+  }, [authed, refresh, loadRequests, setData]);
+
+  const onMute = async (item) => {
+    haptics.light();
+    setData((prev) => prev && prev.map((c) => (c.other_id === item.other_id ? { ...c, muted: !c.muted } : c)));
+    try { await muteConversation(item.other_id, !item.muted); } catch (_) {}
   };
+  const onMarkRead = async (item) => {
+    setData((prev) => prev && prev.map((c) => (c.other_id === item.other_id ? { ...c, unread: 0 } : c)));
+    try { await markThreadRead(item.other_id); } catch (_) {}
+  };
+  const onDelete = (item) => {
+    haptics.warning?.();
+    setData((prev) => prev && prev.filter((c) => c.other_id !== item.other_id));
+    deleteConversation(item.other_id).catch(() => {});
+  };
+
+  const filtered = query.trim()
+    ? conversations.filter((c) => (c.username || '').toLowerCase().includes(query.trim().toLowerCase()))
+    : conversations;
 
   if (authed === null) return null;
   if (!authed) return (
     <LoginGate
-      icon="chatbubbles-outline"
-      title="Dream Matches"
-      description="Login to see people who dreamed the same things as you and start conversations."
+      icon="chatbubbles-outline" title="Messages"
+      description="Login to message other dreamers and see your conversations here."
       onLogin={() => navigation.navigate('Login')}
     />
   );
@@ -135,51 +201,78 @@ export default function MessagesScreen({ navigation }) {
     <View style={s.container}>
       <Stars />
 
-      {loading
-        ? <ActivityIndicator color={colors.glow} size="large" style={{flex:1}} />
+      {/* Search */}
+      <View style={s.searchBox}>
+        <Ionicons name="search" size={17} color={colors.muted} />
+        <TextInput
+          style={s.searchInput}
+          placeholder="Search conversations"
+          placeholderTextColor={colors.muted}
+          value={query}
+          onChangeText={setQuery}
+          autoCapitalize="none"
+        />
+        {query.length > 0 && (
+          <TouchableOpacity onPress={() => setQuery('')}><Ionicons name="close-circle" size={17} color={colors.muted} /></TouchableOpacity>
+        )}
+      </View>
+
+      {loading && conversations.length === 0
+        ? <ActivityIndicator color={colors.glow} size="large" style={{ flex: 1 }} />
         : (
           <FlatList
-            data={matches}
-            keyExtractor={(_,i) => i.toString()}
+            data={filtered}
+            keyExtractor={(c) => c.other_id}
             renderItem={({ item, index }) => (
               <ConvRow
-                item={item}
-                index={index}
-                onPress={() => { haptics.light(); navigation.navigate('Chat', { match: item }); }}
+                item={item} index={index}
+                onPress={() => {
+                  haptics.light();
+                  onMarkRead(item);
+                  navigation.navigate('Chat', { match: { matched_user_id: item.other_id, matched_username: item.username, matched_symbols: [] } });
+                }}
+                onMute={onMute} onDelete={onDelete} onMarkRead={onMarkRead}
               />
             )}
-            contentContainerStyle={s.list}
+            contentContainerStyle={{ paddingBottom: 110, flexGrow: 1 }}
             showsVerticalScrollIndicator={false}
+            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { refresh(true); loadRequests(); }} tintColor="#a855f7" />}
             ListHeaderComponent={
-              <View style={s.header}>
-                <Text style={s.headline}>
-                  Tonight, the world{'\n'}
-                  <Text style={s.headlineItalic}>dreamt together.</Text>
-                </Text>
-                <Text style={s.sub}>
-                  {matches.length} souls who shared your dream
-                </Text>
-                {matches.length > 0 && (
-                  <Text style={s.sectionLabel}>YOUR ECHOES — STRANGERS WHO DREAMT YOURS</Text>
+              <>
+                <TouchableOpacity style={s.matchRow} onPress={() => { haptics.light(); navigation.navigate('Matches'); }} activeOpacity={0.85}>
+                  <View style={s.matchIcon}><Ionicons name="sparkles" size={20} color="#22d3ee" /></View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={s.requestTitle}>Dream matches</Text>
+                    <Text style={s.requestSub}>People who dreamt like you</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+                </TouchableOpacity>
+                {requestCount > 0 && (
+                  <TouchableOpacity style={s.requestRow} onPress={() => { haptics.light(); navigation.navigate('MessageRequests'); }} activeOpacity={0.85}>
+                    <View style={s.requestIcon}><Ionicons name="chatbubble-ellipses" size={20} color="#a855f7" /></View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={s.requestTitle}>Message requests</Text>
+                      <Text style={s.requestSub}>{requestCount} pending · tap to review</Text>
+                    </View>
+                    <View style={s.requestBadge}><Text style={s.requestBadgeTxt}>{requestCount}</Text></View>
+                    <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+                  </TouchableOpacity>
                 )}
-              </View>
+              </>
             }
             ListEmptyComponent={
               <View style={s.empty}>
-                <View style={s.emptyCircle}>
-                  <Ionicons name="moon-outline" size={36} color="rgba(34,211,238,0.4)" />
-                </View>
-                <Text style={s.emptyTitle}>No echoes yet</Text>
-                <Text style={s.emptySub}>Record a dream. Your matches appear here.</Text>
-                <TouchableOpacity
-                  style={s.recordBtn}
-                  onPress={() => { haptics.medium(); navigation.navigate('Record'); }}
-                >
-                  <LinearGradient colors={['#5b21b6','#ec4899']} start={{x:0,y:0}} end={{x:1,y:0}} style={s.recordBtnInner}>
-                    <Ionicons name="mic" size={16} color="#fff" />
-                    <Text style={s.recordBtnText}>Record a Dream</Text>
-                  </LinearGradient>
-                </TouchableOpacity>
+                <View style={s.emptyCircle}><Ionicons name="chatbubbles-outline" size={36} color="rgba(34,211,238,0.4)" /></View>
+                <Text style={s.emptyTitle}>{query ? 'No matches' : 'No messages yet'}</Text>
+                {!query && <Text style={s.emptySub}>Find a dreamer and start a conversation.</Text>}
+                {!query && (
+                  <TouchableOpacity style={s.findBtn} onPress={() => { haptics.medium(); navigation.navigate('Search'); }}>
+                    <LinearGradient colors={['#5b21b6','#ec4899']} start={{x:0,y:0}} end={{x:1,y:0}} style={s.findBtnInner}>
+                      <Ionicons name="search" size={16} color="#fff" />
+                      <Text style={s.findBtnText}>Find people</Text>
+                    </LinearGradient>
+                  </TouchableOpacity>
+                )}
               </View>
             }
           />
@@ -191,22 +284,21 @@ export default function MessagesScreen({ navigation }) {
 
 const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
-  list: { paddingHorizontal: spacing.md, paddingBottom: 110 },
-  header: { paddingTop: spacing.sm, paddingBottom: spacing.lg },
-  headline: { fontSize: 26, fontWeight: '700', color: colors.text, lineHeight: 34, marginBottom: 6 },
-  headlineItalic: { fontStyle: 'italic', color: '#22d3ee', fontWeight: '600' },
-  sub: { color: colors.subtitle, fontSize: fontSize.sm, opacity: 0.8, marginBottom: spacing.md },
-  sectionLabel: { fontSize: 11, fontWeight: '700', color: colors.subtitle, letterSpacing: 1.5, opacity: 0.65 },
-  empty: { alignItems: 'center', paddingTop: 60, paddingHorizontal: spacing.xl },
-  emptyCircle: {
-    width: 80, height: 80, borderRadius: 40,
-    borderWidth: 1, borderColor: 'rgba(34,211,238,0.25)',
-    alignItems: 'center', justifyContent: 'center',
-    marginBottom: spacing.lg, backgroundColor: 'rgba(34,211,238,0.05)',
-  },
+  searchBox: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: spacing.md, marginTop: spacing.sm, marginBottom: 6, paddingHorizontal: 12, height: 42, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.06)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
+  searchInput: { flex: 1, color: colors.text, fontSize: 15 },
+  requestRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: spacing.md, paddingVertical: 12, marginBottom: 4, backgroundColor: 'rgba(168,85,247,0.08)', borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.05)' },
+  requestIcon: { width: 46, height: 46, borderRadius: 23, backgroundColor: 'rgba(168,85,247,0.16)', alignItems: 'center', justifyContent: 'center' },
+  matchRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: spacing.md, paddingVertical: 12, marginBottom: 4, backgroundColor: 'rgba(34,211,238,0.07)', borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.05)' },
+  matchIcon: { width: 46, height: 46, borderRadius: 23, backgroundColor: 'rgba(34,211,238,0.14)', alignItems: 'center', justifyContent: 'center' },
+  requestTitle: { color: colors.text, fontSize: fontSize.md, fontWeight: '800' },
+  requestSub: { color: colors.subtitle, fontSize: 13, marginTop: 2 },
+  requestBadge: { minWidth: 22, height: 22, borderRadius: 11, paddingHorizontal: 6, backgroundColor: '#a855f7', alignItems: 'center', justifyContent: 'center' },
+  requestBadgeTxt: { color: '#fff', fontSize: 12, fontWeight: '800' },
+  empty: { alignItems: 'center', paddingTop: 80, paddingHorizontal: spacing.xl },
+  emptyCircle: { width: 80, height: 80, borderRadius: 40, borderWidth: 1, borderColor: 'rgba(34,211,238,0.25)', alignItems: 'center', justifyContent: 'center', marginBottom: spacing.lg, backgroundColor: 'rgba(34,211,238,0.05)' },
   emptyTitle: { color: colors.text, fontSize: fontSize.xl, fontWeight: '800', marginBottom: spacing.sm },
   emptySub: { color: colors.subtitle, fontSize: fontSize.md, textAlign: 'center', lineHeight: 24, marginBottom: spacing.xl },
-  recordBtn: { borderRadius: borderRadius.full, overflow: 'hidden' },
-  recordBtnInner: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: spacing.xl, paddingVertical: 14 },
-  recordBtnText: { color: '#fff', fontSize: fontSize.md, fontWeight: '700' },
+  findBtn: { borderRadius: borderRadius.full, overflow: 'hidden' },
+  findBtnInner: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: spacing.xl, paddingVertical: 14 },
+  findBtnText: { color: '#fff', fontSize: fontSize.md, fontWeight: '700' },
 });

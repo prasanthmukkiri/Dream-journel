@@ -17,7 +17,17 @@ const { generateOTP, storeOTP, verifyOTP, sendOTPViaSMS, markEmailVerified, cons
 const { sendOTPEmail } = require('../services/emailService');
 const { canonicalUsername, isReservedUsername } = require('../utils/username');
 const { authLimiter } = require('../middleware/rateLimiter');
+const { grantSignupBonus } = require('../services/coinService');
 const logger = require('../config/logger');
+const refreshStore = require('../utils/refreshStore');
+
+// Shared cookie options for the refresh token (30-day, httpOnly).
+const refreshCookieOpts = () => ({
+  httpOnly: true,
+  secure: process.env.NODE_ENV === 'production',
+  sameSite: 'strict',
+  maxAge: 30 * 24 * 60 * 60 * 1000,
+});
 
 const validatePhone = body('phone')
   .trim()
@@ -79,6 +89,7 @@ router.post(
           [uuidv4(), phone, username, canonicalUsername(username)]
         );
         user = result;
+        await grantSignupBonus(result.rows[0].id); // one-time welcome coins (new account only)
       }
 
       const userData = user.rows[0];
@@ -89,20 +100,8 @@ router.post(
         { expiresIn: '1h' }
       );
 
-      const refreshToken = jwt.sign(
-        { id: userData.id },
-        process.env.JWT_REFRESH_SECRET,
-        { expiresIn: '30d' }
-      );
-
-      await redis.set(`refresh:${userData.id}`, refreshToken, { ex: 30 * 24 * 60 * 60 });
-
-      res.cookie('refreshToken', refreshToken, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'strict',
-        maxAge: 30 * 24 * 60 * 60 * 1000,
-      });
+      const refreshToken = await refreshStore.issueRefresh(redis, userData.id);
+      res.cookie('refreshToken', refreshToken, refreshCookieOpts());
 
       res.json({
         accessToken,
@@ -127,9 +126,9 @@ router.post('/refresh', async (req, res, next) => {
 
     const decoded = jwt.verify(token, process.env.JWT_REFRESH_SECRET);
     const uid = decoded.id || decoded.userId; // unified claim (older tokens used userId)
-    const stored = await redis.get(`refresh:${uid}`);
 
-    if (stored !== token) {
+    // Multi-device: this device's token must be active (jti live + epoch current).
+    if (!(await refreshStore.isActive(redis, uid, decoded))) {
       return res.status(401).json({ error: 'Invalid refresh token' });
     }
 
@@ -142,16 +141,9 @@ router.post('/refresh', async (req, res, next) => {
       { expiresIn: '1h' }
     );
 
-    // Rotate the refresh token: a used token is replaced + invalidated.
-    // jti makes every issued refresh token unique (so the old one truly dies).
-    const newRefresh = jwt.sign({ id: uid, jti: newJti() }, process.env.JWT_REFRESH_SECRET, { expiresIn: '30d' });
-    await redis.set(`refresh:${uid}`, newRefresh, { ex: 30 * 24 * 60 * 60 });
-    res.cookie('refreshToken', newRefresh, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      maxAge: 30 * 24 * 60 * 60 * 1000,
-    });
+    // Rotate ONLY this device's token (other devices stay signed in).
+    const newRefresh = await refreshStore.rotateRefresh(redis, uid, decoded.jti);
+    res.cookie('refreshToken', newRefresh, refreshCookieOpts());
 
     res.json({ accessToken });
   } catch (err) {
@@ -168,7 +160,7 @@ router.post('/logout', async (req, res, next) => {
     if (token) {
       try {
         const decoded = jwt.verify(token, process.env.JWT_REFRESH_SECRET);
-        await redis.del(`refresh:${decoded.id || decoded.userId}`);
+        await refreshStore.revokeOne(redis, decoded.id || decoded.userId, decoded.jti);
       } catch (_) {}
     }
 
@@ -240,9 +232,8 @@ router.post('/google', authLimiter,
           user.avatar_url = picture;
         }
         const accessToken = jwt.sign({ id: user.id, username: user.username }, process.env.JWT_ACCESS_SECRET, { expiresIn: '1h' });
-        const refreshTok  = jwt.sign({ id: user.id }, process.env.JWT_REFRESH_SECRET, { expiresIn: '30d' });
-        await redis.set(`refresh:${user.id}`, refreshTok, { ex: 30 * 24 * 60 * 60 });
-        res.cookie('refreshToken', refreshTok, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict', maxAge: 30 * 24 * 60 * 60 * 1000 });
+        const refreshTok  = await refreshStore.issueRefresh(redis, user.id);
+        res.cookie('refreshToken', refreshTok, refreshCookieOpts());
         return res.json({ accessToken, user: { id: user.id, username: user.username, email: user.email, full_name: user.full_name, avatar_url: user.avatar_url, dob: user.dob, sex: user.sex, country: user.country, height_cm: user.height_cm, weight_kg: user.weight_kg } });
       }
 
@@ -251,9 +242,8 @@ router.post('/google', authLimiter,
         // Account exists — just log them in
         const user = existing.rows[0];
         const accessToken = jwt.sign({ id: user.id, username: user.username }, process.env.JWT_ACCESS_SECRET, { expiresIn: '1h' });
-        const refreshTok  = jwt.sign({ id: user.id }, process.env.JWT_REFRESH_SECRET, { expiresIn: '30d' });
-        await redis.set(`refresh:${user.id}`, refreshTok, { ex: 30 * 24 * 60 * 60 });
-        res.cookie('refreshToken', refreshTok, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict', maxAge: 30 * 24 * 60 * 60 * 1000 });
+        const refreshTok  = await refreshStore.issueRefresh(redis, user.id);
+        res.cookie('refreshToken', refreshTok, refreshCookieOpts());
         return res.json({ accessToken, user: { id: user.id, username: user.username, email: user.email, full_name: user.full_name, avatar_url: user.avatar_url, dob: user.dob, sex: user.sex, country: user.country, height_cm: user.height_cm, weight_kg: user.weight_kg }, alreadyExists: true });
       }
 
@@ -272,10 +262,10 @@ router.post('/google', authLimiter,
         [email, name || tempUsername, tempUsername, canonicalUsername(tempUsername), picture || null]
       );
       const user = rows[0];
+      await grantSignupBonus(user.id); // one-time welcome coins (new account only)
       const accessToken = jwt.sign({ id: user.id, username: user.username }, process.env.JWT_ACCESS_SECRET, { expiresIn: '1h' });
-      const refreshTok  = jwt.sign({ id: user.id }, process.env.JWT_REFRESH_SECRET, { expiresIn: '30d' });
-      await redis.set(`refresh:${user.id}`, refreshTok, { ex: 30 * 24 * 60 * 60 });
-      res.cookie('refreshToken', refreshTok, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict', maxAge: 30 * 24 * 60 * 60 * 1000 });
+      const refreshTok  = await refreshStore.issueRefresh(redis, user.id);
+      res.cookie('refreshToken', refreshTok, refreshCookieOpts());
       res.json({ accessToken, user: { id: user.id, username: user.username, email: user.email, full_name: user.full_name, avatar_url: user.avatar_url, dob: null, sex: null, country: null, height_cm: null, weight_kg: null } });
     } catch (err) {
       if (err.message?.includes('Token used too late') || err.message?.includes('Invalid token')) {
@@ -363,10 +353,10 @@ router.post('/register', authLimiter, [
       [userId, email, passwordHash, fullName, username, canon, phone || null, dob || null, country || null, sex || null, heightCm || null, weightKg || null]
     );
     const user = rows[0];
+    await grantSignupBonus(user.id); // one-time welcome coins (new account only)
     const accessToken = jwt.sign({ id: user.id, username: user.username }, process.env.JWT_ACCESS_SECRET, { expiresIn: '1h' });
-    const refreshTok  = jwt.sign({ id: user.id }, process.env.JWT_REFRESH_SECRET, { expiresIn: '30d' });
-    await redis.set(`refresh:${user.id}`, refreshTok, { ex: 30 * 24 * 60 * 60 });
-    res.cookie('refreshToken', refreshTok, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict', maxAge: 30 * 24 * 60 * 60 * 1000 });
+    const refreshTok  = await refreshStore.issueRefresh(redis, user.id);
+    res.cookie('refreshToken', refreshTok, refreshCookieOpts());
     res.status(201).json({ accessToken, user: { id: user.id, username: user.username, email: user.email, full_name: user.full_name, avatar_url: user.avatar_url } });
   } catch (err) { next(err); }
 });
@@ -425,8 +415,8 @@ router.post('/login', authLimiter,
       }
 
       const accessToken = jwt.sign({ id: user.id, username: user.username }, process.env.JWT_ACCESS_SECRET, { expiresIn: '1h' });
-      const refreshTok  = jwt.sign({ id: user.id }, process.env.JWT_REFRESH_SECRET, { expiresIn: '30d' });
-      res.cookie('refreshToken', refreshTok, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict', maxAge: 30 * 24 * 60 * 60 * 1000 });
+      const refreshTok  = await refreshStore.issueRefresh(redis, user.id);
+      res.cookie('refreshToken', refreshTok, refreshCookieOpts());
       res.json({ accessToken, user: { id: user.id, username: user.username, email: user.email, full_name: user.full_name, avatar_url: user.avatar_url } });
     } catch (err) { next(err); }
   }
@@ -473,7 +463,7 @@ router.post('/reset-password', authLimiter,
       if (u.rows.length === 0) return res.status(400).json({ error: 'Invalid or expired code' });
       const hash = await bcrypt.hash(newPassword, 12);
       await pool.query('UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2', [hash, u.rows[0].id]);
-      await redis.del(`refresh:${u.rows[0].id}`).catch(() => {}); // invalidate existing sessions
+      await refreshStore.revokeAll(redis, u.rows[0].id).catch(() => {}); // sign out all devices
       res.json({ message: 'Password reset. Please log in.' });
     } catch (err) { next(err); }
   }

@@ -11,8 +11,36 @@ const logger = require('./config/logger');
 let io = null;
 const online = new Map(); // userId -> open socket count
 
+// Fan events out across API instances. Without this, a user connected to
+// instance A never receives events emitted from instance B — messages and
+// notifications would silently arrive for only some users. Needs a real Redis
+// connection (pub/sub); the Upstash REST client cannot do it. When REDIS_URL
+// is unset we stay in single-instance mode, which is correct for one replica.
+function attachClusterAdapter(server) {
+  const url = process.env.REDIS_URL;
+  if (!url) {
+    logger.info('Socket.IO: single-instance mode (set REDIS_URL to run more than one API replica)');
+    return;
+  }
+  try {
+    const IORedis = require('ioredis');
+    const { createAdapter } = require('@socket.io/redis-adapter');
+    const opts = { maxRetriesPerRequest: null, lazyConnect: false };
+    const pub = new IORedis(url, opts);
+    const sub = pub.duplicate();
+    // A Redis blip must never take the API process down.
+    pub.on('error', (e) => logger.warn('Socket.IO Redis (pub) error', { error: e.message }));
+    sub.on('error', (e) => logger.warn('Socket.IO Redis (sub) error', { error: e.message }));
+    server.adapter(createAdapter(pub, sub));
+    logger.info('Socket.IO: Redis adapter attached (multi-instance ready)');
+  } catch (e) {
+    logger.error('Socket.IO: Redis adapter failed to attach — staying single-instance', { error: e.message });
+  }
+}
+
 function initSocket(server) {
   io = new Server(server, { cors: { origin: '*', methods: ['GET', 'POST'] } });
+  attachClusterAdapter(io);
 
   // Handshake auth — accepts a user or admin access token.
   io.use((socket, next) => {

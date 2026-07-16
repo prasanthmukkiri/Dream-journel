@@ -13,7 +13,7 @@ import AdminAnalytics from './AdminAnalytics';
 import AdminChat from './AdminChat';
 import AdminProfile from './AdminProfile';
 
-const TABS = [
+const FULL_TABS = [
   { key: 'management', label: 'Manage',    icon: 'people' },
   { key: 'dashboard',  label: 'Dashboard', icon: 'speedometer' },
   { key: 'analytics',  label: 'Analytics', icon: 'stats-chart' },
@@ -21,15 +21,28 @@ const TABS = [
   { key: 'profile',    label: 'Profile',   icon: 'person-circle' },
 ];
 
+// Customer-support agents get a focused console: their inbox + profile only.
+const SUPPORT_TABS = [
+  { key: 'chat',    label: 'Support', icon: 'chatbubbles' },
+  { key: 'profile', label: 'Profile', icon: 'person-circle' },
+];
+
 export default function AdminHomeScreen({ navigation, route }) {
-  const [tab, setTab] = useState('dashboard');
   const [admin, setAdmin] = useState(route.params?.admin || {});
+  const isSupport = admin.role === 'support';
+  const [tab, setTab] = useState(route.params?.admin?.role === 'support' ? 'chat' : 'dashboard');
 
   useEffect(() => {
     connectSocket();
     // Refresh identity from the server so DB changes (username/email/role) show.
     adminMe().then(({ data }) => { if (data?.admin) setAdmin(data.admin); }).catch(() => {});
   }, []);
+
+  const TABS = isSupport ? SUPPORT_TABS : FULL_TABS;
+  // If the role resolves to support after mount, snap to an allowed tab.
+  useEffect(() => {
+    if (isSupport && !SUPPORT_TABS.some((t) => t.key === tab)) setTab('chat');
+  }, [isSupport, tab]);
 
   const logout = () => {
     Alert.alert('Log out', 'Are you sure you want to log out?', [
@@ -52,7 +65,7 @@ export default function AdminHomeScreen({ navigation, route }) {
       {/* Header */}
       <LinearGradient colors={['#15032b', 'transparent']} style={s.header}>
         <View>
-          <Text style={s.brand}>ECHO <Text style={s.brandAccent}>ADMIN</Text></Text>
+          <Text style={s.brand}>ECHO <Text style={s.brandAccent}>{isSupport ? 'SUPPORT' : 'ADMIN'}</Text></Text>
           <Text style={s.sub}>{admin.role ? `${admin.role} · ` : ''}{admin.username || 'console'}</Text>
         </View>
         <TouchableOpacity style={s.logout} onPress={logout} activeOpacity={0.8}>
@@ -62,9 +75,9 @@ export default function AdminHomeScreen({ navigation, route }) {
 
       {/* Active panel */}
       <View style={s.body}>
-        {tab === 'management' && <AdminManagement role={admin.role} />}
-        {tab === 'dashboard'  && <AdminDashboard />}
-        {tab === 'analytics'  && <AdminAnalytics />}
+        {tab === 'management' && !isSupport && <AdminManagement role={admin.role} />}
+        {tab === 'dashboard'  && !isSupport && <AdminDashboard role={admin.role} />}
+        {tab === 'analytics'  && !isSupport && <AdminAnalytics />}
         {tab === 'chat'       && <AdminChat />}
         {tab === 'profile'    && <AdminProfile />}
       </View>

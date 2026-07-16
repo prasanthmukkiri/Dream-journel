@@ -63,6 +63,7 @@ export default function RecordDreamScreen({ navigation }) {
   const timerRef = useRef(null);
   const loadingTimerRef = useRef(null);
   const webRecRef = useRef(null); // browser MediaRecorder controller (web only)
+  const recordingRef = useRef(null); // latest active Audio.Recording (for unmount teardown)
 
   useEffect(() => {
     const check = async () => {
@@ -74,10 +75,18 @@ export default function RecordDreamScreen({ navigation }) {
     return unsub;
   }, [navigation]);
 
+  // Keep a ref in sync with the recording state so unmount can reach the latest one.
+  useEffect(() => { recordingRef.current = recording; }, [recording]);
+
   useEffect(() => {
     return () => {
       clearInterval(timerRef.current);
       clearInterval(loadingTimerRef.current);
+      // Release the mic if we unmount mid-recording (else it keeps recording in the
+      // background — privacy issue + audio resource leak).
+      const rec = recordingRef.current;
+      if (rec) { rec.stopAndUnloadAsync().catch(() => {}); recordingRef.current = null; }
+      try { webRecRef.current?.stop?.(); } catch (_) {} // stop browser MediaRecorder (web)
     };
   }, []);
 

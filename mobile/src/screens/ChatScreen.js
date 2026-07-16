@@ -1,16 +1,17 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TextInput,
-  TouchableOpacity, KeyboardAvoidingView, Platform,
-  SafeAreaView,
+  TouchableOpacity, KeyboardAvoidingView, Platform, Alert, Modal, ActivityIndicator,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getMessages, sendMessage } from '../services/api';
+import { getMessages, sendMessage, deleteMessage, clearChat, markThreadRead, blockUser, reportUser } from '../services/api';
 import { connectSocket, getSocket, onSocket, emitSocket } from '../services/socket';
 import { colors, fontSize, spacing, borderRadius } from '../utils/theme';
 import haptics from '../utils/haptics';
+import { readCache, writeCache } from '../utils/dataCache';
 
 const GRAD = [['#1e40af','#7c3aed'],['#6d28d9','#ec4899'],['#0e7490','#1d4ed8'],['#7c3aed','#db2777']];
 
@@ -23,16 +24,13 @@ const QUICK_REPLIES = [
 
 export default function ChatScreen({ route, navigation }) {
   const { match } = route.params || {};
-  const [messages, setMessages] = useState([
-    {
-      id: 'sys1', system: true,
-      text: `You and ${match?.matched_username || 'this dreamer'} shared similar dreams last night. ${Math.round((match?.similarity_score||0)*100)}% match!`,
-    },
-  ]);
+  const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [peerOnline, setPeerOnline] = useState(false);
   const [peerTyping, setPeerTyping] = useState(false);
   const [seen, setSeen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [loading, setLoading] = useState(true);
   const flatRef = useRef(null);
   const typingTimer = useRef(null);
   const lastTypingSent = useRef(0);
@@ -42,13 +40,32 @@ export default function ChatScreen({ route, navigation }) {
 
   // Load real conversation history (keeps the system intro line on top)
   useEffect(() => {
-    if (!peerId) return;
+    if (!peerId) { setLoading(false); return; }
+    let cancelled = false;
+    const cacheKey = `chat:${peerId}`;
+    // Instant render from the last-loaded copy of this chat (survives app restarts).
+    readCache(cacheKey).then((cached) => {
+      if (cancelled || !Array.isArray(cached) || !cached.length) return;
+      setMessages((prev) => (prev.length ? prev : cached)); // don't clobber fresh data if it beat us
+      setLoading(false);
+      setTimeout(() => flatRef.current?.scrollToEnd({ animated: false }), 60);
+    });
+    markThreadRead(peerId).catch(() => {}); // clear the unread badge for this chat
     getMessages(peerId).then(({ data }) => {
+      if (cancelled) return;
       const hist = (data.messages || []).map(m => ({ id: m.id, text: m.content, mine: m.is_mine, ts: m.created_at }));
-      setMessages(prev => [prev[0], ...hist]);
+      setMessages(hist);
+      writeCache(cacheKey, hist);
       setTimeout(() => flatRef.current?.scrollToEnd({ animated: false }), 120);
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
   }, [peerId]);
+
+  // Keep the cache in sync with live changes (sends, receives, deletes) so the
+  // next open shows the very latest instantly.
+  useEffect(() => {
+    if (peerId && !loading) writeCache(`chat:${peerId}`, messages.filter((m) => !String(m.id).startsWith('tmp_')));
+  }, [messages, peerId, loading]);
 
   // Real-time: incoming messages, typing, read receipts, presence
   useEffect(() => {
@@ -76,6 +93,8 @@ export default function ChatScreen({ route, navigation }) {
         typingTimer.current = setTimeout(() => setPeerTyping(false), 3500);
       }));
       offs.push(onSocket('dm:read', ({ by }) => { if (by === peerId) setSeen(true); }));
+      offs.push(onSocket('dm:deleted', ({ id, from }) => { if (from === peerId) setMessages(p => p.filter(m => m.id !== id)); }));
+      offs.push(onSocket('dm:cleared', ({ from }) => { if (from === peerId) setMessages([]); }));
       offs.push(onSocket('presence', ({ userId, online }) => { if (userId === peerId) setPeerOnline(online); }));
     })();
     return () => { offs.forEach(f => f && f()); clearTimeout(typingTimer.current); };
@@ -102,7 +121,60 @@ export default function ChatScreen({ route, navigation }) {
       setMessages(p => p.map(m => m.id === optimistic.id
         ? { id: data.message.id, text: data.message.content, mine: true, ts: data.message.created_at }
         : m));
-    } catch (_) {}
+    } catch (e) {
+      // Don't fake success — drop the optimistic bubble, restore the text, tell the user.
+      setMessages(p => p.filter(m => m.id !== optimistic.id));
+      setInput(t);
+      Alert.alert('Message not sent', e?.response?.data?.error || 'Please check your connection and try again.');
+    }
+  };
+
+  // Long-press your own message to unsend it (removes it for both sides).
+  const onMessagePress = (item) => {
+    if (!item.mine || String(item.id).startsWith('tmp_')) return;
+    Alert.alert('Delete message', 'Unsend this message for everyone?', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: async () => {
+        setMessages(p => p.filter(m => m.id !== item.id)); // optimistic
+        try { await deleteMessage(peerId, item.id); } catch (_) {}
+      } },
+    ]);
+  };
+
+  // Clear the whole conversation (from the header menu). Clears MY view only.
+  const onClearChat = () => {
+    setMenuOpen(false);
+    Alert.alert('Clear chat', 'Clear all messages in this conversation for you?', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Clear', style: 'destructive', onPress: async () => {
+        setMessages([]);
+        try { await clearChat(peerId); } catch (_) {}
+      } },
+    ]);
+  };
+
+  const onBlock = () => {
+    setMenuOpen(false);
+    if (!peerId) return;
+    Alert.alert(`Block @${match?.matched_username || 'user'}?`, 'They won\'t be able to message you, and this chat will be hidden.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Block', style: 'destructive', onPress: async () => {
+        try { await blockUser(peerId); } catch (_) {}
+        navigation.canGoBack() ? navigation.goBack() : navigation.navigate('MainTabs');
+      } },
+    ]);
+  };
+
+  const onReport = () => {
+    setMenuOpen(false);
+    if (!peerId) return;
+    Alert.alert(`Report @${match?.matched_username || 'user'}?`, 'This sends the conversation to our moderators for review.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Report', style: 'destructive', onPress: async () => {
+        try { await reportUser(peerId, 'Reported from chat'); } catch (_) {}
+        Alert.alert('Thanks', 'Report submitted. Our team will review it.');
+      } },
+    ]);
   };
 
   const formatTime = (d) => {
@@ -111,7 +183,7 @@ export default function ChatScreen({ route, navigation }) {
   };
 
   return (
-    <SafeAreaView style={s.safe}>
+    <SafeAreaView style={s.safe} edges={['top']}>
       {/* Header */}
       <View style={s.header}>
         <TouchableOpacity onPress={() => navigation.canGoBack() ? navigation.goBack() : navigation.navigate('MainTabs')} style={s.back}>
@@ -123,11 +195,37 @@ export default function ChatScreen({ route, navigation }) {
         <View style={s.headerInfo}>
           <Text style={s.headerName}>{match?.matched_username || 'Dream Match'}</Text>
           <Text style={s.headerSub}>
-            {peerTyping ? 'typing…' : peerOnline ? 'Online' : `${Math.round((match?.similarity_score||0)*100)}% dream match`}
+            {peerTyping ? 'typing…' : peerOnline ? 'Online' : 'Offline'}
           </Text>
         </View>
         <View style={[s.onlineIndicator, { backgroundColor: peerOnline ? '#34d399' : '#4b5563' }]} />
+        <TouchableOpacity onPress={() => setMenuOpen(true)} style={s.headerMenu} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <Ionicons name="ellipsis-vertical" size={20} color={colors.subtitle} />
+        </TouchableOpacity>
       </View>
+
+      {/* Header action menu */}
+      <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
+        <TouchableOpacity style={s.menuOverlay} activeOpacity={1} onPress={() => setMenuOpen(false)}>
+          <View style={s.menuCard}>
+            <TouchableOpacity style={s.menuItem} onPress={onClearChat}>
+              <Ionicons name="trash-outline" size={20} color={colors.text} />
+              <Text style={s.menuTxt}>Clear chat</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={s.menuItem} onPress={onReport}>
+              <Ionicons name="flag-outline" size={20} color="#f59e0b" />
+              <Text style={[s.menuTxt, { color: '#f59e0b' }]}>Report user</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={s.menuItem} onPress={onBlock}>
+              <Ionicons name="ban-outline" size={20} color="#f87171" />
+              <Text style={[s.menuTxt, { color: '#f87171' }]}>Block user</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[s.menuItem, s.menuCancel]} onPress={() => setMenuOpen(false)}>
+              <Text style={[s.menuTxt, { color: colors.subtitle, marginLeft: 0 }]}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
 
       <KeyboardAvoidingView
         style={{ flex: 1 }}
@@ -138,9 +236,11 @@ export default function ChatScreen({ route, navigation }) {
           ref={flatRef}
           data={messages}
           keyExtractor={i => i.id}
-          contentContainerStyle={s.list}
+          contentContainerStyle={[s.list, messages.length > 0 && s.listAnchor]}
           showsVerticalScrollIndicator={false}
-          onContentSizeChange={() => flatRef.current?.scrollToEnd({ animated: false })}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="none"
+          ListEmptyComponent={loading ? <View style={s.loadingWrap}><ActivityIndicator color={colors.glow} /></View> : null}
           ListFooterComponent={
             <View>
               {peerTyping && (
@@ -150,7 +250,7 @@ export default function ChatScreen({ route, navigation }) {
                   </View>
                 </View>
               )}
-              {seen && !peerTyping && messages.length > 1 && messages[messages.length - 1].mine && (
+              {seen && !peerTyping && messages.length > 0 && messages[messages.length - 1].mine && (
                 <Text style={s.seenLabel}>Seen ✓✓</Text>
               )}
             </View>
@@ -163,7 +263,12 @@ export default function ChatScreen({ route, navigation }) {
               </View>
             );
             return (
-              <View style={[s.bubbleRow, item.mine && s.bubbleRowMine]}>
+              <TouchableOpacity
+                style={[s.bubbleRow, item.mine && s.bubbleRowMine]}
+                activeOpacity={item.mine ? 0.7 : 1}
+                onLongPress={() => onMessagePress(item)}
+                delayLongPress={300}
+              >
                 {!item.mine && (
                   <LinearGradient colors={grad} style={s.bubbleAvatar} start={{x:0,y:0}} end={{x:1,y:1}}>
                     <Text style={s.bubbleAvatarText}>{(match?.matched_username||'?')[0].toUpperCase()}</Text>
@@ -180,19 +285,21 @@ export default function ChatScreen({ route, navigation }) {
                     <Text style={s.bubbleTime}>{formatTime(item.ts)}</Text>
                   </View>
                 )}
-              </View>
+              </TouchableOpacity>
             );
           }}
         />
 
-        {/* Quick replies */}
-        <View style={s.quickRow}>
-          {QUICK_REPLIES.map((r, i) => (
-            <TouchableOpacity key={i} style={s.quickBtn} onPress={() => send(r)}>
-              <Text style={s.quickText}>{r}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+        {/* Quick replies — icebreakers shown only once history has loaded AND it's empty */}
+        {!loading && messages.length === 0 && (
+          <View style={s.quickRow}>
+            {QUICK_REPLIES.map((r, i) => (
+              <TouchableOpacity key={i} style={s.quickBtn} onPress={() => send(r)}>
+                <Text style={s.quickText}>{r}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
 
         {/* Input */}
         <View style={s.inputRow}>
@@ -230,6 +337,13 @@ const s = StyleSheet.create({
     backgroundColor: colors.background,
   },
   back: { padding: 4 },
+  headerMenu: { padding: 4, marginLeft: 4 },
+  loadingWrap: { paddingTop: 40, alignItems: 'center' },
+  menuOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
+  menuCard: { backgroundColor: '#141024', borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingVertical: 8, paddingBottom: Platform.OS === 'ios' ? 34 : 16 },
+  menuItem: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 22, paddingVertical: 16 },
+  menuTxt: { color: '#f5f3ff', fontSize: 16, fontWeight: '600' },
+  menuCancel: { justifyContent: 'center', borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.08)', marginTop: 4 },
   headerAvatar: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', shadowColor: '#7c3aed', shadowOpacity: 0.6, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 6 },
   headerAvatarText: { color: '#fff', fontWeight: '800', fontSize: 18 },
   headerInfo: { flex: 1 },
@@ -237,6 +351,7 @@ const s = StyleSheet.create({
   headerSub: { color: '#22d3ee', fontSize: 11, marginTop: 2 },
   onlineIndicator: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#22d3ee' },
   list: { paddingHorizontal: spacing.md, paddingVertical: spacing.md, gap: 8 },
+  listAnchor: { flexGrow: 1, justifyContent: 'flex-end' }, // keep messages pinned to the bottom (no jump-to-top)
   systemMsg: {
     flexDirection: 'row', alignItems: 'flex-start', gap: 8,
     backgroundColor: 'rgba(34,211,238,0.08)', borderRadius: borderRadius.lg,

@@ -1,0 +1,197 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { NavLink, useNavigate } from 'react-router-dom';
+import { useAdmin } from './AdminAuth.jsx';
+import { adminApi, ADMIN_BASE_URL } from './adminApi';
+
+const GROUPS = [
+  { label: 'OVERVIEW', items: [
+    { to: '/admin', label: 'Dashboard', icon: '📊', end: true },
+    { to: '/admin/analytics', label: 'Analytics', icon: '📈' },
+  ] },
+  { label: 'MANAGEMENT', items: [
+    { to: '/admin/users', label: 'Users', icon: '👥' },
+    { to: '/admin/dreams', label: 'Dreams', icon: '🌙' },
+    { to: '/admin/moderation', label: 'Moderation', icon: '🚩', badge: 'reports' },
+    { to: '/admin/support-inbox', label: 'Support Inbox', icon: '🎧', badge: 'support' },
+    { to: '/admin/support', label: 'Bug Reports', icon: '🎫', badge: 'bugs' },
+  ] },
+  { label: 'REVENUE', items: [
+    { to: '/admin/payments', label: 'Payments', icon: '💳', super: true },
+    { to: '/admin/economy', label: 'Coin Economy', icon: '🪙', super: true },
+  ] },
+  { label: 'COMMUNICATION', items: [
+    { to: '/admin/notifications', label: 'Notifications', icon: '🔔', super: true },
+  ] },
+  { label: 'SYSTEM', items: [
+    { to: '/admin/staff', label: 'Admin Roles', icon: '🛡️' },
+    { to: '/admin/audit', label: 'Audit Log', icon: '📜' },
+    { to: '/admin/settings', label: 'App Config', icon: '⚙️', super: true },
+    { to: '/admin/security', label: 'Security', icon: '🔒' },
+  ] },
+];
+
+// Module-level cache so the badge/status survives page changes without refetching.
+let shellCache = null;
+
+// Support agents get a focused console: just the support surfaces.
+const SUPPORT_GROUPS = [
+  { label: 'CUSTOMER SUPPORT', items: [
+    { to: '/admin/support-inbox', label: 'Support Inbox', icon: '🎧', badge: 'support' },
+    { to: '/admin/support', label: 'Bug Reports', icon: '🎫', badge: 'bugs' },
+  ] },
+];
+
+// Management gets a moderation-focused console: users (view + temp-ban),
+// dreams, moderation, and the support surfaces. No dashboard/analytics/revenue/
+// config/security-of-the-app — those are the superadmin's alone.
+const MANAGER_PATHS = new Set([
+  '/admin/users', '/admin/dreams', '/admin/moderation', '/admin/support-inbox', '/admin/support',
+]);
+
+export default function AdminShell({ title, subtitle, back, children }) {
+  const { admin, isSuper, logout } = useAdmin();
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [counts, setCounts] = useState(shellCache?.counts || { reports: 0, bugs: 0, support: 0 });
+  const [apiOk, setApiOk] = useState(shellCache?.apiOk ?? true);
+  const [dbMs, setDbMs] = useState(shellCache?.dbMs ?? null);
+  const [q, setQ] = useState('');
+  const [results, setResults] = useState(null);
+  const [searching, setSearching] = useState(false);
+  const searchRef = useRef(null);
+  const timer = useRef(null);
+
+  // Live badge counts + health (cached across admin pages)
+  const isSupport = admin?.role === 'support';
+  const isManager = admin?.role === 'manager';
+  useEffect(() => {
+    if (shellCache) return;
+    const jobs = [
+      // Overview is superadmin/admin only now; managers & support skip it.
+      (isSupport || isManager) ? Promise.resolve(null) : adminApi.overview().catch(() => null),
+      adminApi.supportThreads().catch(() => ({ threads: [] })),
+    ];
+    Promise.all(jobs).then(([o, st]) => {
+      const support = (st.threads || []).reduce((s, t) => s + Number(t.unread || 0), 0);
+      const c = { reports: o?.totals.pendingReports || 0, bugs: o?.totals.openBugs || 0, support };
+      shellCache = { counts: c, apiOk: true, dbMs: o?.system.dbLatencyMs ?? null };
+      setCounts(c); setDbMs(o?.system.dbLatencyMs ?? null);
+    });
+    fetch(`${ADMIN_BASE_URL}/health`).then((r) => setApiOk(r.ok)).catch(() => setApiOk(false));
+  }, [isSupport, isManager]);
+
+  // "/" focuses global search
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === '/' && !/input|textarea/i.test(document.activeElement?.tagName || '')) {
+        e.preventDefault(); searchRef.current?.focus();
+      }
+      if (e.key === 'Escape') { setResults(null); setQ(''); searchRef.current?.blur(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // Debounced global search
+  useEffect(() => {
+    if (timer.current) clearTimeout(timer.current);
+    const term = q.trim();
+    if (term.length < 2) { setResults(null); return; }
+    setSearching(true);
+    timer.current = setTimeout(() => {
+      adminApi.globalSearch(term).then(setResults).catch(() => setResults(null)).finally(() => setSearching(false));
+    }, 300);
+    return () => clearTimeout(timer.current);
+  }, [q]);
+
+  const goUser = (u) => { setQ(''); setResults(null); navigate(`/admin/users?id=${u.id}`); };
+  const goDream = (d) => { setQ(''); setResults(null); navigate(`/admin/dreams?id=${d.id}`); };
+  const bellCount = counts.reports + counts.bugs;
+
+  return (
+    <div className={'adm' + (open ? ' nav-open' : '')}>
+      <aside className="adm-side">
+        <div className="adm-brand"><span className="adm-logo">◎</span><div><div className="adm-brand-name">echo</div><div className="adm-brand-sub">Admin Panel</div></div></div>
+        <nav className="adm-nav">
+          {/* One continuous list — section headings removed for a denser, faster scan.
+              Role decides which items appear: superadmin = all, manager = the
+              moderation set, support = the two support surfaces. */}
+          {(isSupport ? SUPPORT_GROUPS : GROUPS)
+            .flatMap((g) => g.items)
+            .filter((n) => (isManager ? MANAGER_PATHS.has(n.to) : (!n.super || isSuper)))
+            .map((n) => (
+              <NavLink key={n.to} to={n.to} end={n.end} onClick={() => setOpen(false)} className={({ isActive }) => 'adm-navitem' + (isActive ? ' active' : '')}>
+                <span className="adm-navico">{n.icon}</span><span>{n.label}</span>
+                {n.badge && counts[n.badge] > 0 ? <span className="adm-navbadge">{counts[n.badge]}</span> : null}
+              </NavLink>
+            ))}
+        </nav>
+        <div className="adm-side-foot">
+          <div className="adm-status">
+            <div className="adm-status-title">App Status</div>
+            <div className="adm-status-row"><span className={'adm-dot ' + (apiOk ? 'ok' : 'bad')} /> API {apiOk ? 'operational' : 'down'}</div>
+            <div className="adm-status-row"><span className={'adm-dot ' + (dbMs != null && dbMs < 400 ? 'ok' : dbMs == null ? 'warn' : 'bad')} /> Database {dbMs != null ? `${dbMs}ms` : '—'}</div>
+          </div>
+          <button className="adm-btn adm-logout" onClick={() => { logout(); navigate('/login'); }}>Sign out</button>
+        </div>
+      </aside>
+
+      <div className="adm-main">
+        <header className="adm-top">
+          <button className="adm-burger" onClick={() => setOpen((v) => !v)}>☰</button>
+          {back ? <button className="adm-back" title="Back" onClick={() => (typeof back === 'string' ? navigate(back) : navigate(-1))}>‹</button> : null}
+          <div className="adm-top-title"><h1>{title}</h1>{subtitle ? <p>{subtitle}</p> : null}</div>
+
+          {isSupport ? null : <div className="adm-search-wrap">
+            <span className="adm-search-ico">🔍</span>
+            <input ref={searchRef} className="adm-search" placeholder="Search users, dreams…" value={q} onChange={(e) => setQ(e.target.value)} />
+            <kbd className="adm-kbd">/</kbd>
+            {results ? (
+              <>
+                <div className="adm-search-scrim" onClick={() => { setResults(null); setQ(''); }} />
+                <div className="adm-search-drop">
+                  {searching ? <div className="adm-empty"><span className="adm-spin" /></div> : (
+                    <>
+                      {results.users?.length ? <div className="adm-drop-label">USERS</div> : null}
+                      {(results.users || []).map((u) => (
+                        <button key={u.id} className="adm-drop-row" onClick={() => goUser(u)}>
+                          {u.avatar_url ? <img className="adm-mini-av img" src={u.avatar_url} alt="" /> : <div className="adm-mini-av">{(u.username || '?')[0].toUpperCase()}</div>}
+                          <div className="adm-mini-body"><div className="adm-mini-name">{u.full_name || u.username}</div><div className="adm-mini-sub">@{u.username} · {u.email}</div></div>
+                          <span className={'adm-badge ' + (u.account_status === 'active' ? 'ok' : 'danger')}>{u.account_status}</span>
+                        </button>
+                      ))}
+                      {results.dreams?.length ? <div className="adm-drop-label">DREAMS</div> : null}
+                      {(results.dreams || []).map((dr) => (
+                        <button key={dr.id} className="adm-drop-row" onClick={() => goDream(dr)}>
+                          <div className="adm-mini-av sq">🌙</div>
+                          <div className="adm-mini-body"><div className="adm-mini-name">{dr.title || 'Untitled'}</div><div className="adm-mini-sub">by @{dr.username}</div></div>
+                          <span className={'adm-badge ' + (dr.is_public ? 'ok' : 'warn')}>{dr.is_public ? 'public' : 'private'}</span>
+                        </button>
+                      ))}
+                      {!results.users?.length && !results.dreams?.length ? <div className="adm-empty">No matches for “{q.trim()}”.</div> : null}
+                    </>
+                  )}
+                </div>
+              </>
+            ) : null}
+          </div>}
+
+          {isSupport ? null : <button className="adm-bell" title="Pending reports & bugs" onClick={() => navigate('/admin/moderation')}>
+            🔔{bellCount > 0 ? <span className="adm-bell-badge">{bellCount > 99 ? '99+' : bellCount}</span> : null}
+          </button>}
+
+          <div className="adm-me">
+            <div className="adm-me-av">{(admin?.full_name || admin?.username || 'A')[0].toUpperCase()}</div>
+            <div className="adm-me-meta">
+              <div className="adm-me-name">{admin?.full_name || admin?.username || 'Admin'}</div>
+              <div className="adm-me-role">{admin?.role === 'superadmin' ? 'Super Admin' : (admin?.role || 'Admin')}</div>
+            </div>
+          </div>
+        </header>
+        <div className="adm-body">{children}</div>
+      </div>
+
+      {open ? <div className="adm-scrim" onClick={() => setOpen(false)} /> : null}
+    </div>
+  );
+}

@@ -6,7 +6,12 @@
     "start": "expo start",
     "start:clear": "expo start --clear --port 8082",
     "android": "expo run:android",
-    "ios": "expo run:ios"
+    "ios": "expo run:ios",
+    "lint": "eslint . --ext .js,.jsx",
+    "test": "jest"
+  },
+  "jest": {
+    "preset": "jest-expo"
   },
   "dependencies": {
     "@expo/metro-runtime": "~4.0.1",
@@ -48,7 +53,11 @@
     "socket.io-client": "^4.7.5"
   },
   "devDependencies": {
-    "@babel/core": "^7.25.0"
+    "@babel/core": "^7.25.0",
+    "eslint": "^8.57.1",
+    "eslint-config-expo": "~8.0.1",
+    "jest": "^29.7.0",
+    "jest-expo": "~52.0.0"
   },
   "private": true
 }
