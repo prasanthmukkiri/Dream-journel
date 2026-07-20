@@ -4,10 +4,8 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import Stars from '../components/Stars';
-import { API_BASE_URL, deleteAccount } from '../services/api';
-import { clearToken } from '../utils/tokenStore';
+import { API_BASE_URL } from '../services/api';
 import { colors, fontSize } from '../utils/theme';
 import haptics from '../utils/haptics';
 
@@ -33,19 +31,6 @@ export default function HelpSupportScreen({ navigation }) {
     Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('ECHO Support')}`)
       .catch(() => Alert.alert('Email us', `Reach us at ${SUPPORT_EMAIL}`));
   };
-
-  const doDelete = () => Alert.alert(
-    'Delete Account',
-    'This permanently deletes your dreams, messages, and all your data. This cannot be undone.',
-    [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete Forever', style: 'destructive', onPress: async () => {
-        try { await deleteAccount(); } catch (_) {}
-        await clearToken(); await AsyncStorage.removeItem('user');
-        navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
-      } },
-    ]
-  );
 
   return (
     <View style={s.root}>
@@ -82,11 +67,6 @@ export default function HelpSupportScreen({ navigation }) {
           <Row icon="shield-checkmark-outline" label="Privacy Policy" onPress={() => openUrl('/api/legal/privacy')} external />
           <Row icon="document-text-outline" label="Terms of Service" onPress={() => openUrl('/api/legal/terms')} external />
           <Row icon="information-circle-outline" label="About" sub="Version & credits" onPress={() => navigation.navigate('About')} />
-        </View>
-
-        <Text style={s.section}>ACCOUNT</Text>
-        <View style={s.card}>
-          <Row icon="trash-outline" label="Delete Account" sub="Permanently delete everything" danger onPress={doDelete} />
         </View>
 
         <View style={{ height: 40 }} />

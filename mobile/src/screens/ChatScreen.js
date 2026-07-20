@@ -182,6 +182,18 @@ export default function ChatScreen({ route, navigation }) {
     return `${t.getHours().toString().padStart(2,'0')}:${t.getMinutes().toString().padStart(2,'0')}`;
   };
 
+  // "Today" / "Yesterday" / "Mon, Jul 14" — date dividers between message days
+  // (mirrors the web chat exactly).
+  const dayLabel = (d) => {
+    const dt = new Date(d), now = new Date();
+    const yd = new Date(now); yd.setDate(now.getDate() - 1);
+    if (dt.toDateString() === now.toDateString()) return 'Today';
+    if (dt.toDateString() === yd.toDateString()) return 'Yesterday';
+    const opts = { weekday: 'short', month: 'short', day: 'numeric' };
+    if (dt.getFullYear() !== now.getFullYear()) opts.year = 'numeric';
+    return dt.toLocaleDateString(undefined, opts);
+  };
+
   return (
     <SafeAreaView style={s.safe} edges={['top']}>
       {/* Header */}
@@ -255,14 +267,25 @@ export default function ChatScreen({ route, navigation }) {
               )}
             </View>
           }
-          renderItem={({ item }) => {
+          renderItem={({ item, index }) => {
             if (item.system) return (
               <View style={s.systemMsg}>
                 <Ionicons name="sparkles" size={14} color="#22d3ee" />
                 <Text style={s.systemText}>{item.text}</Text>
               </View>
             );
+            // Date divider whenever the day changes from the previous message.
+            const prev = messages[index - 1];
+            const showDay = item.ts && (!prev || !prev.ts || dayLabel(prev.ts) !== dayLabel(item.ts));
             return (
+              <View>
+              {showDay ? (
+                <View style={s.dayRow}>
+                  <View style={s.dayLine} />
+                  <Text style={s.dayText}>{dayLabel(item.ts)}</Text>
+                  <View style={s.dayLine} />
+                </View>
+              ) : null}
               <TouchableOpacity
                 style={[s.bubbleRow, item.mine && s.bubbleRowMine]}
                 activeOpacity={item.mine ? 0.7 : 1}
@@ -286,6 +309,7 @@ export default function ChatScreen({ route, navigation }) {
                   </View>
                 )}
               </TouchableOpacity>
+              </View>
             );
           }}
         />
@@ -358,6 +382,9 @@ const s = StyleSheet.create({
     padding: 12, marginBottom: 8, borderWidth: 1, borderColor: 'rgba(34,211,238,0.2)',
   },
   systemText: { color: '#22d3ee', fontSize: 12, flex: 1, lineHeight: 18 },
+  dayRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginVertical: 12, paddingHorizontal: 4 },
+  dayLine: { flex: 1, height: 1, backgroundColor: 'rgba(255,255,255,0.08)' },
+  dayText: { color: '#6f688c', fontSize: 11, fontWeight: '700', letterSpacing: 0.4 },
   bubbleRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
   bubbleRowMine: { flexDirection: 'row-reverse' },
   bubbleAvatar: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Sparkles, MessageCircle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { timeAgo } from '../components/JournalCard.jsx';
@@ -37,7 +38,12 @@ export default function Matches() {
       </div>
 
       {matches.length === 0 ? (
-        <div className="state"><div style={{ fontSize: 44 }}>✨</div><div>No matches yet.</div><div className="dim" style={{ fontSize: 13, maxWidth: 340, textAlign: 'center' }}>Post a public dream — when someone shares 85%+ of your dream's symbols, you'll both match here.</div></div>
+        <div className="state">
+          <div><Sparkles size={44} strokeWidth={1.4} /></div>
+          <div>No matches yet.</div>
+          <div className="dim" style={{ fontSize: 13, maxWidth: 340, textAlign: 'center' }}>Post a public dream — when someone shares 85%+ of your dream's symbols, you'll both match here.</div>
+          <button className="btn btn-primary" style={{ marginTop: 14 }} onClick={() => navigate('/create')}>Share a dream</button>
+        </div>
       ) : (
         <div className="match-grid">
           {matches.map((m) => {
@@ -63,7 +69,7 @@ export default function Matches() {
                       {m.matched_symbols.slice(0, 5).map((s, i) => <span key={i} className="match-sym">{s}</span>)}
                     </div>
                   ) : null}
-                  <button className="btn btn-primary btn-block" onClick={() => message(m)}>💬 Message {m.matched_username}</button>
+                  <button className="btn btn-primary btn-block" onClick={() => message(m)}><MessageCircle size={14} style={{ verticalAlign: -2, marginRight: 6 }} /> Message {m.matched_username}</button>
                 </div>
               </div>
             );

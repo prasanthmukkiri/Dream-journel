@@ -24,7 +24,7 @@ export const colors = {
   text: '#f5f3ff',
   textDim: '#cdc6e8',
   subtitle: '#9d93bd',
-  muted: '#6c648c',
+  muted: '#837a9f',     // AA-compliant on background (≈5.0:1); was #6c648c (3.68, failed AA)
 
   // Surfaces (glassmorphism)
   card: 'rgba(255,255,255,0.045)',

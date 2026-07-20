@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Coins, Gift, Image as ImageIcon, Clapperboard } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../auth.jsx';
@@ -21,6 +22,13 @@ function loadRazorpay() {
 const money = (cents, currency) => {
   const sym = currency === 'USD' ? '$' : currency === 'EUR' ? '€' : '₹';
   return `${sym}${(cents / 100).toLocaleString(undefined, { minimumFractionDigits: 0 })}`;
+};
+
+// Unit price so packs are easy to compare (e.g. "₹1.63 / coin").
+const perCoin = (cents, coins, currency) => {
+  const sym = currency === 'USD' ? '$' : currency === 'EUR' ? '€' : '₹';
+  if (!coins) return '';
+  return `${sym}${(cents / 100 / coins).toFixed(2)} / coin`;
 };
 
 export default function CoinStore() {
@@ -112,7 +120,7 @@ export default function CoinStore() {
       </div>
 
       <div className="coin-balance">
-        <div className="coin-balance-ico">🪙</div>
+        <div className="coin-balance-ico"><Coins size={22} strokeWidth={2} /></div>
         <div>
           <div className="coin-balance-lbl">Your balance</div>
           <div className="coin-balance-val">{balance == null ? '—' : balance.toLocaleString()} coins</div>
@@ -124,18 +132,19 @@ export default function CoinStore() {
       {loading ? (
         <div className="state"><div className="spinner" /></div>
       ) : packs.length === 0 ? (
-        <div className="state"><div style={{ fontSize: 40 }}>🪙</div><div>No coin packs available right now.</div></div>
+        <div className="state"><div><Coins size={40} strokeWidth={1.6} /></div><div>No coin packs available right now.</div></div>
       ) : (
         <div className="coin-packs">
           {packs.map((p) => (
             <div className={'coin-pack' + (p.badge ? ' featured' : '')} key={p.id}>
               {p.badge ? <div className="coin-pack-badge">{p.badge}</div> : null}
               {p.label ? <div className="coin-pack-name">{p.label}</div> : null}
-              <div className="coin-pack-amt">🪙 {p.coin_amount.toLocaleString()}</div>
+              <div className="coin-pack-amt"><Coins size={16} strokeWidth={2.2} style={{ verticalAlign: -2, marginRight: 5 }} />{p.coin_amount.toLocaleString()}</div>
               <div className="coin-pack-lbl">coins</div>
               {p.original_price_cents && p.original_price_cents > p.price_cents ? (
                 <div className="coin-pack-was">{money(p.original_price_cents, p.currency)}</div>
               ) : null}
+              <div className="coin-pack-per">{perCoin(p.price_cents, p.coin_amount, p.currency)}</div>
               <button className="btn btn-primary coin-buy" disabled={buying === p.id} onClick={() => buy(p)}>
                 {buying === p.id ? <span className="spinner" /> : money(p.price_cents, p.currency)}
               </button>
@@ -155,10 +164,10 @@ export default function CoinStore() {
                 : String(t.type).startsWith('spend') ? (t.metadata?.kind === 'video' ? 'AI dream video' : 'AI dream image')
                 : t.type === 'signup_bonus' || t.type === 'bonus' ? 'Welcome bonus'
                 : String(t.type).replace(/_/g, ' ');
-              const ico = t.type === 'purchase' ? '🪙' : credit ? '🎁' : (t.metadata?.kind === 'video' ? '🎬' : '🖼️');
+              const Ico = t.type === 'purchase' ? Coins : credit ? Gift : (t.metadata?.kind === 'video' ? Clapperboard : ImageIcon);
               return (
                 <div className="txn-row" key={t.id}>
-                  <span className="txn-ico">{ico}</span>
+                  <span className="txn-ico"><Ico size={16} strokeWidth={2} /></span>
                   <div className="txn-body">
                     <div className="txn-label">{label}</div>
                     <div className="txn-date">{new Date(t.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</div>

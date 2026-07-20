@@ -1,4 +1,5 @@
 import React, { useState, useCallback } from 'react';
+import { Eye, EyeOff, Smartphone } from 'lucide-react';
 import { useNavigate, Navigate, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth.jsx';
 import { api } from '../lib/api';
@@ -97,7 +98,7 @@ export default function Login() {
             </div>
             <div className="pass-wrap">
               <input className="input" type={showPass ? 'text' : 'password'} autoComplete="current-password" placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} disabled={need2fa} required />
-              <button type="button" className="pass-eye" tabIndex={-1} title={showPass ? 'Hide password' : 'Show password'} onClick={() => setShowPass((v) => !v)}>{showPass ? '🙈' : '👁️'}</button>
+              <button type="button" className="pass-eye" tabIndex={-1} title={showPass ? 'Hide password' : 'Show password'} onClick={() => setShowPass((v) => !v)}>{showPass ? <EyeOff size={16} /> : <Eye size={16} />}</button>
             </div>
 
             {need2fa ? (
@@ -116,7 +117,7 @@ export default function Login() {
 
             {!need2fa ? (
               <>
-                <button type="button" className="btn btn-block" style={{ marginTop: 10 }} onClick={() => { setErr(''); setMode('phone'); }}>📱 Sign in with phone</button>
+                <button type="button" className="btn btn-block" style={{ marginTop: 10 }} onClick={() => { setErr(''); setMode('phone'); }}><Smartphone size={15} style={{ marginRight: 7, verticalAlign: -2 }} />Sign in with phone</button>
 
                 <div className="auth-divider">OR</div>
                 <div className="gbtn-wrap">

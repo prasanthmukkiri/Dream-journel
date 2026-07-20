@@ -14,7 +14,7 @@ const rankColor = (rank) => RANK_COLORS[rank - 1] || colors.accent;
 // A single ranked winner card in the horizontal showcase.
 function TopCard({ entry, onPress }) {
   const { post, rank, likes, comments, shares, ai_review } = entry;
-  const thumb = post.image_url || (post.media_type === 'image' ? post.media_url : null);
+  const thumb = post.thumb_url || post.image_url || (post.media_type === 'image' ? post.media_url : null);
   return (
     <TouchableOpacity style={s.card} activeOpacity={0.85} onPress={() => { haptics.light(); onPress(post); }}>
       <View style={s.thumbWrap}>

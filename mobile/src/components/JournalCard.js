@@ -52,7 +52,7 @@ export default function JournalCard({ item, onPress, onDelete }) {
             <Ionicons name={ds.motif} size={52} color="rgba(255,255,255,0.22)" style={{ transform: [{ rotate: `${ds.rot}deg` }] }} />
           </>
         ) : (
-          <FastImage source={{ uri: item.image_url }} style={StyleSheet.absoluteFill} contentFit="cover" />
+          <FastImage source={{ uri: item.thumb_url || item.image_url }} style={StyleSheet.absoluteFill} contentFit="cover" />
         )}
         {item.video_url ? (
           <View style={g.play}><Ionicons name="play" size={13} color="#fff" /></View>

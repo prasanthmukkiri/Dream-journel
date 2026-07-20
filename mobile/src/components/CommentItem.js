@@ -66,7 +66,7 @@ export default function CommentItem({ node, depth = 0, onReply, opId, onAuthorPr
           <>
             <Text style={s.body}>{node.body}</Text>
             <View style={s.actionsRow}>
-              <VoteControl targetId={node.id} targetType="comment" score={node.score} myVote={node.my_vote} layout="horizontal" />
+              <VoteControl targetId={node.id} targetType="comment" score={node.score} myVote={node.my_vote} layout="horizontal" hideZero />
               <TouchableOpacity style={s.reply} onPress={() => { haptics.light(); setReplying((r) => !r); }} activeOpacity={0.7}>
                 <Ionicons name="arrow-undo-outline" size={14} color={colors.subtitle} />
                 <Text style={s.replyTxt}>Reply</Text>

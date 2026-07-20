@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, ActivityIndicator, Switch, TouchableOpacity, RefreshControl, TextInput, Alert, Modal, FlatList } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons , FontAwesome5 } from '@expo/vector-icons';
 import { adminDashboard, adminRevenue, adminUpdateSettings, adminGetBugs, adminUpdateBug, adminBroadcast, adminGetBroadcasts, adminGetAudit, adminGetStaffReports, adminUpdateStaffReport } from '../../services/api';
 import { colors } from '../../utils/theme';
 import ErrorRetry from '../../components/ErrorRetry';
@@ -126,7 +126,7 @@ export default function AdminDashboard({ role }) {
         <StatCard icon="person-add"    label="New (7d)"     value={t.new_users_7d ?? '—'}  tint="#22d3ee" />
         <StatCard icon="cloud"         label="Dreams"       value={t.total_dreams ?? '—'}  tint="#ec4899" />
         <StatCard icon="earth"         label="Public"       value={t.public_dreams ?? '—'} tint="#34d399" />
-        <StatCard icon="logo-bitcoin"  label="Revenue"      value={money(data.revenue?.totalCents)} tint="#f59e0b" />
+        <StatCard icon="cash"          label="Revenue"      value={money(data.revenue?.totalCents)} tint="#f59e0b" />
         <StatCard icon="wallet"        label="Coins out"    value={(data.coins?.circulation ?? 0).toLocaleString('en-IN')} tint="#fbbf24" />
         <StatCard icon="notifications" label="Push reach"   value={data.push?.audience ?? 0} tint="#22d3ee" />
         <StatCard icon="star"          label="Rating"       value={`${data.ratings?.average ?? '0'}★`} tint="#fbbf24" />

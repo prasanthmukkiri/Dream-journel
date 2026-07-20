@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
+import { Mail, Sparkles, Handshake, MessageCircle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { onSocket } from '../lib/socket';
@@ -51,7 +52,7 @@ export default function Messages() {
       {/* Requests + Matches shortcuts */}
       {requests.length > 0 ? (
         <div className="msg-special" onClick={() => navigate('/messages/requests')}>
-          <div className="msg-special-ico req">✉️</div>
+          <div className="msg-special-ico req"><Mail size={17} strokeWidth={2} /></div>
           <div className="msg-special-body">
             <div className="msg-special-title">Message requests</div>
             <div className="msg-special-sub">{requests.length} pending · tap to review</div>
@@ -61,7 +62,7 @@ export default function Messages() {
       ) : null}
 
       <div className="msg-special" onClick={() => navigate('/matches')}>
-        <div className="msg-special-ico match">✨</div>
+        <div className="msg-special-ico match"><Sparkles size={17} strokeWidth={2} /></div>
         <div className="msg-special-body">
           <div className="msg-special-title">Dream matches</div>
           <div className="msg-special-sub">{matchCount > 0 ? `${matchCount} dreamer${matchCount === 1 ? '' : 's'} matched with you` : 'Find people who dreamt the same'}</div>
@@ -70,7 +71,7 @@ export default function Messages() {
       </div>
 
       <div className="msg-special" onClick={() => navigate('/connections')}>
-        <div className="msg-special-ico" style={{ background: 'rgba(34,197,94,.16)' }}>🤝</div>
+        <div className="msg-special-ico" style={{ background: 'rgba(34,197,94,.16)' }}><Handshake size={17} strokeWidth={2} /></div>
         <div className="msg-special-body">
           <div className="msg-special-title">Connections</div>
           <div className="msg-special-sub">Your accepted dream connections & requests</div>
@@ -81,7 +82,12 @@ export default function Messages() {
       {loading ? (
         <div className="state"><div className="spinner" /></div>
       ) : filtered.length === 0 ? (
-        <div className="state"><div style={{ fontSize: 40 }}>💬</div><div>No conversations yet.</div><div className="dim" style={{ fontSize: 13 }}>Match with a dreamer or message someone to start.</div></div>
+        <div className="state">
+          <div><MessageCircle size={40} strokeWidth={1.5} /></div>
+          <div>No conversations yet.</div>
+          <div className="dim" style={{ fontSize: 13 }}>Match with a dreamer or message someone to start.</div>
+          <button className="btn btn-primary" style={{ marginTop: 14 }} onClick={() => navigate('/search')}>Find people</button>
+        </div>
       ) : (
         <div className="msg-list">
           {filtered.map((c) => {

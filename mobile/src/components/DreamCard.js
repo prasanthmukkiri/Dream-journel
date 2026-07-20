@@ -27,6 +27,7 @@ const timeAgo = (dateStr) => {
 const DreamCard = memo(({ dream, onPress, onLike, onComment }) => {
   const {
     image_url,
+    thumb_url,
     title,
     transcript,
     symbols = [],
@@ -55,7 +56,7 @@ const DreamCard = memo(({ dream, onPress, onLike, onComment }) => {
           {/* Dream Image */}
           <View style={styles.imageWrapper}>
             <FastImage
-              source={{ uri: image_url, priority: 'normal' }}
+              source={{ uri: thumb_url || image_url, priority: 'normal' }}
               style={styles.image}
               contentFit="cover"
             />

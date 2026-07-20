@@ -6,6 +6,10 @@ const redis = require('../config/redis');
 const { authenticateToken } = require('../middleware/auth');
 const { canonicalUsername, isReservedUsername, usernameChangeBlock } = require('../utils/username');
 const { purgeUser } = require('../services/purgeService');
+const { optimize, thumb } = require('../utils/cloudinaryUrl');
+
+// Add feed/grid-optimized Cloudinary variants to a raw dream row.
+const withThumbs = (d) => ({ ...d, image_url: optimize(d.image_url), thumb_url: thumb(d.image_url, 600) });
 const cloudinary = require('cloudinary').v2;
 cloudinary.config({
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
@@ -110,11 +114,12 @@ router.get('/profile/:username', async (req, res, next) => {
     const response = {
       user: {
         ...user,
+        avatar_url: optimize(user.avatar_url),
         dreamCount: parseInt(dreamCount.rows[0].count),
         followers: follow.rows[0].followers,
         following: follow.rows[0].following,
       },
-      dreams: dreams.rows,
+      dreams: dreams.rows.map(withThumbs),
     };
 
     await redis.set(cacheKey, response, { ex: 900 }).catch(() => {});
@@ -296,7 +301,7 @@ router.get('/my-dreams', authenticateToken, async (req, res, next) => {
        ORDER BY d.created_at DESC`,
       [req.user.id]
     );
-    res.json({ dreams: rows });
+    res.json({ dreams: rows.map(withThumbs) });
   } catch (err) { next(err); }
 });
 

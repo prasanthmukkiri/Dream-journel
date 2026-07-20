@@ -1,5 +1,12 @@
 const rateLimit = require('express-rate-limit');
 
+// The true client IP. Behind Cloudflare, req.ip resolves to a Cloudflare edge
+// node (so every visitor would share one rate-limit bucket); Cloudflare puts the
+// real visitor IP in `CF-Connecting-IP`. When Cloudflare isn't in front (local /
+// direct Railway) that header is absent and we fall back to req.ip — so this is
+// a no-op until Cloudflare is added, and correct once it is.
+const clientIp = (req) => req.headers['cf-connecting-ip'] || req.ip;
+
 // Coarse per-IP safety net (DoS guard). The real abuse protection is the
 // per-endpoint limiters below (auth/purchase/spend/dream). Kept generous so a
 // normal session — or an admin dashboard that fires many calls per load, or
@@ -10,6 +17,7 @@ const globalLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many requests' },
+  keyGenerator: (req) => clientIp(req),
   skip: (req) => req.path === '/health',
   skipSuccessfulRequests: false,
 });
@@ -20,7 +28,7 @@ const authLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many requests' },
-  keyGenerator: (req) => `auth:${req.ip}`,
+  keyGenerator: (req) => `auth:${clientIp(req)}`,
 });
 
 const dreamCreateLimiter = rateLimit({
@@ -29,7 +37,7 @@ const dreamCreateLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many requests' },
-  keyGenerator: (req) => `dream:${req.user?.id || req.ip}`,
+  keyGenerator: (req) => `dream:${req.user?.id || clientIp(req)}`,
 });
 
 // Coin purchases: per-user, conservative — verification is expensive and abuse-prone.
@@ -39,7 +47,7 @@ const purchaseLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many purchase attempts. Please try again later.' },
-  keyGenerator: (req) => `purchase:${req.user?.id || req.ip}`,
+  keyGenerator: (req) => `purchase:${req.user?.id || clientIp(req)}`,
 });
 
 // Coin spends (generation/contest): per-user, prevents scripted draining.
@@ -49,7 +57,7 @@ const spendLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many requests. Slow down.' },
-  keyGenerator: (req) => `spend:${req.user?.id || req.ip}`,
+  keyGenerator: (req) => `spend:${req.user?.id || clientIp(req)}`,
 });
 
 // AI generation burst guard. The daily allowance and the coin cost are the real
@@ -63,7 +71,7 @@ const aiGenerateLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many AI generations in a short time. Please wait a bit.' },
-  keyGenerator: (req) => `ai:${req.user?.id || req.ip}`,
+  keyGenerator: (req) => `ai:${req.user?.id || clientIp(req)}`,
   skip: (req) => !(req.body?.withImage || req.body?.withVideo),
 });
 
@@ -74,7 +82,7 @@ const postCreateLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'You are posting too quickly. Please wait a bit.' },
-  keyGenerator: (req) => `post:${req.user?.id || req.ip}`,
+  keyGenerator: (req) => `post:${req.user?.id || clientIp(req)}`,
 });
 
 module.exports = {

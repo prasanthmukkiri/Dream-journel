@@ -65,7 +65,7 @@ function Sky({ dreams }) {
   );
 }
 
-const Img = ({ d, style }) => <FastImage source={{ uri: d.image_url }} style={[{ flex: 1, margin: 1 }, style]} contentFit="cover" />;
+const Img = ({ d, style }) => <FastImage source={{ uri: d.thumb_url || d.image_url }} style={[{ flex: 1, margin: 1 }, style]} contentFit="cover" />;
 
 // Photo collage — only image-backed dreams (1 full / 2 split / 3 hero / 4 grid).
 function Collage({ imgs }) {

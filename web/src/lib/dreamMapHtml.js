@@ -60,27 +60,21 @@ ${token
   const map = new GL.Map({
     container:'m',
     style: TOKEN ? STREETS : rasterStyle(),
-    center: [28.5, 14],   // starts west of India; the spin carries us there
-    zoom: 1.15,           // full globe in space
+    center: [80.0, 22.5],  // central India — the map opens here directly
+    zoom: 3.7,             // roughly frames the subcontinent on first paint
     attributionControl: false,
     dragRotate: true,
     projection: 'globe',
     antialias: true,
   });
 
-  // ── intro animation: ~2.4s of globe rotation → glide into India ───────
+  // ── open straight on India — no globe spin, so it's usable immediately ──
+  // A short fitBounds precisely frames the whole country (adapts to any screen)
+  // starting from the near-India view above, so it's a small, fast settle.
   let introDone = false;
   function playIntro(){
     if (introDone) return; introDone = true;
-    const t0 = Date.now(), SPIN_MS = 2400, SPEED = 0.35; // ≈50° of rotation
-    (function spin(){
-      if (Date.now() - t0 < SPIN_MS) {
-        const c = map.getCenter(); c.lng += SPEED; map.setCenter(c);
-        requestAnimationFrame(spin);
-      } else {
-        map.fitBounds(INDIA, Object.assign({}, FIT, { duration: 2600 }));
-      }
-    })();
+    map.fitBounds(INDIA, Object.assign({}, FIT, { duration: 650 }));
   }
   // Any user gesture skips straight to manual control.
   ['mousedown','touchstart','wheel'].forEach(ev =>
@@ -186,15 +180,27 @@ ${token
     if (focus) feats.push({ type:'Feature', properties:{ id:'', color:'#22d3ee', title:'', label:'', mood:'', you:true, isFocus:true },
       geometry:{ type:'Point', coordinates:[focus.lng, focus.lat] } });
     map.addSource('dreams', { type:'geojson', data:{ type:'FeatureCollection', features: feats } });
+    // Each dream is a luminous orb: a soft ambient bloom, an expanding "ping"
+    // ring, a vivid glow, a solid core, and a bright hot centre — so it reads
+    // like a glowing point of light rather than a flat dot.
+    map.addLayer({ id:'dream-bloom', type:'circle', source:'dreams',
+      paint:{ 'circle-color':['get','color'], 'circle-radius':['case',['get','you'],22,16],
+              'circle-opacity':0.16, 'circle-blur':1, 'circle-pitch-alignment':'map' } });
     map.addLayer({ id:'dream-pulse', type:'circle', source:'dreams',
-      paint:{ 'circle-color':['get','color'], 'circle-radius':8, 'circle-opacity':0.4, 'circle-pitch-alignment':'map' } });
+      paint:{ 'circle-color':'rgba(0,0,0,0)', 'circle-radius':8,
+              'circle-stroke-color':['get','color'], 'circle-stroke-width':2, 'circle-stroke-opacity':0.5,
+              'circle-pitch-alignment':'map' } });
     map.addLayer({ id:'dream-glow', type:'circle', source:'dreams',
-      paint:{ 'circle-color':['get','color'], 'circle-radius':11, 'circle-opacity':0.28, 'circle-blur':1 } });
+      paint:{ 'circle-color':['get','color'], 'circle-radius':['case',['get','you'],12,9.5],
+              'circle-opacity':0.55, 'circle-blur':0.55 } });
     map.addLayer({ id:'dream-core', type:'circle', source:'dreams',
       paint:{ 'circle-color':['get','color'],
-              'circle-radius':['case', ['get','you'], 8, 6.5],
-              'circle-stroke-color':'#ffffff', 'circle-stroke-width':2 } });
-    map.on('click', 'dream-core', (e) => {
+              'circle-radius':['case', ['get','you'], 7, 5.5],
+              'circle-stroke-color':'#ffffff', 'circle-stroke-width':1.3, 'circle-stroke-opacity':0.85 } });
+    map.addLayer({ id:'dream-hot', type:'circle', source:'dreams',
+      paint:{ 'circle-color':'#ffffff', 'circle-radius':['case',['get','you'],2.6,2], 'circle-opacity':0.9 } });
+
+    const openPopup = (e) => {
       const f = e.features && e.features[0]; if (!f) return;
       const p = f.properties;
       let html = p.isFocus ? '<b>You</b>'
@@ -202,19 +208,28 @@ ${token
           + (p.title ? '<br><span style="color:#9d93bd">@' + p.label + '</span>' : '')
           + (p.mood ? '<br><span style="color:#c4b5fd">✨ ' + p.mood + '</span>' : '');
       if (p.id) html += '<div class="open-btn" onclick="openDream(\\'' + p.id + '\\')">View dream →</div>';
-      new GL.Popup({ offset:12, closeButton:false }).setLngLat(f.geometry.coordinates).setHTML(html).addTo(map);
+      new GL.Popup({ offset:14, closeButton:false }).setLngLat(f.geometry.coordinates).setHTML(html).addTo(map);
+    };
+    // Bind to the glow too, so the whole orb is an easy tap target (esp. mobile).
+    ['dream-core','dream-glow'].forEach((id) => {
+      map.on('click', id, openPopup);
+      map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
+      map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
     });
-    map.on('mouseenter', 'dream-core', () => { map.getCanvas().style.cursor = 'pointer'; });
-    map.on('mouseleave', 'dream-core', () => { map.getCanvas().style.cursor = ''; });
   }
 
-  // breathing pulse, animated in-GL so it stays glued to the globe
+  // In-GL animation (stays glued to the globe): an expanding ping ring + a
+  // gentle twinkle on the hot centre, so the field of dots feels alive.
   (function pulse(){
-    const t = (Date.now() % 2200) / 2200;
+    const t = (Date.now() % 2600) / 2600;
+    const tw = 0.72 + 0.28 * Math.sin(Date.now() / 480);
     try {
       if (map.getLayer && map.getLayer('dream-pulse')) {
-        map.setPaintProperty('dream-pulse', 'circle-radius', 7 + t * 18);
-        map.setPaintProperty('dream-pulse', 'circle-opacity', 0.42 * (1 - t));
+        map.setPaintProperty('dream-pulse', 'circle-radius', 6 + t * 20);
+        map.setPaintProperty('dream-pulse', 'circle-stroke-opacity', 0.55 * (1 - t));
+      }
+      if (map.getLayer && map.getLayer('dream-hot')) {
+        map.setPaintProperty('dream-hot', 'circle-opacity', tw);
       }
     } catch(e){}
     requestAnimationFrame(pulse);

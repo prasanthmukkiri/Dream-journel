@@ -220,8 +220,10 @@ async function getPeriodTop(periodKey, userId) {
       status: meta.status,
     },
     editorial: meta.editorial || null,
-    entries: rows.map((r) => ({
-      rank: r.rank,
+    // Renumber contiguously: deleted dreams cascade out of top_dream_entries,
+    // which would otherwise leave rank holes (#2, #4…) in the showcase.
+    entries: rows.map((r, i) => ({
+      rank: i + 1,
       likes: Number(r.likes || 0),
       comments: Number(r.comments || 0),
       shares: Number(r.shares || 0),

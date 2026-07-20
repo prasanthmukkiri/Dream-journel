@@ -2,8 +2,13 @@
 
 /* Global scale-down. The app is px-based, so instead of hand-tuning hundreds of
    sizes we render the whole thing ~12% smaller with zoom (which reflows layout,
-   unlike transform: scale) — everything reads tighter and more fits on screen. */
-#root { zoom: 0.88; }
+   unlike transform: scale) — everything reads tighter and more fits on screen.
+   IMPORTANT: zoom scales rendered lengths, so a plain `100vh` inside #root
+   paints at only 88% of the window and leaves a dead band below. Every
+   viewport-height rule must use --vhx / --dvhx (pre-divided by the zoom);
+   pixel offsets in calc() stay as-is because they're scaled like everything else. */
+:root { --zoom: 0.88; --vhx: calc(100vh / 0.88); --dvhx: calc(100dvh / 0.88); }
+#root { zoom: var(--zoom); }
 
 :root {
   --bg: #07060f;
@@ -20,7 +25,7 @@
   --text: #f5f3ff;
   --text-dim: #cdc6e8;
   --subtitle: #9d93bd;
-  --muted: #6c648c;
+  --muted: #837a9f; /* AA-compliant on --bg (≈5.0:1); was #6c648c (3.68, failed AA) */
   --card: rgba(255, 255, 255, 0.045);
   --card-solid: #0e0a1f;
   --surface: rgba(255, 255, 255, 0.06);
@@ -85,18 +90,19 @@ button { font-family: inherit; cursor: pointer; }
 .input:focus { border-color: var(--border-bright); }
 .input::placeholder { color: var(--muted); }
 .label { display: block; font-size: 12px; font-weight: 800; letter-spacing: 1px; color: var(--subtitle); margin: 16px 0 7px; text-transform: uppercase; }
+.label-opt { text-transform: none; letter-spacing: 0; font-weight: 600; color: var(--muted); }
 
 .brand-word { font-weight: 900; letter-spacing: 4px; background: var(--grad-brand); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
 .spinner { width: 22px; height: 22px; border: 2.5px solid rgba(255,255,255,.2); border-top-color: #fff; border-radius: 50%; animation: spin .7s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .muted { color: var(--muted); }
 .dim { color: var(--subtitle); }
-.full-center { min-height: 100vh; display: grid; place-items: center; }
+.full-center { min-height: var(--vhx); display: grid; place-items: center; }
 
 /* ── App shell (desktop) ─────────────────────────────── */
-.shell { display: flex; min-height: 100vh; }
+.shell { display: flex; min-height: var(--vhx); }
 .sidebar {
-  width: var(--sidebar-w); flex-shrink: 0; position: sticky; top: 0; height: 100vh;
+  width: var(--sidebar-w); flex-shrink: 0; position: sticky; top: 0; height: var(--vhx);
   display: flex; flex-direction: column; padding: 16px 16px 12px; overflow: hidden;
   border-right: 1px solid var(--hairline); background: rgba(11, 10, 24, 0.6); backdrop-filter: blur(12px);
 }
@@ -152,7 +158,7 @@ button { font-family: inherit; cursor: pointer; }
 .state { display: grid; place-items: center; gap: 12px; padding: 80px 20px; text-align: center; color: var(--subtitle); }
 
 /* ── Auth ────────────────────────────────────────────── */
-.auth { min-height: 100vh; display: grid; grid-template-columns: 1.1fr 1fr; }
+.auth { min-height: var(--vhx); display: grid; grid-template-columns: 1.1fr 1fr; }
 .auth-hero { position: relative; overflow: hidden; padding: 60px; display: flex; flex-direction: column; justify-content: center; }
 .auth-hero h1 { font-size: clamp(34px, 4.5vw, 56px); line-height: 1.05; margin: 0 0 18px; letter-spacing: -1px; }
 .auth-hero p { color: var(--text-dim); font-size: 18px; max-width: 42ch; line-height: 1.6; }
@@ -416,12 +422,13 @@ input[type="date"].input { cursor: pointer; }
 .dd-pill { display: inline-flex; align-items: center; gap: 6px; background: var(--surface); border: 1px solid var(--hairline); border-radius: 999px; padding: 8px 15px; font-size: 13px; font-weight: 700; color: var(--text-dim); }
 button.dd-pill:hover { border-color: var(--border-bright); color: #fff; }
 
-.dd-comment-box { display: flex; gap: 8px; margin: 18px 0 6px; }
+.dd-composer { margin: 18px 0 14px; }
+.dd-comment-box { display: flex; gap: 8px; }
 .dd-comment-box .input { flex: 1; }
-.dd-anon-toggle { flex-shrink: 0; width: 46px; border-radius: 12px; border: 1px solid var(--hairline); background: var(--surface); font-size: 17px; }
-.dd-anon-toggle:hover { border-color: var(--border); }
-.dd-anon-toggle.on { background: rgba(34,211,238,.16); border-color: rgba(34,211,238,.5); }
-.dd-anon-note { color: var(--cyan); font-size: 12.5px; margin: 0 0 12px; }
+.dd-post { flex-shrink: 0; min-width: 88px; font-weight: 800; }
+.dd-anon-toggle { display: inline-flex; align-items: center; gap: 7px; margin-top: 8px; padding: 7px 13px; border-radius: 999px; border: 1px solid var(--hairline); background: var(--surface); color: var(--text-dim); font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.dd-anon-toggle:hover { border-color: var(--border-bright); color: #fff; }
+.dd-anon-toggle.on { background: rgba(34,211,238,.14); border-color: rgba(34,211,238,.5); color: var(--cyan); }
 .dd-comments { }
 .dd-comments-head { color: var(--subtitle); font-size: 12px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; margin: 10px 0 12px; }
 .dd-empty { color: var(--muted); font-size: 14px; padding: 20px 0; text-align: center; }
@@ -616,7 +623,7 @@ button.rc-act:hover { border-color: var(--border-bright); color: #fff; }
 .req-decline { padding: 8px 16px; }
 
 /* ── Chat ────────────────────────────────────────────────── */
-.chat { display: flex; flex-direction: column; height: calc(100vh - 110px); height: calc(100dvh - 110px); max-width: 720px; margin: -8px auto 0; }
+.chat { display: flex; flex-direction: column; height: calc(var(--vhx) - 110px); height: calc(var(--dvhx) - 110px); max-width: 720px; margin: -8px auto 0; }
 .chat-head { display: flex; align-items: center; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--hairline); }
 .chat-av { width: 42px; height: 42px; border-radius: 50%; object-fit: cover; }
 .chat-peer { flex: 1; min-width: 0; }
@@ -631,7 +638,20 @@ button.rc-act:hover { border-color: var(--border-bright); color: #fff; }
 .chat-menu button:hover { background: var(--surface); }
 .chat-menu button.danger { color: #f87171; }
 
-.chat-body { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding: 16px 4px; }
+.chat-body { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: 16px 4px; }
+/* Bottom-anchor the thread: a flexible spacer above the messages pushes a short
+   conversation down beside the composer (justify-content:flex-end would break
+   scrolling once the thread overflows — this spacer approach doesn't). */
+.chat-body::before { content: ''; flex: 1 0 auto; }
+.chat-day { display: flex; align-items: center; gap: 12px; margin: 14px 0 8px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .4px; }
+.chat-day::before, .chat-day::after { content: ''; flex: 1; height: 1px; background: var(--hairline); }
+.bubble-row.group-start { margin-top: 10px; }
+.bubble-col { display: flex; flex-direction: column; max-width: 74%; }
+.bubble-row.mine .bubble-col { align-items: flex-end; }
+.bubble-col .bubble { max-width: 100%; }
+.bubble-meta { font-size: 10.5px; color: var(--muted); margin: 3px 6px 0; }
+.bubble-meta.mine { text-align: right; }
+.bubble.no-tail { border-radius: 18px; }
 .chat-empty { margin: auto; display: grid; place-items: center; gap: 6px; text-align: center; }
 .chat-empty-av { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; margin-bottom: 6px; }
 .chat-empty-name { font-weight: 800; font-size: 18px; }
@@ -639,7 +659,10 @@ button.rc-act:hover { border-color: var(--border-bright); color: #fff; }
 .bubble-row.mine { justify-content: flex-end; }
 .bubble-row.theirs { justify-content: flex-start; }
 .bubble { position: relative; max-width: 74%; padding: 10px 14px; border-radius: 18px; font-size: 14.5px; line-height: 1.4; word-break: break-word; }
-.bubble.mine { background: var(--grad-cta); color: #fff; border-bottom-right-radius: 5px; }
+/* Fixed close-hue gradient (matches the Android app) — the old full violet→pink
+   CTA gradient was sampled across each bubble's own width, so narrow bubbles
+   rendered purple and wide ones pink, looking like two different colors. */
+.bubble.mine { background: linear-gradient(135deg, #7c3aed, #9333ea); color: #fff; border-bottom-right-radius: 5px; }
 .bubble.theirs { background: var(--surface-hi); color: var(--text); border-bottom-left-radius: 5px; }
 .bubble.pending { opacity: .6; }
 .bubble-unsend { position: absolute; top: -8px; left: -8px; width: 20px; height: 20px; border-radius: 50%; background: var(--card-solid); border: 1px solid var(--border); color: var(--subtitle); font-size: 10px; opacity: 0; transition: opacity .15s ease; }
@@ -681,10 +704,17 @@ button.rc-act:hover { border-color: var(--border-bright); color: #fff; }
 .cd-visual-lbl { font-size: 13px; font-weight: 800; }
 .cd-visual-cost { font-size: 11px; color: var(--subtitle); }
 .cd-visual.on .cd-visual-cost { color: var(--accent); }
-.cd-options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
-.cd-opt { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; text-align: left; padding: 13px 15px; border-radius: 14px; background: var(--surface); border: 1px solid var(--hairline); font-weight: 800; font-size: 14px; }
-.cd-opt.on { border-color: var(--border-bright); background: rgba(139,92,246,.14); }
-.cd-opt-sub { font-size: 11px; font-weight: 500; color: var(--subtitle); }
+/* Visibility picker — 3 mutually-exclusive options (mirrors the app) */
+.cd-viscol { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.cd-visopt { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 13px 15px; border-radius: 14px; background: var(--surface); border: 1px solid var(--hairline); }
+.cd-visopt:hover { border-color: var(--border); }
+.cd-visopt.on { background: rgba(255,255,255,.05); }
+.cd-visopt-body { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cd-visopt-title { font-weight: 800; font-size: 14px; color: var(--text-dim); }
+.cd-visopt.on .cd-visopt-title, .cd-mapopt.on .cd-visopt-title { color: #fff; }
+.cd-visopt-sub { font-size: 11.5px; font-weight: 500; color: var(--subtitle); }
+.cd-mapopt { display: flex; align-items: center; gap: 12px; padding: 13px 15px; border-radius: 14px; background: var(--surface); border: 1px solid var(--hairline); margin-top: 10px; }
+.cd-mapopt.on { border-color: rgba(52,211,153,.4); }
 .cd-generating { display: grid; place-items: center; text-align: center; gap: 8px; padding: 80px 20px; }
 .cd-generating h2 { font-size: 22px; font-weight: 900; margin: 8px 0 0; }
 .cd-orb { width: 90px; height: 90px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #a78bfa, #7c3aed 45%, #4c1d95 75%); box-shadow: 0 0 60px rgba(139,92,246,.7); animation: orb 1.6s ease-in-out infinite; }
@@ -706,11 +736,12 @@ button.rc-act:hover { border-color: var(--border-bright); color: #fff; }
 .coin-balance-ico { font-size: 34px; }
 .coin-balance-lbl { color: var(--subtitle); font-size: 12px; font-weight: 700; }
 .coin-balance-val { font-size: 24px; font-weight: 900; }
-.coin-packs { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.coin-packs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
 .coin-pack { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 20px 14px; border-radius: 18px; background: var(--card); border: 1px solid var(--border); }
 .coin-pack:hover { border-color: var(--border-bright); }
 .coin-pack-amt { font-size: 22px; font-weight: 900; }
-.coin-pack-lbl { color: var(--subtitle); font-size: 12px; margin-bottom: 10px; }
+.coin-pack-lbl { color: var(--subtitle); font-size: 12px; margin-bottom: 6px; }
+.coin-pack-per { color: var(--muted); font-size: 11px; font-weight: 700; margin-bottom: 10px; }
 .coin-buy { width: 100%; }
 .txn-list { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 0 14px; }
 .txn-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--hairline); }
@@ -767,7 +798,11 @@ button.rc-act:hover { border-color: var(--border-bright); color: #fff; }
 .editp-head .page-title { font-size: 18px !important; }
 
 /* Feed cards */
-.feed { max-width: 660px; }
+/* Wider column on desktop so 1440px+ screens don't show huge empty gutters;
+   the header row is bound to the column with a hairline so the sort controls
+   read as part of the feed, not floating page chrome. */
+.feed { max-width: 750px; }
+.feed-head { align-items: center; padding-bottom: 14px; border-bottom: 1px solid var(--hairline); margin-bottom: 18px; }
 .feed-list { gap: 10px; }
 .rc { padding: 12px 14px; border-radius: 12px; }
 .rc-head { font-size: 11.5px; margin-bottom: 7px; }
@@ -878,10 +913,13 @@ button.rc-act:hover { border-color: var(--border-bright); color: #fff; }
   :root { --sidebar-w: 212px; }
   .main-inner { padding: 22px 28px 70px; }
   .page-head { margin-bottom: 16px; }
+  /* Desktop sidebar already shows coins + saved + notifications — hide the
+     profile cover's duplicate quick-action row there. */
+  .pf-topbar { display: none; }
 }
 
 /* ── Customer Support (v2 — messenger-grade) ─────────────── */
-.sup2 { max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; height: calc(100vh - 120px); height: calc(100dvh - 120px); }
+.sup2 { max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; height: calc(var(--vhx) - 120px); height: calc(var(--dvhx) - 120px); }
 .sup2-head { display: flex; align-items: center; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--hairline); }
 .sup2-id { flex: 1; display: flex; align-items: center; gap: 11px; min-width: 0; }
 .sup-orb { width: 42px; height: 42px; border-radius: 50%; background: var(--grad-brand); display: grid; place-items: center; font-size: 19px; flex-shrink: 0; box-shadow: 0 4px 16px rgba(168,85,247,.4); }
@@ -939,7 +977,7 @@ button.rc-act:hover { border-color: var(--border-bright); color: #fff; }
   transition: transform .15s ease;
 }
 .sup-fab:hover { transform: scale(1.08); }
-@media (max-width: 900px) { .sup-fab { bottom: 86px; right: 16px; width: 46px; height: 46px; font-size: 19px; } .sup2 { height: calc(100dvh - 150px); } }
+@media (max-width: 900px) { .sup-fab { bottom: 86px; right: 16px; width: 46px; height: 46px; font-size: 19px; } .sup2 { height: calc(var(--dvhx) - 150px); } }
 
 /* ── Dream Calendar (profile: month boxes) ───────────────── */
 .pf-months { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
@@ -1021,7 +1059,7 @@ button.rc-act:hover { border-color: var(--border-bright); color: #fff; }
   .pf-journal { grid-template-columns: 1fr; }
   .match-grid { grid-template-columns: 1fr; }
   .pf-cover { border-radius: 0 0 20px 20px; margin: -16px -14px 0; }
-  .chat { height: calc(100vh - 70px); height: calc(100dvh - 70px); margin-top: 0; }
+  .chat { height: calc(var(--vhx) - 70px); height: calc(var(--dvhx) - 70px); margin-top: 0; }
 
   .tabbar {
     display: flex; position: fixed; bottom: 0; left: 0; right: 0; z-index: 40; height: 66px;
@@ -1039,7 +1077,6 @@ button.rc-act:hover { border-color: var(--border-bright); color: #fff; }
 @media (max-width: 560px) {
   .page-title { font-size: 24px; }
   .cd-visuals { gap: 8px; }
-  .cd-options { grid-template-columns: 1fr; }
   .btn, .sort, .pill { -webkit-tap-highlight-color: transparent; }
 }
 @media (max-width: 560px) {
@@ -1054,3 +1091,18 @@ button.rc-act:hover { border-color: var(--border-bright); color: #fff; }
 .coin-pack-badge { position: absolute; top: -9px; left: 50%; transform: translateX(-50%); background: linear-gradient(90deg,#7c3aed,#ec4899); color: #fff; font-size: 9px; font-weight: 800; letter-spacing: 0.5px; padding: 3px 9px; border-radius: 20px; white-space: nowrap; }
 .coin-pack-name { font-size: 12px; font-weight: 700; color: var(--accent, #a78bfa); margin-bottom: 2px; }
 .coin-pack-was { font-size: 12px; color: #9ca3af; text-decoration: line-through; margin-bottom: 4px; }
+
+/* ═══ Icon system (lucide) — geometry & alignment ═══════════════════════════
+   SVG icons align differently from the emoji glyphs they replaced: containers
+   become flex-centered, and buttons that mix an icon with a label get a gap. */
+.nav-ico, .tab-ico, .coins-pill-ico, .coins-pill-add, .txn-ico, .set-ico,
+.msg-special-ico, .adm-navico, .adm-search-ico, .cd-visual-ico,
+.coin-balance-ico { display: inline-flex; align-items: center; justify-content: center; }
+.rc-act, .dd-pill, .sort, .feed-search-btn, .topbar-bell, .sup-fab, .pass-eye,
+.chat-send { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.rc-vote button { display: inline-flex; align-items: center; justify-content: center; }
+.nav-item, .tab { }
+.sup-fab { gap: 0; }
+.state > div:first-child { color: var(--muted); display: flex; justify-content: center; }
+.top-badge { display: inline-flex; align-items: center; gap: 6px; }
+.top-stats span { display: inline-flex; align-items: center; gap: 4px; }

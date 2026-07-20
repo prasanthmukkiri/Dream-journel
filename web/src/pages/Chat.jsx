@@ -1,9 +1,42 @@
-import React, { useEffect, useState, useRef, useCallback } from 'react';
+import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { api } from '../lib/api';
 import { onSocket, emitSocket } from '../lib/socket';
 
 const timeShort = (d) => new Date(d).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+// "Today" / "Yesterday" / "Mon, Jul 14" (+ year when it isn't this year)
+const dayLabel = (d) => {
+  const dt = new Date(d), now = new Date();
+  const yd = new Date(now); yd.setDate(now.getDate() - 1);
+  if (dt.toDateString() === now.toDateString()) return 'Today';
+  if (dt.toDateString() === yd.toDateString()) return 'Yesterday';
+  const opts = { weekday: 'short', month: 'short', day: 'numeric' };
+  if (dt.getFullYear() !== now.getFullYear()) opts.year = 'numeric';
+  return dt.toLocaleDateString(undefined, opts);
+};
+
+// Messenger-style timeline: date dividers between days, and consecutive
+// messages from the same side within 5 minutes collapse into a group — tight
+// spacing, one timestamp under the group's last bubble.
+const GROUP_MS = 5 * 60 * 1000;
+const buildTimeline = (messages) => {
+  const rows = [];
+  messages.forEach((m, i) => {
+    const prev = messages[i - 1], next = messages[i + 1];
+    if (!prev || dayLabel(prev.created_at) !== dayLabel(m.created_at)) {
+      rows.push({ type: 'day', key: 'day-' + m.id, label: dayLabel(m.created_at) });
+    }
+    const sameAsPrev = prev && prev.is_mine === m.is_mine
+      && dayLabel(prev.created_at) === dayLabel(m.created_at)
+      && (new Date(m.created_at) - new Date(prev.created_at)) < GROUP_MS;
+    const sameAsNext = next && next.is_mine === m.is_mine
+      && dayLabel(next.created_at) === dayLabel(m.created_at)
+      && (new Date(next.created_at) - new Date(m.created_at)) < GROUP_MS;
+    rows.push({ type: 'msg', key: m.id, m, groupStart: !sameAsPrev, groupEnd: !sameAsNext });
+  });
+  return rows;
+};
 
 export default function Chat() {
   const { id } = useParams();
@@ -128,6 +161,7 @@ export default function Chat() {
   };
 
   const avatar = peer.avatar || `https://api.dicebear.com/7.x/thumbs/png?seed=${peer.username || id}`;
+  const timeline = useMemo(() => buildTimeline(messages), [messages]);
 
   return (
     <div className="chat">
@@ -167,13 +201,24 @@ export default function Chat() {
             <div className="dim" style={{ fontSize: 13 }}>Say hello to start the conversation 👋</div>
           </div>
         ) : (
-          messages.map((m) => (
-            <div key={m.id} className={'bubble-row ' + (m.is_mine ? 'mine' : 'theirs')}>
-              <div className={'bubble ' + (m.is_mine ? 'mine' : 'theirs') + (m.pending ? ' pending' : '')} title={timeShort(m.created_at)}>
-                {m.content}
-                {m.is_mine && !m.pending ? <button className="bubble-unsend" title="Unsend" onClick={() => unsend(m)}>✕</button> : null}
+          timeline.map((row) => (
+            row.type === 'day' ? (
+              <div key={row.key} className="chat-day"><span>{row.label}</span></div>
+            ) : (
+              <div key={row.key} className={'bubble-row ' + (row.m.is_mine ? 'mine' : 'theirs') + (row.groupStart ? ' group-start' : '')}>
+                <div className="bubble-col">
+                  <div className={'bubble ' + (row.m.is_mine ? 'mine' : 'theirs') + (row.m.pending ? ' pending' : '') + (row.groupEnd ? '' : ' no-tail')}>
+                    {row.m.content}
+                    {row.m.is_mine && !row.m.pending ? <button className="bubble-unsend" title="Unsend" onClick={() => unsend(row.m)}>✕</button> : null}
+                  </div>
+                  {row.groupEnd ? (
+                    <div className={'bubble-meta ' + (row.m.is_mine ? 'mine' : 'theirs')}>
+                      {timeShort(row.m.created_at)}{row.m.is_mine ? (row.m.pending ? ' · sending…' : ' ✓') : ''}
+                    </div>
+                  ) : null}
+                </div>
               </div>
-            </div>
+            )
           ))
         )}
         {typing ? <div className="bubble-row theirs"><div className="bubble theirs typing"><span></span><span></span><span></span></div></div> : null}

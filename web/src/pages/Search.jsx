@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Search as SearchIcon } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import DreamCard from '../components/DreamCard.jsx';
@@ -52,7 +53,7 @@ export default function Search() {
       {loading ? (
         <div className="state"><div className="spinner" /></div>
       ) : q.trim().length < 1 ? (
-        <div className="state"><div style={{ fontSize: 40 }}>🔍</div><div className="dim">Find people who dream like you, or search dreams by symbol, mood or words.</div></div>
+        <div className="state"><div><SearchIcon size={40} strokeWidth={1.5} /></div><div className="dim">Find people who dream like you, or search dreams by symbol, mood or words.</div></div>
       ) : results.length === 0 ? (
         <div className="state"><div style={{ fontSize: 40 }}>🌘</div><div>No {tab} found for “{q.trim()}”.</div></div>
       ) : tab === 'users' ? (

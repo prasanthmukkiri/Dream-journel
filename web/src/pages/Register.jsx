@@ -91,7 +91,6 @@ export default function Register() {
     if (!emailVerified) errs.email = 'Please verify your email';
     if (password.length < 8) errs.password = 'Minimum 8 characters';
     if (password !== confirmPass) errs.confirmPass = 'Passwords do not match';
-    if (!phone.trim()) errs.phone = 'Required';
     if (Object.keys(errs).length) { setErrors(errs); return; }
     setErrors({});
     setStep(2);
@@ -118,7 +117,7 @@ export default function Register() {
         fullName: fullName.trim(),
         email: email.trim().toLowerCase(),
         password,
-        phone: `${phoneCode}${phone}`,
+        phone: phone.trim() ? `${phoneCode}${phone.trim()}` : '',
         username: username.trim().toLowerCase(),
         dob, // input[type=date] already gives YYYY-MM-DD
         country,
@@ -215,7 +214,7 @@ export default function Register() {
               <input className={'input' + (errors.confirmPass ? ' input-err' : '')} type={showPass ? 'text' : 'password'} autoComplete="new-password" placeholder="Re-enter password" value={confirmPass} onChange={(e) => setConfirmPass(e.target.value)} />
               {errors.confirmPass ? <div className="field-err">{errors.confirmPass}</div> : null}
 
-              <label className="label">Mobile number</label>
+              <label className="label">Mobile number <span className="label-opt">(optional)</span></label>
               <div className="phone-row">
                 <select className="input select code-select" value={phoneCode} onChange={(e) => setPhoneCode(e.target.value)}>
                   {COUNTRIES.map((c) => (

@@ -15,7 +15,7 @@ const fmt = (n) => {
 };
 
 // Self-contained, optimistic, with rollback. Reused for posts and comments.
-export default function VoteControl({ targetId, targetType, score: initScore = 0, myVote: initVote = 0, layout = 'vertical', onChange }) {
+export default function VoteControl({ targetId, targetType, score: initScore = 0, myVote: initVote = 0, layout = 'vertical', onChange, hideZero = false }) {
   const [score, setScore] = useState(initScore);
   const [my, setMy] = useState(initVote);
   useEffect(() => { setScore(initScore); setMy(initVote); }, [initScore, initVote, targetId]);
@@ -44,7 +44,7 @@ export default function VoteControl({ targetId, targetType, score: initScore = 0
       <TouchableOpacity onPress={() => doVote(1)} hitSlop={8} activeOpacity={0.7}>
         <Ionicons name={my === 1 ? 'arrow-up-circle' : 'arrow-up-circle-outline'} size={iconSize} color={my === 1 ? UP : colors.subtitle} />
       </TouchableOpacity>
-      <Text style={[s.score, horizontal && { marginHorizontal: 6 }, my === 1 && { color: UP }, my === -1 && { color: DOWN }]}>{fmt(Math.max(0, score))}</Text>
+      <Text style={[s.score, horizontal && { marginHorizontal: 6 }, my === 1 && { color: UP }, my === -1 && { color: DOWN }]}>{hideZero && Math.max(0, score) === 0 ? '' : fmt(Math.max(0, score))}</Text>
       <TouchableOpacity onPress={() => doVote(-1)} hitSlop={8} activeOpacity={0.7}>
         <Ionicons name={my === -1 ? 'arrow-down-circle' : 'arrow-down-circle-outline'} size={iconSize} color={my === -1 ? DOWN : colors.subtitle} />
       </TouchableOpacity>

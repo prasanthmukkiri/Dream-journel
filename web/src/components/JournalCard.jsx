@@ -36,7 +36,7 @@ export default function JournalCard({ item, onPress, onDelete }) {
         {isText ? (
           <span className="jcard-motif" style={{ transform: `rotate(${ds.rot}deg)` }}>{ds.motif}</span>
         ) : (
-          <img src={item.image_url} alt="" loading="lazy" />
+          <img src={item.thumb_url || item.image_url} alt="" loading="lazy" />
         )}
         {item.video_url ? <span className="jcard-play">▶</span> : null}
       </div>

@@ -76,8 +76,27 @@ export function NotifSkeleton({ count = 6 }) {
   );
 }
 
+// Messages conversation-list loading state — mirrors ConvRow.
+export function ConvSkeleton({ count = 6 }) {
+  return (
+    <View>
+      {repeat(count, (i) => (
+        <View key={i} style={s.cRow}>
+          <Skeleton width={54} height={54} radius={27} />
+          <View style={{ flex: 1, marginLeft: 12 }}>
+            <Skeleton width={'45%'} height={14} radius={6} />
+            <Skeleton width={'75%'} height={11} radius={5} style={{ marginTop: 9 }} />
+          </View>
+          <Skeleton width={30} height={10} radius={5} />
+        </View>
+      ))}
+    </View>
+  );
+}
+
 const s = StyleSheet.create({
   jCard: { flexDirection: 'row', backgroundColor: '#171130', borderRadius: 16, padding: 10, marginBottom: 10, borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
   fCard: { flexDirection: 'row', backgroundColor: '#150f29', borderRadius: 16, padding: 14, marginHorizontal: 12, marginBottom: 10, borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
   nRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14 },
+  cRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12 },
 });

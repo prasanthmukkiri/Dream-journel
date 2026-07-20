@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
+import { Coins, Bookmark } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../auth.jsx';
@@ -95,7 +96,6 @@ export default function Profile() {
   const [user, setUser] = useState(null);
   const [dreams, setDreams] = useState([]);
   const [coins, setCoins] = useState(null);
-  const [unread, setUnread] = useState(0);
   const [filter, setFilter] = useState('all'); // all | public | private
   const [openMonth, setOpenMonth] = useState(null); // 'YYYY-MM' → drill into that month
   const [loading, setLoading] = useState(true);
@@ -114,7 +114,6 @@ export default function Profile() {
     } catch { /* ignore */ }
     try { const d = await api.myDreams(); setDreams(d.dreams || []); } catch { /* ignore */ }
     api.wallet().then((r) => setCoins(r.balance ?? 0)).catch(() => {});
-    api.unreadCount().then((r) => setUnread(r.count || 0)).catch(() => {});
     setLoading(false);
   }, [setAuthUser]);
 
@@ -154,14 +153,13 @@ export default function Profile() {
 
       {/* Cover + floating actions */}
       <div className="pf-cover" style={{ background: `linear-gradient(135deg, ${cover[0]}, ${cover[1]}, ${cover[2]})` }}>
+        {/* Mobile-only quick actions — on desktop the sidebar already provides
+            coins, notifications & saved, so this row is hidden there (no dupes). */}
         <div className="pf-topbar">
           <button className="pf-coins" onClick={() => navigate('/coins')} title="Coins">
-            <span className="pf-coin-ico">🪙</span>{coins == null ? '—' : coins.toLocaleString()}
+            <span className="pf-coin-ico"><Coins size={15} strokeWidth={2.2} /></span>{coins == null ? '—' : coins.toLocaleString()}
           </button>
-          <button className="pf-icon" onClick={() => { setUnread(0); navigate('/notifications'); }} title="Notifications">
-            🔔{unread > 0 ? <span className="pf-bell-badge">{unread > 9 ? '9+' : unread}</span> : null}
-          </button>
-          <button className="pf-icon" onClick={() => navigate('/saved')} title="Saved">🔖</button>
+          <button className="pf-icon" onClick={() => navigate('/saved')} title="Saved"><Bookmark size={17} strokeWidth={2.2} /></button>
         </div>
       </div>
 
@@ -270,7 +268,7 @@ export default function Profile() {
                 <button key={m.key} className="month-card" style={{ '--mc': glow }} onClick={() => setOpenMonth(m.key)}>
                   <div className={'month-collage n' + Math.max(1, Math.min(imgs.length, 4))}>
                     {imgs.length
-                      ? imgs.map((d) => <img key={d.id} src={d.image_url} alt="" loading="lazy" />)
+                      ? imgs.map((d) => <img key={d.id} src={d.thumb_url || d.image_url} alt="" loading="lazy" />)
                       : <Constellation dreams={m.dreams} />}
                     <span className="month-count">🌙 {m.dreams.length}</span>
                   </div>

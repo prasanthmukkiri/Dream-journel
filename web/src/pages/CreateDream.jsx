@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { FileText, Image as ImageIcon, Clapperboard, Globe2, Lock, VenetianMask, MapPin, Mic, Plus, CheckCircle2, Circle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../auth.jsx';
@@ -11,8 +12,9 @@ export default function CreateDream() {
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [visual, setVisual] = useState('image'); // none | image | video
-  const [isPublic, setIsPublic] = useState(true);
-  const [anonymous, setAnonymous] = useState(false);
+  const [visibility, setVisibility] = useState('public'); // public | anonymous | private
+  const isPublic = visibility !== 'private';
+  const anonymous = visibility === 'anonymous';
   const [onMap, setOnMap] = useState(true); // pin this dream on the Dream Map
   const [ai, setAi] = useState(null); // { image:{cost,freeRemaining}, video:{cost} }
   const [busy, setBusy] = useState(false);
@@ -123,7 +125,7 @@ export default function CreateDream() {
           <div className="cd-reveal-actions">
             <button className="btn btn-primary btn-lg" onClick={() => navigate(`/dream/${result.id}`)}>View dream →</button>
             <button className="btn" onClick={shareResult}>↗ Share</button>
-            <button className="btn" onClick={resetForm}>＋ New dream</button>
+            <button className="btn" onClick={resetForm}><Plus size={14} style={{ verticalAlign: -2, marginRight: 5 }} />New dream</button>
           </div>
         </div>
       </div>
@@ -155,37 +157,54 @@ export default function CreateDream() {
 
       <div className="label-row">
         <label className="label" style={{ margin: 0 }}>Your dream</label>
-        {SR ? <button className={'cd-mic' + (listening ? ' on' : '')} onClick={toggleVoice}>{listening ? '● Listening…' : '🎙 Speak'}</button> : null}
+        {SR ? <button className={'cd-mic' + (listening ? ' on' : '')} onClick={toggleVoice}>{listening ? '● Listening…' : <><Mic size={13} style={{ verticalAlign: -2, marginRight: 5 }} />Speak</>}</button> : null}
       </div>
       <textarea className="input cd-story" placeholder="Describe your dream in as much detail as you remember…" value={body} onChange={(e) => setBody(e.target.value)} maxLength={5000} />
 
       <label className="label">AI visual</label>
       <div className="cd-visuals">
-        {[['none', '📝', 'Text only'], ['image', '🖼️', 'AI Image'], ['video', '🎬', 'Image + Video']].map(([k, ico, lbl]) => (
+        {[['none', FileText, 'Text only'], ['image', ImageIcon, 'AI Image'], ['video', Clapperboard, 'Image + Video']].map(([k, Ico, lbl]) => (
           <button key={k} className={'cd-visual' + (visual === k ? ' on' : '')} onClick={() => setVisual(k)}>
-            <span className="cd-visual-ico">{ico}</span>
+            <span className="cd-visual-ico"><Ico size={22} strokeWidth={1.9} /></span>
             <span className="cd-visual-lbl">{lbl}</span>
             <span className="cd-visual-cost">{visualCost(k)}</span>
           </button>
         ))}
       </div>
 
-      <div className="cd-options">
-        <button className={'cd-opt' + (isPublic ? ' on' : '')} onClick={() => setIsPublic((v) => !v)}>
-          <span>{isPublic ? '🌐 Public' : '🔒 Private'}</span>
-          <span className="cd-opt-sub">{isPublic ? 'Shown in the feed & matching' : 'Only in your journal'}</span>
-        </button>
-        <button className={'cd-opt' + (anonymous ? ' on' : '')} onClick={() => setAnonymous((v) => !v)}>
-          <span>{anonymous ? '🕶 Anonymous' : '👤 As yourself'}</span>
-          <span className="cd-opt-sub">{anonymous ? 'Your name & avatar stay hidden' : 'Posted under your username'}</span>
-        </button>
-        {isPublic && !anonymous ? (
-          <button className={'cd-opt' + (onMap ? ' on' : '')} onClick={() => setOnMap((v) => !v)} style={{ gridColumn: '1 / -1' }}>
-            <span>{onMap ? '📍 Pinned on the Dream Map' : '📍 Not on the map'}</span>
-            <span className="cd-opt-sub">{onMap ? 'A colorful dot at your location — matches connect with lightning' : 'Your dream won’t appear on the globe'}</span>
-          </button>
-        ) : null}
+      <label className="label">Who can see this</label>
+      <div className="cd-viscol">
+        {[
+          { key: 'public', Icon: Globe2, accent: '#a855f7', title: 'Post publicly', sub: 'Shared to d/Dreams with your name' },
+          { key: 'anonymous', Icon: VenetianMask, accent: '#22d3ee', title: 'Post anonymously', sub: "Public, but nobody sees it's you" },
+          { key: 'private', Icon: Lock, accent: '#f59e0b', title: 'Save to profile', sub: 'Private — only you' },
+        ].map(({ key, Icon, accent, title, sub }) => {
+          const on = visibility === key;
+          return (
+            <button type="button" key={key} className={'cd-visopt' + (on ? ' on' : '')} style={on ? { borderColor: accent } : undefined} onClick={() => setVisibility(key)}>
+              <Icon size={19} strokeWidth={2} style={{ color: on ? accent : 'var(--subtitle)', flexShrink: 0 }} />
+              <span className="cd-visopt-body">
+                <span className="cd-visopt-title">{title}</span>
+                <span className="cd-visopt-sub">{sub}</span>
+              </span>
+              {on
+                ? <CheckCircle2 size={19} style={{ color: accent, flexShrink: 0 }} />
+                : <Circle size={19} style={{ color: 'var(--muted)', flexShrink: 0 }} />}
+            </button>
+          );
+        })}
       </div>
+
+      {visibility === 'public' ? (
+        <div className={'cd-mapopt' + (onMap ? ' on' : '')}>
+          <MapPin size={18} strokeWidth={2} style={{ color: onMap ? '#34d399' : 'var(--subtitle)', flexShrink: 0 }} />
+          <span className="cd-visopt-body">
+            <span className="cd-visopt-title">Pin on the Dream Map</span>
+            <span className="cd-visopt-sub">A colorful dot at your location — matches connect with lightning</span>
+          </span>
+          <button type="button" className={'switch' + (onMap ? ' on' : '')} onClick={() => setOnMap((v) => !v)} role="switch" aria-checked={onMap}><span className="switch-knob" /></button>
+        </div>
+      ) : null}
 
       {err ? (
         <div className="auth-err" style={{ marginTop: 16 }}>

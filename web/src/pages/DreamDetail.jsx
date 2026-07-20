@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
+import { MessageCircle, Share2, Moon, ChevronUp, ChevronDown, Lock, Globe2, VenetianMask } from 'lucide-react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../auth.jsx';
@@ -27,9 +28,9 @@ function CommentItem({ c, replies, onVote, onReport, onReply, anon }) {
         <div className="dd-c-text">{c.body}</div>
         <div className="dd-c-actions">
           <div className="dd-c-vote">
-            <button className={c.my_vote === 1 ? 'on-up' : ''} onClick={() => onVote(c.id, 1)}>▲</button>
-            <span>{Math.max(0, c.score || 0)}</span>
-            <button className={c.my_vote === -1 ? 'on-down' : ''} onClick={() => onVote(c.id, -1)}>▼</button>
+            <button className={c.my_vote === 1 ? 'on-up' : ''} onClick={() => onVote(c.id, 1)}><ChevronUp size={14} strokeWidth={2.6} /></button>
+            <span>{Math.max(0, c.score || 0) || ''}</span>
+            <button className={c.my_vote === -1 ? 'on-down' : ''} onClick={() => onVote(c.id, -1)}><ChevronDown size={14} strokeWidth={2.6} /></button>
           </div>
           <button className="dd-c-link" onClick={() => setOpen((o) => !o)}>Reply</button>
           <button className="dd-c-link" onClick={() => onReport(c.id)}>Report</button>
@@ -54,9 +55,9 @@ function CommentItem({ c, replies, onVote, onReport, onReply, anon }) {
                   <div className="dd-c-text">{r.body}</div>
                   <div className="dd-c-actions">
                     <div className="dd-c-vote">
-                      <button className={r.my_vote === 1 ? 'on-up' : ''} onClick={() => onVote(r.id, 1)}>▲</button>
-                      <span>{Math.max(0, r.score || 0)}</span>
-                      <button className={r.my_vote === -1 ? 'on-down' : ''} onClick={() => onVote(r.id, -1)}>▼</button>
+                      <button className={r.my_vote === 1 ? 'on-up' : ''} onClick={() => onVote(r.id, 1)}><ChevronUp size={14} strokeWidth={2.6} /></button>
+                      <span>{Math.max(0, r.score || 0) || ''}</span>
+                      <button className={r.my_vote === -1 ? 'on-down' : ''} onClick={() => onVote(r.id, -1)}><ChevronDown size={14} strokeWidth={2.6} /></button>
                     </div>
                     <button className="dd-c-link" onClick={() => onReport(r.id)}>Report</button>
                   </div>
@@ -224,29 +225,33 @@ export default function DreamDetail() {
 
         <div className="dd-actionbar">
           <div className="dd-votes">
-            <button className={'dd-vote' + (post.my_vote === 1 ? ' up' : '')} onClick={() => vote(1)}>▲</button>
+            <button className={'dd-vote' + (post.my_vote === 1 ? ' up' : '')} onClick={() => vote(1)}><ChevronUp size={14} strokeWidth={2.6} /></button>
             <span className="dd-score">{Math.max(0, post.score || 0)}</span>
-            <button className={'dd-vote' + (post.my_vote === -1 ? ' down' : '')} onClick={() => vote(-1)}>▼</button>
+            <button className={'dd-vote' + (post.my_vote === -1 ? ' down' : '')} onClick={() => vote(-1)}><ChevronDown size={14} strokeWidth={2.6} /></button>
           </div>
-          <span className="dd-pill">💬 {post.comment_count || 0}</span>
-          <button className={'dd-pill btn-like' + (dreamt.on ? ' on' : '')} onClick={dreamtToo} title="I dreamt this too">🌙 {dreamt.count != null ? dreamt.count : 'Me too'}</button>
-          <button className="dd-pill btn-like" onClick={share}>↗ Share</button>
+          <span className="dd-pill"><MessageCircle size={14} strokeWidth={2.2} /> {post.comment_count || 0}</span>
+          <button className={'dd-pill btn-like' + (dreamt.on ? ' on' : '')} onClick={dreamtToo} title="I dreamt this too"><Moon size={14} strokeWidth={2.2} /> {dreamt.count != null ? dreamt.count : 'Me too'}</button>
+          <button className="dd-pill btn-like" onClick={share}><Share2 size={14} strokeWidth={2.2} /> Share</button>
         </div>
         {me && post.author_id === me.id && post.is_public === false ? (
           <div className="dd-publish">
-            <span>🔒 This dream is private (only you can see it).</span>
-            <button className="btn btn-primary" onClick={publish}>🌐 Publish to feed</button>
+            <span><Lock size={13} style={{ verticalAlign: -2, marginRight: 5 }} /> This dream is private (only you can see it).</span>
+            <button className="btn btn-primary" onClick={publish}><Globe2 size={14} style={{ verticalAlign: -2, marginRight: 6 }} /> Publish to feed</button>
           </div>
         ) : null}
       </article>
 
       {/* Comment composer */}
-      <div className="dd-comment-box">
-        <input className="input" placeholder={anon ? 'Comment anonymously…' : 'Add a comment…'} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') submitTopLevel(); }} />
-        <button className={'dd-anon-toggle' + (anon ? ' on' : '')} onClick={() => setAnon((a) => !a)} title="Post anonymously">🕶</button>
-        <button className="btn btn-primary" onClick={submitTopLevel} disabled={posting || !text.trim()}>{posting ? <span className="spinner" /> : 'Post'}</button>
+      <div className="dd-composer">
+        <div className="dd-comment-box">
+          <input className="input" placeholder={anon ? 'Comment anonymously…' : 'Add a comment…'} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') submitTopLevel(); }} />
+          <button className="btn btn-primary dd-post" onClick={submitTopLevel} disabled={posting || !text.trim()}>{posting ? <span className="spinner" /> : 'Post'}</button>
+        </div>
+        <button className={'dd-anon-toggle' + (anon ? ' on' : '')} onClick={() => setAnon((a) => !a)} aria-pressed={anon}>
+          <VenetianMask size={14} strokeWidth={2} />
+          {anon ? 'Posting anonymously — name & avatar hidden' : 'Post anonymously'}
+        </button>
       </div>
-      {anon ? <div className="dd-anon-note">🕶 Your comment will be posted anonymously — your name and avatar stay hidden.</div> : null}
 
       <div className="dd-comments">
         <div className="dd-comments-head">{comments.length} {comments.length === 1 ? 'comment' : 'comments'}</div>

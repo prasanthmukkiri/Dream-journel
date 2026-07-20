@@ -69,10 +69,10 @@ export default function SettingsScreen({ navigation }) {
 
   const zodiac = getZodiac(user?.dob);
 
-  const doLogout = () => Alert.alert('Logout', 'Are you sure?', [
+  const doLogout = () => Alert.alert('Logout', 'You can sign back in anytime.', [
     { text: 'Cancel', style: 'cancel' },
     {
-      text: 'Logout', style: 'destructive', onPress: async () => {
+      text: 'Logout', style: 'default', onPress: async () => {
         try { await logout(); } catch (_) {}
         disconnectSocket();
         await clearToken(); await AsyncStorage.removeItem('user');
@@ -152,13 +152,6 @@ export default function SettingsScreen({ navigation }) {
         <Section title="ACCOUNT" />
         <View style={s.card}>
           <Row
-            icon="diamond-outline"
-            label="Premium +"
-            sub="Unlimited AI dreams & HD videos"
-            col="#f97316"
-            onPress={() => Alert.alert('Premium+', 'Coming soon!')}
-          />
-          <Row
             icon="lock-closed-outline"
             label="Change Password"
             sub="Reset via an emailed code"
@@ -211,9 +204,14 @@ export default function SettingsScreen({ navigation }) {
           />
         </View>
 
+        <Section title="ACCOUNT ACTIONS" />
+        <View style={s.card}>
+          <Row icon="log-out-outline" label="Logout" onPress={doLogout} />
+        </View>
+
         <Section title="DANGER ZONE" />
         <View style={s.card}>
-          <Row icon="log-out-outline" label="Logout" danger onPress={doLogout} />
+          <Row icon="trash-outline" label="Delete Account" sub="Permanently deletes all your dreams & data" danger onPress={doDelete} />
         </View>
 
         <View style={{ height: 40 }} />

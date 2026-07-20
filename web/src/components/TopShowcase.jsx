@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Trophy, ChevronUp, MessageCircle, Share2 } from 'lucide-react';
 import { api } from '../lib/api';
 
 const GRADS = [
@@ -19,7 +20,7 @@ export function TopEntries({ data, onArchive }) {
   if (entries.length === 0) {
     return (
       <div className="state">
-        <div style={{ fontSize: 40 }}>🏆</div>
+        <div><Trophy size={40} strokeWidth={1.5} /></div>
         <div style={{ fontSize: 18, color: 'var(--text)' }}>Top Dreams are being curated</div>
         <div style={{ maxWidth: 380 }}>The best 5 dreams of this period will appear here once enough dreams are shared.</div>
       </div>
@@ -31,7 +32,7 @@ export function TopEntries({ data, onArchive }) {
     <div className="top-wrap">
       <div className="top-hero">
         <div className="top-hero-row">
-          <div className="top-badge">🏆 TOP DREAMS</div>
+          <div className="top-badge"><Trophy size={13} strokeWidth={2.4} /> TOP DREAMS</div>
           {onArchive ? <button className="top-archive-link" onClick={onArchive}>Past winners ›</button> : null}
         </div>
         {data.period?.label ? <div className="top-period">{data.period.label}{data.period.status === 'final' ? ' · final' : ''}</div> : null}
@@ -41,7 +42,7 @@ export function TopEntries({ data, onArchive }) {
       <div className="top-list">
         {entries.map((e) => {
           const post = e.post || {};
-          const media = post.media_type === 'video' ? (post.image_url || post.video_url) : post.image_url;
+          const media = post.media_type === 'video' ? (post.thumb_url || post.image_url || post.video_url) : (post.thumb_url || post.image_url);
           const grad = gradFor(post.id);
           return (
             <article key={post.id || e.rank} className={'top-entry' + (e.rank === 1 ? ' featured' : '')} onClick={() => open(post)}>
@@ -54,9 +55,9 @@ export function TopEntries({ data, onArchive }) {
                 <h3 className="top-title">{post.title || 'Untitled dream'}</h3>
                 <div className="top-by">{post.is_anonymous ? 'Anonymous' : `u/${post.author}`}</div>
                 <div className="top-stats">
-                  <span title="upvotes">▲ {Math.max(0, e.likes)}</span>
-                  <span title="commenters">💬 {e.comments}</span>
-                  <span title="shares">↗ {e.shares}</span>
+                  <span title="upvotes"><ChevronUp size={13} strokeWidth={2.6} /> {Math.max(0, e.likes)}</span>
+                  <span title="commenters"><MessageCircle size={12} strokeWidth={2.2} /> {e.comments}</span>
+                  <span title="shares"><Share2 size={12} strokeWidth={2.2} /> {e.shares}</span>
                 </div>
                 {e.ai_review ? <p className="top-review">“{e.ai_review}”</p> : null}
               </div>
@@ -84,7 +85,7 @@ export default function TopShowcase() {
   }, []);
 
   if (loading) return <div className="state"><div className="spinner" /><div>Curating the best dreams…</div></div>;
-  if (error) return <div className="state"><div style={{ fontSize: 34 }}>🏆</div><div>Couldn’t load Top Dreams.</div></div>;
+  if (error) return <div className="state"><div><Trophy size={34} strokeWidth={1.5} /></div><div>Couldn’t load Top Dreams.</div></div>;
 
   return <TopEntries data={data} onArchive={() => navigate('/top')} />;
 }

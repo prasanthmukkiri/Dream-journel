@@ -14,8 +14,8 @@
 @keyframes aspin { to { transform: rotate(360deg); } }
 
 /* Layout */
-.adm { display: flex; min-height: 100vh; background: var(--a-bg); }
-.adm-side { width: 244px; flex-shrink: 0; position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; background: var(--a-panel); border-right: 1px solid var(--a-line); padding: 18px 12px; }
+.adm { display: flex; min-height: var(--vhx); background: var(--a-bg); }
+.adm-side { width: 244px; flex-shrink: 0; position: sticky; top: 0; height: var(--vhx); display: flex; flex-direction: column; background: var(--a-panel); border-right: 1px solid var(--a-line); padding: 18px 12px; }
 .adm-brand { display: flex; align-items: center; gap: 11px; padding: 6px 10px 20px; }
 .adm-logo { width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(135deg, var(--a-primary), #ec4899); display: grid; place-items: center; font-size: 18px; color: #fff; }
 .adm-brand-name { font-weight: 900; font-size: 17px; letter-spacing: .5px; }
@@ -75,7 +75,7 @@
 .adm-empty { color: var(--a-muted); font-size: 14px; text-align: center; padding: 18px; }
 
 /* Login */
-.adm-login { min-height: 100vh; display: grid; place-items: center; background: radial-gradient(60vw 60vw at 20% -10%, rgba(124,92,255,.16), transparent 60%), var(--a-bg); padding: 20px; }
+.adm-login { min-height: var(--vhx); display: grid; place-items: center; background: radial-gradient(60vw 60vw at 20% -10%, rgba(124,92,255,.16), transparent 60%), var(--a-bg); padding: 20px; }
 .adm-login-card { width: 100%; max-width: 380px; background: var(--a-card); border: 1px solid var(--a-line2); border-radius: 20px; padding: 30px; }
 .adm-login-brand { display: flex; align-items: center; gap: 8px; font-weight: 900; font-size: 22px; letter-spacing: 1px; }
 .adm-login-tag { font-size: 12px; color: var(--a-accent); background: rgba(124,92,255,.16); padding: 3px 9px; border-radius: 999px; font-weight: 800; letter-spacing: .5px; }
@@ -291,7 +291,7 @@
 .adm-seg button.on { background: var(--a-primary); color: #fff; }
 
 /* ── Support Inbox ───────────────────────────────────────── */
-.adm-inbox { display: grid; grid-template-columns: 320px 1fr; gap: 16px; height: calc(100vh - 150px); }
+.adm-inbox { display: grid; grid-template-columns: 320px 1fr; gap: 16px; height: calc(var(--vhx) - 150px); }
 .adm-inbox-list { background: var(--a-card); border: 1px solid var(--a-line); border-radius: 16px; padding: 8px; overflow-y: auto; }
 .adm-thread { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: none; border: none; padding: 10px; border-radius: 12px; cursor: pointer; }
 .adm-thread:hover { background: var(--a-card2); }

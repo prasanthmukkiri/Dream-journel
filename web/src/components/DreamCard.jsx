@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { MessageCircle, Share2, Bookmark, ChevronUp, ChevronDown } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { timeAgo } from './JournalCard.jsx';
@@ -22,7 +23,9 @@ export default function DreamCard({ post }) {
   };
 
   const isVideo = post.media_type === 'video';
-  const media = isVideo ? (post.image_url || post.video_url) : post.image_url;
+  // Feed thumbnail: prefer the downscaled variant to save bandwidth (falls back
+  // to the full image for older posts/responses without thumb_url).
+  const media = isVideo ? (post.thumb_url || post.image_url || post.video_url) : (post.thumb_url || post.image_url);
   const hasMedia = !!media;
   const avatar = post.author_avatar || `https://api.dicebear.com/7.x/thumbs/png?seed=${post.author}`;
   const open = () => navigate(`/dream/${post.id}`);
@@ -78,13 +81,13 @@ export default function DreamCard({ post }) {
 
       <div className="rc-actions">
         <div className="rc-vote" onClick={(e) => e.stopPropagation()}>
-          <button className={'up' + (myVote === 1 ? ' on' : '')} onClick={(e) => vote(e, 1)}>▲</button>
+          <button className={'up' + (myVote === 1 ? ' on' : '')} onClick={(e) => vote(e, 1)}><ChevronUp size={15} strokeWidth={2.6} /></button>
           <span className="rc-score">{Math.max(0, score)}</span>
-          <button className={'down' + (myVote === -1 ? ' on' : '')} onClick={(e) => vote(e, -1)}>▼</button>
+          <button className={'down' + (myVote === -1 ? ' on' : '')} onClick={(e) => vote(e, -1)}><ChevronDown size={15} strokeWidth={2.6} /></button>
         </div>
-        <button className="rc-act" onClick={open}>💬 {post.comment_count || 0}</button>
-        <button className="rc-act" onClick={share}>↗ {flash || 'Share'}</button>
-        <button className={'rc-act' + (saved ? ' saved' : '')} onClick={toggleSave}>{saved ? '🔖 Saved' : '🔖 Save'}</button>
+        <button className="rc-act" onClick={open}><MessageCircle size={13} strokeWidth={2.2} /> {post.comment_count || 0}</button>
+        <button className="rc-act" onClick={share}><Share2 size={13} strokeWidth={2.2} /> {flash || 'Share'}</button>
+        <button className={'rc-act' + (saved ? ' saved' : '')} onClick={toggleSave}><Bookmark size={13} strokeWidth={2.2} fill={saved ? 'currentColor' : 'none'} /> {saved ? 'Saved' : 'Save'}</button>
       </div>
     </article>
   );

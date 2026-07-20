@@ -20,7 +20,7 @@ const FAQS = [
   { q: 'How do I block or report someone?', a: 'Open a chat, tap the ⋮ menu in the top-right, and choose Block or Report. Blocked users can no longer message you, and reports go to our moderation team.' },
   { q: 'Are my private dreams visible to others?', a: 'No. Private dreams are only visible to you. Only dreams you explicitly post publicly appear in the feed, on the map, or in matching. You control this per dream and in Settings → Public Settings.' },
   { q: 'Can I make a dream anonymous?', a: "Yes — when posting, toggle Anonymous. Your username, avatar, and identity are never shown on anonymous posts or comments." },
-  { q: 'How do I delete my account?', a: 'Settings → Help & Support → Delete Account. This permanently removes your dreams, messages, and all associated data. It cannot be undone.' },
+  { q: 'How do I delete my account?', a: 'Settings → Danger Zone → Delete Account. This permanently removes your dreams, messages, and all associated data. It cannot be undone.' },
   { q: 'Why didn’t my push notification arrive?', a: 'Make sure notifications are enabled in Settings → Notifications and in your phone’s system settings. Muted conversations won’t push. On some Android versions you must also grant the notification permission when first prompted.' },
 ];
 

@@ -74,6 +74,7 @@ const Field = ({ label, icon, right, error, ...props }) => (
 const fl = StyleSheet.create({
   wrap: { marginBottom: 14 },
   label: { color: 'rgba(255,255,255,0.5)', fontSize: 10, fontWeight: '700', letterSpacing: 1, marginBottom: 6 },
+  labelOpt: { color: 'rgba(255,255,255,0.35)', fontWeight: '600', letterSpacing: 0 },
   box: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.05)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)', borderRadius: 14, paddingHorizontal: 14, height: 52 },
   boxErr: { borderColor: '#f87171' },
   pfx: { marginRight: 10 },
@@ -227,7 +228,6 @@ export default function RegisterScreen({ navigation }) {
     if (!emailVerified) errs.email = 'Please verify your email';
     if (password.length < 8) errs.password = 'Minimum 8 characters';
     if (password !== confirmPass) errs.confirmPass = 'Passwords do not match';
-    if (!phone.trim()) errs.phone = 'Required';
     if (Object.keys(errs).length) { setErrors(errs); return; }
     setErrors({});
     setStep(2);
@@ -252,7 +252,7 @@ export default function RegisterScreen({ navigation }) {
         fullName: fullName.trim(),
         email: email.trim().toLowerCase(),
         password,
-        phone: `${phoneCode}${phone}`,
+        phone: phone.trim() ? `${phoneCode}${phone.trim()}` : '',
         username: username.trim().toLowerCase(),
         dob: dob?.toISOString().split('T')[0],
         country,
@@ -360,7 +360,7 @@ export default function RegisterScreen({ navigation }) {
 
             {/* Phone */}
             <View style={fl.wrap}>
-              <Text style={fl.label}>MOBILE NUMBER</Text>
+              <Text style={fl.label}>MOBILE NUMBER <Text style={fl.labelOpt}>(optional)</Text></Text>
               <View style={[fl.box, errors.phone && fl.boxErr]}>
                 <TouchableOpacity onPress={() => setShowPhoneModal(true)} style={s.codeBtn}>
                   <Text style={s.codeTxt}>{phoneCode}</Text>

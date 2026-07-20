@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { Search as SearchIcon } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import DreamCard from '../components/DreamCard.jsx';
@@ -58,7 +59,7 @@ export default function Feed() {
           {SORTS.map(([k, label]) => (
             <button key={k} className={'sort' + (sort === k ? ' active' : '')} onClick={() => setSort(k)}>{label}</button>
           ))}
-          <button className="feed-search-btn" title="Search dreams & people" onClick={() => navigate('/search')}>🔍</button>
+          <button className="feed-search-btn" title="Search dreams & people" onClick={() => navigate('/search')}><SearchIcon size={15} strokeWidth={2.2} /></button>
         </div>
       </div>
 

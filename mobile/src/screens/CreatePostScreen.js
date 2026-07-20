@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import {
   View, Text, StyleSheet, TextInput, TouchableOpacity, ActivityIndicator,
-  ScrollView, KeyboardAvoidingView, Platform, StatusBar, Alert,
+  ScrollView, KeyboardAvoidingView, Platform, StatusBar, Alert, Switch,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -16,6 +16,7 @@ export default function CreatePostScreen({ navigation, route }) {
   const [withImage, setWithImage] = useState(false);
   const [withVideo, setWithVideo] = useState(false);
   const [visibility, setVisibility] = useState('public'); // 'public' | 'anonymous' | 'private'
+  const [onMap, setOnMap] = useState(true); // pin on the Dream Map (public + named only)
   const isPublic = visibility !== 'private';
   const anonymous = visibility === 'anonymous';
   const [busy, setBusy] = useState(false);
@@ -41,10 +42,10 @@ export default function CreatePostScreen({ navigation, route }) {
     haptics.medium();
     setBusy(true);
     try {
-      // Dream Map pin — silent, permission-aware, never blocks posting.
-      // Server drops the location for anonymous/private dreams anyway.
+      // Dream Map pin — opt-in toggle, permission-aware, never blocks posting.
+      // Only public + named dreams can be pinned; server drops location otherwise.
       let loc = null;
-      if (isPublic && !anonymous) {
+      if (visibility === 'public' && onMap) {
         try { loc = await require('../utils/location').getLocation(); } catch (_) {}
       }
       const { data } = await createPost({ title: title.trim(), body: body.trim(), withImage, withVideo, isPublic, anonymous, lat: loc?.lat ?? null, lng: loc?.lng ?? null });
@@ -177,6 +178,22 @@ export default function CreatePostScreen({ navigation, route }) {
             })}
           </View>
 
+          {/* Dream Map pin — only for public + named dreams (matches web) */}
+          {visibility === 'public' ? (
+            <View style={s.mapRow}>
+              <Ionicons name="location" size={20} color={onMap ? '#34d399' : colors.subtitle} />
+              <View style={{ flex: 1, marginLeft: 12 }}>
+                <Text style={[s.visTitle, onMap && { color: '#fff' }]}>Pin on the Dream Map</Text>
+                <Text style={s.visSub}>A colorful dot at your location — matches connect with lightning</Text>
+              </View>
+              <Switch
+                value={onMap}
+                onValueChange={(v) => { haptics.select(); setOnMap(v); }}
+                trackColor={{ false: '#333', true: '#34d399' }} thumbColor="#fff" ios_backgroundColor="#333"
+              />
+            </View>
+          ) : null}
+
           <View style={{ height: 30 }} />
         </ScrollView>
       </KeyboardAvoidingView>
@@ -232,5 +249,6 @@ const s = StyleSheet.create({
   visOptRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.card, borderRadius: 14, padding: 14, borderWidth: 1, borderColor: colors.border },
   visTitle: { color: colors.textDim, fontSize: 14.5, fontWeight: '800' },
   visSub: { color: colors.subtitle, fontSize: 11.5, marginTop: 2 },
+  mapRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.card, borderRadius: 14, padding: 14, borderWidth: 1, borderColor: colors.border, marginTop: 12 },
 });
 

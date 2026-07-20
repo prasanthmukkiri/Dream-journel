@@ -101,9 +101,23 @@ app.use(express.json({ limit: '12mb' }));
 app.use(express.urlencoded({ extended: true, limit: '12mb' }));
 app.use(cookieParser());
 
-// Health check
-app.get('/health', (req, res) => {
-  res.json({ status: 'ok', timestamp: new Date().toISOString() });
+// Health check. A shallow "ok" is worse than useless — Railway, Cloudflare and
+// uptime monitors would call a backend with a dead database "healthy". So this
+// actually pings Postgres and returns 503 if it can't, which is what those
+// systems key on to restart / alert. Kept fast (2s cap) so it never hangs.
+app.get('/health', async (req, res) => {
+  const out = { status: 'ok', timestamp: new Date().toISOString(), db: 'ok' };
+  try {
+    const pool = require('./config/database');
+    await Promise.race([
+      pool.query('SELECT 1'),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('db timeout')), 2000)),
+    ]);
+  } catch (e) {
+    out.status = 'degraded'; out.db = 'down';
+    return res.status(503).json(out);
+  }
+  res.json(out);
 });
 
 // Admin + auth are never gated by maintenance mode (staff must be able to log
@@ -152,6 +166,41 @@ server.listen(PORT, '0.0.0.0', () => {
   const warmUp = () => pool.query('SELECT 1').catch(() => {});
   warmUp();
   setInterval(warmUp, 4 * 60 * 1000);
+});
+
+// ── Graceful shutdown ────────────────────────────────────────────────────────
+// Railway (and most PaaS) send SIGTERM on every deploy/restart. Without this,
+// in-flight requests are cut off mid-write and DB connections aren't released.
+// We stop accepting new connections, let current requests finish, then drain the
+// pool — with a hard timeout so a stuck request can't block the deploy forever.
+let shuttingDown = false;
+const shutdown = (signal) => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  logger.info(`Received ${signal} — shutting down gracefully`);
+  const hardExit = setTimeout(() => { logger.warn('Forced exit (drain timed out)'); process.exit(1); }, 10000);
+  hardExit.unref();
+  server.close(async () => {
+    try { const pool = require('./config/database'); await pool.end(); } catch (_) {}
+    logger.info('Shutdown complete');
+    clearTimeout(hardExit);
+    process.exit(0);
+  });
+};
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
+
+// A stray rejection or thrown error off the request path would otherwise crash
+// or silently wedge the process (Sentry only wraps route handlers). Report it,
+// and on a truly uncaught exception exit so Railway restarts a clean process.
+process.on('unhandledRejection', (reason) => {
+  logger.error('Unhandled promise rejection', { reason: reason?.message || String(reason) });
+  if (sentryEnabled) { try { Sentry.captureException(reason); } catch (_) {} }
+});
+process.on('uncaughtException', (err) => {
+  logger.error('Uncaught exception', { error: err?.message, stack: err?.stack });
+  if (sentryEnabled) { try { Sentry.captureException(err); } catch (_) {} }
+  shutdown('uncaughtException');
 });
 
 module.exports = app;

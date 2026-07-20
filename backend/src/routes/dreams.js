@@ -17,7 +17,7 @@ const { recomputeTasteVector } = require('../services/tasteService');
 const { buildForYouPage } = require('../services/forYouService');
 const { getBlockedIds } = require('../services/moderation');
 const { maybeCreateConnection } = require('../services/connectionService');
-const { isTextSafe } = require('../services/moderationAI');
+const { isTextSafe, isImageSafe } = require('../services/moderationAI');
 const feedConfig = require('../config/feedConfig');
 const logger = require('../config/logger');
 
@@ -109,6 +109,13 @@ router.post(
       }
       const imageUrl = imageUrls[0];
 
+      // Vision-moderate the ACTUAL generated pixels before it can go public — the
+      // text prompt passing isTextSafe doesn't guarantee the image is safe. A
+      // crafted prompt can still yield harmful imagery, so an unsafe image is
+      // forced private regardless of what the user requested. (Matches /api/posts.)
+      const imageSafe = imageBuffers[0] ? (await isImageSafe(imageBuffers[0]).catch(() => ({ safe: true }))).safe : true;
+      const publiclyVisible = effectivePublic && imageSafe;
+
       // audioUrl is now { url, publicId } if voice mode
       const audioUrlStr = audioUrl ? audioUrl.url : null;
       const audioPublicId = audioUrl ? audioUrl.publicId : null;
@@ -133,7 +140,7 @@ router.post(
           analysis.mood || 'mysterious',
           (analysis.title || 'Untitled Dream').substring(0, 100),
           language,
-          effectivePublic,
+          publiclyVisible,
         ]
       );
 
@@ -344,6 +351,9 @@ router.get('/map', authenticateToken, async (req, res, next) => {
     // accepted connections.
     const [matchArcs, connArcs] = await Promise.all([
       pool.query(
+        // A connection lasts a week, just like the dots: both dreams must be
+        // within the same 7-day window, so an arc fades out when its dreams do
+        // instead of lingering on the map forever.
         `SELECT da.lat AS s_lat, da.lng AS s_lng, db.lat AS e_lat, db.lng AS e_lng
          FROM dream_matches dm
          JOIN dreams da ON da.id = dm.dream_id_1
@@ -351,16 +361,23 @@ router.get('/map', authenticateToken, async (req, res, next) => {
          WHERE da.lat IS NOT NULL AND db.lat IS NOT NULL
            AND da.is_public = true AND db.is_public = true
            AND da.is_anonymous = false AND db.is_anonymous = false
+           AND da.created_at > NOW() - INTERVAL '7 days'
+           AND db.created_at > NOW() - INTERVAL '7 days'
          ORDER BY dm.similarity_score DESC
          LIMIT 300`
       ).catch(() => ({ rows: [] })),
       pool.query(
+        // Same 7-day window — the connection relationship persists (chat etc.),
+        // but its map arc only shows while both dreams are recent, so no line
+        // lingers over dots that have already aged off the map.
         `SELECT da.lat AS s_lat, da.lng AS s_lng, db.lat AS e_lat, db.lng AS e_lng
          FROM connections c
          JOIN dreams da ON da.id = c.dream_a
          JOIN dreams db ON db.id = c.dream_b
          WHERE c.status = 'accepted' AND (c.user_a = $1 OR c.user_b = $1)
-           AND da.lat IS NOT NULL AND db.lat IS NOT NULL`,
+           AND da.lat IS NOT NULL AND db.lat IS NOT NULL
+           AND da.created_at > NOW() - INTERVAL '7 days'
+           AND db.created_at > NOW() - INTERVAL '7 days'`,
         [req.user.id]
       ).catch(() => ({ rows: [] })),
     ]);

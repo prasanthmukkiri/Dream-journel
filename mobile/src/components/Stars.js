@@ -111,24 +111,29 @@ const ShootingStar = React.memo(({ startDelay }) => {
 
 const Stars = () => (
   <View style={StyleSheet.absoluteFillObject} pointerEvents="none">
-    {/* Ambient nebula blobs — soft colour wash behind everything */}
+    {/* Ambient edge glows — soft colour washes bleeding in from the edges,
+        mirroring the website's radial-gradient background. Full-screen
+        gradients (no circular clipping) so there are no hard "orb" shapes. */}
     <LinearGradient
-      colors={['rgba(124,58,237,0.22)', 'rgba(124,58,237,0)']}
-      start={{ x: 0.2, y: 0 }}
-      end={{ x: 0.8, y: 1 }}
-      style={[styles.nebula, { top: -height * 0.12, left: -width * 0.25 }]}
+      colors={['rgba(124,58,237,0.20)', 'rgba(124,58,237,0.05)', 'transparent']}
+      locations={[0, 0.3, 0.62]}
+      start={{ x: 0.12, y: -0.05 }}
+      end={{ x: 0.82, y: 0.72 }}
+      style={StyleSheet.absoluteFill}
     />
     <LinearGradient
-      colors={['rgba(217,70,239,0.16)', 'rgba(217,70,239,0)']}
-      start={{ x: 0.8, y: 0.2 }}
-      end={{ x: 0.2, y: 1 }}
-      style={[styles.nebula, { top: height * 0.42, right: -width * 0.3, left: undefined }]}
+      colors={['rgba(217,70,239,0.14)', 'transparent']}
+      locations={[0, 0.55]}
+      start={{ x: 1, y: 0.12 }}
+      end={{ x: 0.28, y: 0.78 }}
+      style={StyleSheet.absoluteFill}
     />
     <LinearGradient
-      colors={['rgba(34,211,238,0.10)', 'rgba(34,211,238,0)']}
-      start={{ x: 0.5, y: 0 }}
-      end={{ x: 0.5, y: 1 }}
-      style={[styles.nebula, { top: height * 0.18, left: width * 0.3 }]}
+      colors={['transparent', 'rgba(34,211,238,0.11)']}
+      locations={[0.5, 1]}
+      start={{ x: 0.5, y: 0.5 }}
+      end={{ x: 0.55, y: 1 }}
+      style={StyleSheet.absoluteFill}
     />
 
     {stars.map((s) => (
@@ -141,12 +146,6 @@ const Stars = () => (
 const styles = StyleSheet.create({
   star: {
     position: 'absolute',
-  },
-  nebula: {
-    position: 'absolute',
-    width: width * 0.9,
-    height: width * 0.9,
-    borderRadius: width * 0.45,
   },
   shootWrap: {
     position: 'absolute',

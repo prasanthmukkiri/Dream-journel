@@ -1,6 +1,6 @@
 import React, { useState, useCallback } from 'react';
 import { TouchableOpacity, Text, StyleSheet } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons , FontAwesome5 } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { getWallet } from '../services/api';
 import haptics from '../utils/haptics';
@@ -19,7 +19,7 @@ export default function CoinsBadge({ style }) {
 
   return (
     <TouchableOpacity style={[s.pill, style]} onPress={() => { haptics.light(); nav.navigate('CoinStore'); }} activeOpacity={0.85}>
-      <Ionicons name="logo-bitcoin" size={14} color="#fbbf24" />
+      <FontAwesome5 name="coins" size={12} color="#fbbf24" />
       <Text style={s.txt}>{coins == null ? '—' : coins.toLocaleString()}</Text>
     </TouchableOpacity>
   );

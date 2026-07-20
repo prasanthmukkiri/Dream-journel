@@ -6,7 +6,7 @@ import {
 } from 'react-native';
 import { Image as FastImage } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons , FontAwesome5 } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
 import { getProfile, getMyDreams, deleteDream, getUnreadCount, getWallet } from '../services/api';
@@ -240,7 +240,7 @@ export default function ProfileScreen({ navigation }) {
       {/* Floating top actions over the cover */}
       <View style={s.topActions}>
         <TouchableOpacity onPress={() => { haptics.light(); navigation.navigate('CoinStore'); }} style={s.coinsPill} activeOpacity={0.85}>
-          <Ionicons name="logo-bitcoin" size={15} color="#fbbf24" />
+          <FontAwesome5 name="coins" size={13} color="#fbbf24" />
           <Text style={s.coinsTxt}>{coins == null ? '—' : coins.toLocaleString()}</Text>
         </TouchableOpacity>
         <TouchableOpacity onPress={() => { haptics.light(); setUnread(0); navigation.navigate('Notifications'); }} style={s.topBtn} activeOpacity={0.8}>

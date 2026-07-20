@@ -1,32 +1,33 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { LayoutDashboard, TrendingUp, Users, Moon, Flag, Headphones, Ticket, CreditCard, Coins, Bell, Shield, ScrollText, Settings, Lock, Search as SearchIcon } from 'lucide-react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useAdmin } from './AdminAuth.jsx';
 import { adminApi, ADMIN_BASE_URL } from './adminApi';
 
 const GROUPS = [
   { label: 'OVERVIEW', items: [
-    { to: '/admin', label: 'Dashboard', icon: '📊', end: true },
-    { to: '/admin/analytics', label: 'Analytics', icon: '📈' },
+    { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, end: true },
+    { to: '/admin/analytics', label: 'Analytics', icon: TrendingUp },
   ] },
   { label: 'MANAGEMENT', items: [
-    { to: '/admin/users', label: 'Users', icon: '👥' },
-    { to: '/admin/dreams', label: 'Dreams', icon: '🌙' },
-    { to: '/admin/moderation', label: 'Moderation', icon: '🚩', badge: 'reports' },
-    { to: '/admin/support-inbox', label: 'Support Inbox', icon: '🎧', badge: 'support' },
-    { to: '/admin/support', label: 'Bug Reports', icon: '🎫', badge: 'bugs' },
+    { to: '/admin/users', label: 'Users', icon: Users },
+    { to: '/admin/dreams', label: 'Dreams', icon: Moon },
+    { to: '/admin/moderation', label: 'Moderation', icon: Flag, badge: 'reports' },
+    { to: '/admin/support-inbox', label: 'Support Inbox', icon: Headphones, badge: 'support' },
+    { to: '/admin/support', label: 'Bug Reports', icon: Ticket, badge: 'bugs' },
   ] },
   { label: 'REVENUE', items: [
-    { to: '/admin/payments', label: 'Payments', icon: '💳', super: true },
-    { to: '/admin/economy', label: 'Coin Economy', icon: '🪙', super: true },
+    { to: '/admin/payments', label: 'Payments', icon: CreditCard, super: true },
+    { to: '/admin/economy', label: 'Coin Economy', icon: Coins, super: true },
   ] },
   { label: 'COMMUNICATION', items: [
-    { to: '/admin/notifications', label: 'Notifications', icon: '🔔', super: true },
+    { to: '/admin/notifications', label: 'Notifications', icon: Bell, super: true },
   ] },
   { label: 'SYSTEM', items: [
-    { to: '/admin/staff', label: 'Admin Roles', icon: '🛡️' },
-    { to: '/admin/audit', label: 'Audit Log', icon: '📜' },
-    { to: '/admin/settings', label: 'App Config', icon: '⚙️', super: true },
-    { to: '/admin/security', label: 'Security', icon: '🔒' },
+    { to: '/admin/staff', label: 'Admin Roles', icon: Shield },
+    { to: '/admin/audit', label: 'Audit Log', icon: ScrollText },
+    { to: '/admin/settings', label: 'App Config', icon: Settings, super: true },
+    { to: '/admin/security', label: 'Security', icon: Lock },
   ] },
 ];
 
@@ -36,8 +37,8 @@ let shellCache = null;
 // Support agents get a focused console: just the support surfaces.
 const SUPPORT_GROUPS = [
   { label: 'CUSTOMER SUPPORT', items: [
-    { to: '/admin/support-inbox', label: 'Support Inbox', icon: '🎧', badge: 'support' },
-    { to: '/admin/support', label: 'Bug Reports', icon: '🎫', badge: 'bugs' },
+    { to: '/admin/support-inbox', label: 'Support Inbox', icon: Headphones, badge: 'support' },
+    { to: '/admin/support', label: 'Bug Reports', icon: Ticket, badge: 'bugs' },
   ] },
 ];
 
@@ -121,7 +122,7 @@ export default function AdminShell({ title, subtitle, back, children }) {
             .filter((n) => (isManager ? MANAGER_PATHS.has(n.to) : (!n.super || isSuper)))
             .map((n) => (
               <NavLink key={n.to} to={n.to} end={n.end} onClick={() => setOpen(false)} className={({ isActive }) => 'adm-navitem' + (isActive ? ' active' : '')}>
-                <span className="adm-navico">{n.icon}</span><span>{n.label}</span>
+                <span className="adm-navico"><n.icon size={16} strokeWidth={2.1} /></span><span>{n.label}</span>
                 {n.badge && counts[n.badge] > 0 ? <span className="adm-navbadge">{counts[n.badge]}</span> : null}
               </NavLink>
             ))}
@@ -143,7 +144,7 @@ export default function AdminShell({ title, subtitle, back, children }) {
           <div className="adm-top-title"><h1>{title}</h1>{subtitle ? <p>{subtitle}</p> : null}</div>
 
           {isSupport ? null : <div className="adm-search-wrap">
-            <span className="adm-search-ico">🔍</span>
+            <span className="adm-search-ico"><SearchIcon size={14} strokeWidth={2.2} /></span>
             <input ref={searchRef} className="adm-search" placeholder="Search users, dreams…" value={q} onChange={(e) => setQ(e.target.value)} />
             <kbd className="adm-kbd">/</kbd>
             {results ? (
@@ -177,7 +178,7 @@ export default function AdminShell({ title, subtitle, back, children }) {
           </div>}
 
           {isSupport ? null : <button className="adm-bell" title="Pending reports & bugs" onClick={() => navigate('/admin/moderation')}>
-            🔔{bellCount > 0 ? <span className="adm-bell-badge">{bellCount > 99 ? '99+' : bellCount}</span> : null}
+            <Bell size={17} strokeWidth={2.1} />{bellCount > 0 ? <span className="adm-bell-badge">{bellCount > 99 ? '99+' : bellCount}</span> : null}
           </button>}
 
           <div className="adm-me">

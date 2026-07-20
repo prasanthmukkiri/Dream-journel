@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
-  ActivityIndicator, RefreshControl, TextInput,
+  RefreshControl, TextInput,
 } from 'react-native';
 import { Swipeable } from 'react-native-gesture-handler';
 import { Image as FastImage } from 'expo-image';
@@ -11,6 +11,8 @@ import { getConversations, getMessageRequests, muteConversation, deleteConversat
 import { onSocket, connectSocket } from '../services/socket';
 import Stars from '../components/Stars';
 import LoginGate from '../components/LoginGate';
+import ErrorRetry from '../components/ErrorRetry';
+import { ConvSkeleton } from '../components/Skeleton';
 import { colors, fontSize, spacing, borderRadius } from '../utils/theme';
 import haptics from '../utils/haptics';
 import { getToken as getTokenSecure } from '../utils/tokenStore';
@@ -127,7 +129,7 @@ export default function MessagesScreen({ navigation }) {
   const [query, setQuery] = useState('');
   const [requestCount, setRequestCount] = useState(0);
 
-  const { data, loading, refreshing, refresh, setData } = useCachedData(
+  const { data, loading, refreshing, error, refresh, setData } = useCachedData(
     'conversations',
     async () => {
       const { data: d } = await getConversations();
@@ -217,10 +219,10 @@ export default function MessagesScreen({ navigation }) {
         )}
       </View>
 
-      {loading && conversations.length === 0
-        ? <ActivityIndicator color={colors.glow} size="large" style={{ flex: 1 }} />
-        : (
-          <FlatList
+      {/* The list always renders, so the Dream-matches row is visible even while
+          conversations load — the screen is never a blank void. The empty slot
+          walks three honest states: skeletons → error+retry → truly empty. */}
+      <FlatList
             data={filtered}
             keyExtractor={(c) => c.other_id}
             renderItem={({ item, index }) => (
@@ -247,6 +249,14 @@ export default function MessagesScreen({ navigation }) {
                   </View>
                   <Ionicons name="chevron-forward" size={18} color={colors.muted} />
                 </TouchableOpacity>
+                <TouchableOpacity style={s.connRow} onPress={() => { haptics.light(); navigation.navigate('Connections'); }} activeOpacity={0.85}>
+                  <View style={s.connIcon}><Ionicons name="people" size={20} color="#22c55e" /></View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={s.requestTitle}>Connections</Text>
+                    <Text style={s.requestSub}>Your accepted dream connections & requests</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+                </TouchableOpacity>
                 {requestCount > 0 && (
                   <TouchableOpacity style={s.requestRow} onPress={() => { haptics.light(); navigation.navigate('MessageRequests'); }} activeOpacity={0.85}>
                     <View style={s.requestIcon}><Ionicons name="chatbubble-ellipses" size={20} color="#a855f7" /></View>
@@ -261,23 +271,25 @@ export default function MessagesScreen({ navigation }) {
               </>
             }
             ListEmptyComponent={
-              <View style={s.empty}>
-                <View style={s.emptyCircle}><Ionicons name="chatbubbles-outline" size={36} color="rgba(34,211,238,0.4)" /></View>
-                <Text style={s.emptyTitle}>{query ? 'No matches' : 'No messages yet'}</Text>
-                {!query && <Text style={s.emptySub}>Find a dreamer and start a conversation.</Text>}
-                {!query && (
-                  <TouchableOpacity style={s.findBtn} onPress={() => { haptics.medium(); navigation.navigate('Search'); }}>
-                    <LinearGradient colors={['#5b21b6','#ec4899']} start={{x:0,y:0}} end={{x:1,y:0}} style={s.findBtnInner}>
-                      <Ionicons name="search" size={16} color="#fff" />
-                      <Text style={s.findBtnText}>Find people</Text>
-                    </LinearGradient>
-                  </TouchableOpacity>
-                )}
-              </View>
+              loading ? <ConvSkeleton count={6} />
+              : error ? <ErrorRetry message="Couldn't load your conversations." onRetry={() => { refresh(); loadRequests(); }} />
+              : (
+                <View style={s.empty}>
+                  <View style={s.emptyCircle}><Ionicons name="chatbubbles-outline" size={36} color="rgba(34,211,238,0.4)" /></View>
+                  <Text style={s.emptyTitle}>{query ? 'No matches' : 'No messages yet'}</Text>
+                  {!query && <Text style={s.emptySub}>Find a dreamer and start a conversation.</Text>}
+                  {!query && (
+                    <TouchableOpacity style={s.findBtn} onPress={() => { haptics.medium(); navigation.navigate('Search'); }}>
+                      <LinearGradient colors={['#5b21b6','#ec4899']} start={{x:0,y:0}} end={{x:1,y:0}} style={s.findBtnInner}>
+                        <Ionicons name="search" size={16} color="#fff" />
+                        <Text style={s.findBtnText}>Find people</Text>
+                      </LinearGradient>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              )
             }
           />
-        )
-      }
     </View>
   );
 }
@@ -290,6 +302,8 @@ const s = StyleSheet.create({
   requestIcon: { width: 46, height: 46, borderRadius: 23, backgroundColor: 'rgba(168,85,247,0.16)', alignItems: 'center', justifyContent: 'center' },
   matchRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: spacing.md, paddingVertical: 12, marginBottom: 4, backgroundColor: 'rgba(34,211,238,0.07)', borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.05)' },
   matchIcon: { width: 46, height: 46, borderRadius: 23, backgroundColor: 'rgba(34,211,238,0.14)', alignItems: 'center', justifyContent: 'center' },
+  connRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: spacing.md, paddingVertical: 12, marginBottom: 4, backgroundColor: 'rgba(34,197,94,0.07)', borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.05)' },
+  connIcon: { width: 46, height: 46, borderRadius: 23, backgroundColor: 'rgba(34,197,94,0.14)', alignItems: 'center', justifyContent: 'center' },
   requestTitle: { color: colors.text, fontSize: fontSize.md, fontWeight: '800' },
   requestSub: { color: colors.subtitle, fontSize: 13, marginTop: 2 },
   requestBadge: { minWidth: 22, height: 22, borderRadius: 11, paddingHorizontal: 6, backgroundColor: '#a855f7', alignItems: 'center', justifyContent: 'center' },
