@@ -956,6 +956,11 @@ button.rc-act:hover { border-color: var(--border-bright); color: #fff; }
 .sup2-divider { display: flex; align-items: center; gap: 10px; margin: 6px 0; animation: supIn .25s ease; }
 .sup2-divider::before, .sup2-divider::after { content: ''; flex: 1; height: 1px; background: var(--hairline); }
 .sup2-divider span { color: var(--muted); font-size: 10.5px; font-weight: 700; letter-spacing: .4px; }
+/* "View past conversation" — keeps an old team thread out of the way so Support
+   always opens clean on the assistant. */
+.sup2-history-link { align-self: center; display: inline-flex; align-items: center; gap: 7px; margin: 2px auto 8px; padding: 6px 14px; border-radius: 999px; background: var(--surface); border: 1px solid var(--hairline); color: var(--subtitle); font-size: 12px; font-weight: 700; cursor: pointer; }
+.sup2-history-link:hover { border-color: var(--border-bright); color: #fff; }
+.sup2-history-dot { width: 7px; height: 7px; border-radius: 50%; background: #ec4899; box-shadow: 0 0 6px rgba(236,72,153,.7); }
 .sup-typing { display: inline-flex; gap: 4px; padding: 3px 2px; }
 .sup-typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--subtitle); animation: supTy 1.1s infinite; }
 .sup-typing i:nth-child(2) { animation-delay: .18s; }

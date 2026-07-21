@@ -9,11 +9,12 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import { getSupportMessages, sendSupportMessage } from '../services/api';
+import { getSupportMessages, sendSupportMessage, getSupportTopics, askSupport } from '../services/api';
 import { onSocket } from '../services/socket';
 import { colors } from '../utils/theme';
 import haptics from '../utils/haptics';
-import { KB, matchKB } from '../utils/supportKB';
+// Topics + answers come from the server knowledge base (single source of truth,
+// shared with the website, editable without an app release) — not a bundled copy.
 
 const Orb = ({ size = 26 }) => (
   <LinearGradient colors={['#7c3aed', '#d946ef', '#ec4899']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
@@ -40,6 +41,12 @@ export default function SupportChatTab() {
   const [humanMode, setHumanMode] = useState(false);
   const [typing, setTyping] = useState(false);
   const [showChips, setShowChips] = useState(false);
+  const [topics, setTopics] = useState([]);   // suggested chips, served by the API
+  // A past team conversation exists, but stays hidden behind a "View past
+  // conversation" link so Support always opens clean on the assistant.
+  const [hasHistory, setHasHistory] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [unreadHistory, setUnreadHistory] = useState(false);
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
@@ -66,28 +73,51 @@ export default function SupportChatTab() {
   useEffect(() => {
     if (booted.current) return;
     booted.current = true;
+    getSupportTopics().then(({ data }) => setTopics(data.topics || [])).catch(() => {});
     load().then((msgs) => {
-      if (msgs.length) {
-        // Returning user: keep the team thread, but the assistant still greets.
-        setHumanMode(true);
-        botSay('Welcome back 👋 Need an instant answer? Pick a topic below — or message the team directly and they’ll reply here.', {}, 800);
-        setShowChips(true);
-      } else {
-        botSay("Hi 👋 I'm the ECHO Assistant. Pick a topic or type your question — I answer instantly. Anything deeper, I'll bring in our human team.", { chips: true }, 900);
-      }
+      // Always open CLEAN on the assistant — never dump the old thread on top.
+      // A past team conversation is tucked behind a "View past conversation"
+      // link so returning users get a fresh start every time.
+      setHasHistory(msgs.length > 0);
+      setUnreadHistory(msgs.some((m) => m.sender === 'admin')); // team has replied
+      botSay("Hi 👋 I'm the ECHO Assistant. Pick a topic or type your question — I answer instantly. Anything deeper, I'll bring in our human team.", { chips: true }, 900);
     });
     const off = onSocket('support:new', () => { load(); scrollEnd(); });
     return () => off && off();
   }, [load, botSay]);
 
+  // A chip is just a pre-written question — it goes through the same /ask path
+  // as free text, so chips and typing can never give different answers.
   const pickTopic = (entry) => {
     haptics.select();
     setShowChips(false);
     meSay(entry.chip.replace(/^\S+\s/, ''));
-    botSay(entry.answer, { offerHuman: true });
+    askAssistant(entry.question);
   };
 
+  // Tier 1: ask the server assistant. `answered:false` → offer the human team.
+  const askAssistant = useCallback(async (question) => {
+    setTyping(true);
+    try {
+      const { data } = await askSupport(question);
+      setTyping(false);
+      if (data.answered && data.text) {
+        setItems((i) => [...i, { kind: 'bot', body: data.text, id: 'b' + Date.now(), offerHuman: true, action: data.action }]);
+      } else {
+        setItems((i) => [...i, { kind: 'bot', body: "That one's beyond me — but our human team will know. Want me to connect you? Your question goes straight to them.", id: 'b' + Date.now(), offerConnect: question }]);
+      }
+      scrollEnd();
+    } catch (_) {
+      setTyping(false);
+      setItems((i) => [...i, { kind: 'bot', body: "I couldn't reach my knowledge base just then. Our human team can help — want me to connect you?", id: 'b' + Date.now(), offerConnect: question }]);
+      scrollEnd();
+    }
+  }, []);
+
   const connectHuman = async (prefill) => {
+    // Don't yank the user into a human thread while the assistant is still
+    // answering — the reply lands a beat later and the hand-off looks broken.
+    if (typing) return;
     haptics.medium();
     setShowChips(false);
     if (humanMode && !prefill) {
@@ -96,9 +126,13 @@ export default function SupportChatTab() {
     }
     if (!humanMode) setItems((i) => [...i, { kind: 'sys', body: 'Connecting you to the ECHO support team…', id: 's' + Date.now() }]);
     setHumanMode(true);
+    setShowHistory(true); // reveal the (now-live) team conversation
     if (prefill) { try { const { data } = await sendSupportMessage(prefill); setThread((t) => [...t, data.message]); } catch (_) {} }
     scrollEnd();
   };
+
+  // Bring back the earlier team conversation on demand (hidden by default).
+  const revealHistory = () => { haptics.select(); setShowHistory(true); setHumanMode(true); setUnreadHistory(false); load(); scrollEnd(); };
 
   const send = async () => {
     const body = text.trim();
@@ -111,17 +145,24 @@ export default function SupportChatTab() {
       return;
     }
     meSay(body);
-    const hit = matchKB(body);
-    if (hit) botSay(hit.answer, { offerHuman: true });
-    else botSay("That one's beyond me — but our human team will know. Want me to connect you? Your question goes straight to them.", { offerConnect: body });
+    askAssistant(body);
   };
 
   if (loading) return <View style={c.center}><ActivityIndicator color="#a855f7" /></View>;
 
-  const rows = [
-    ...items.map((m) => ({ ...m, src: 'assistant' })),
-    ...(humanMode ? thread.map((m) => ({ ...m, src: 'thread', kind: m.sender === 'user' ? 'me' : 'staff' })) : []),
-  ];
+  const assistantRows = items.map((m) => ({ ...m, src: 'assistant' }));
+  // sender='bot' = the server-side assistant. Render it as the assistant, NOT
+  // as 'staff' — a 'staff' bubble is stamped "ECHO Support" and would pass a
+  // bot answer off as a human reply. (Legacy rows only; the assistant no longer
+  // writes into the team thread.)
+  const threadRows = showHistory ? thread.map((m) => ({
+    ...m, src: 'thread',
+    kind: m.sender === 'user' ? 'me' : m.sender === 'bot' ? 'bot' : 'staff',
+  })) : [];
+  // Always assistant-first (clean start). The team thread only appears once the
+  // user reveals it or connects — then it renders below, a divider marking it.
+  const divider = showHistory && threadRows.length ? [{ kind: 'divider', body: 'Your conversation with the team', id: 'div-team' }] : [];
+  const rows = [...assistantRows, ...divider, ...threadRows];
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={90}>
@@ -141,8 +182,20 @@ export default function SupportChatTab() {
         keyExtractor={(m) => String(m.id)}
         contentContainerStyle={{ padding: 16, flexGrow: 1 }}
         onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
+        ListHeaderComponent={
+          hasHistory && !showHistory ? (
+            <TouchableOpacity style={c.historyLink} onPress={revealHistory} activeOpacity={0.8}>
+              <Ionicons name="time-outline" size={14} color={colors.subtitle} />
+              <Text style={c.historyTxt}>View past conversation</Text>
+              {unreadHistory ? <View style={c.historyDot} /> : null}
+            </TouchableOpacity>
+          ) : null
+        }
         renderItem={({ item }) => {
           if (item.kind === 'sys') return (
+            <View style={c.sysRow}><View style={c.sysLine} /><Text style={c.sysTxt}>{item.body}</Text><View style={c.sysLine} /></View>
+          );
+          if (item.kind === 'divider') return (
             <View style={c.sysRow}><View style={c.sysLine} /><Text style={c.sysTxt}>{item.body}</Text><View style={c.sysLine} /></View>
           );
           const mine = item.kind === 'me';
@@ -180,7 +233,7 @@ export default function SupportChatTab() {
           <>
             {((items.some((m) => m.chips) && !humanMode) || showChips) && !typing ? (
               <View style={c.chips}>
-                {KB.map((k) => (
+                {topics.map((k) => (
                   <TouchableOpacity key={k.id} style={c.chip} onPress={() => pickTopic(k)} activeOpacity={0.8}>
                     <Text style={c.chipTxt}>{k.chip}</Text>
                   </TouchableOpacity>
@@ -239,6 +292,9 @@ const c = StyleSheet.create({
   sysRow: { flexDirection: 'row', alignItems: 'center', gap: 9, marginVertical: 8 },
   sysLine: { flex: 1, height: 1, backgroundColor: 'rgba(255,255,255,0.07)' },
   sysTxt: { color: '#6c648c', fontSize: 10.5, fontWeight: '700' },
+  historyLink: { flexDirection: 'row', alignItems: 'center', alignSelf: 'center', gap: 7, marginBottom: 10, paddingHorizontal: 14, paddingVertical: 7, borderRadius: 999, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border },
+  historyTxt: { color: colors.subtitle, fontSize: 12, fontWeight: '700' },
+  historyDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#ec4899' },
   inputBar: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, padding: 12, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.06)' },
   chatInput: { flex: 1, backgroundColor: 'rgba(255,255,255,0.06)', borderRadius: 22, paddingHorizontal: 15, paddingVertical: 10, color: '#fff', fontSize: 14, maxHeight: 110, borderWidth: 1, borderColor: 'rgba(139,92,246,0.25)' },
   sendBtn: { width: 42, height: 42, borderRadius: 21, backgroundColor: '#7c3aed', alignItems: 'center', justifyContent: 'center' },

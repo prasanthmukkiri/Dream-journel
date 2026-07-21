@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../auth.jsx';
 import { onSocket } from '../lib/socket';
-import { KB, matchKB } from '../lib/supportKB';
+// Topics + answers come from the server knowledge base (single source of truth,
+// shared with Android, editable without a release) — not a bundled copy.
 
 // ── ECHO Customer Support ────────────────────────────────────────────────────
 // Tier 1: a conversational assistant (typing indicator, personality, instant
@@ -35,6 +36,12 @@ export default function Support() {
   const [humanMode, setHumanMode] = useState(false);
   const [typing, setTyping] = useState(false);
   const [showChips, setShowChips] = useState(false);
+  const [topics, setTopics] = useState([]);      // suggested chips, served by the API
+  // A past team conversation exists, but stays hidden behind a "View past
+  // conversation" link so Support always opens clean on the assistant.
+  const [hasHistory, setHasHistory] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [unreadHistory, setUnreadHistory] = useState(false);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -57,18 +64,17 @@ export default function Support() {
   // Boot: open existing human thread, or start the assistant conversation.
   useEffect(() => {
     if (booted.current) return; booted.current = true;
+    api.supportTopics().then((d) => setTopics(d.topics || [])).catch(() => {});
     api.supportMessages()
       .then((d) => {
         const msgs = d.messages || [];
         setThread(msgs);
-        if (msgs.length) {
-          // Returning user: keep their team thread, but the assistant still greets.
-          setHumanMode(true);
-          botSay(`Welcome back ${user?.username ? '@' + user.username : ''} 👋 I'm the ECHO Assistant — need an instant answer? Pick a topic below, or message the team directly and they'll reply here.`, {}, 800);
-          setShowChips(true);
-        } else {
-          botSay(`Hi ${user?.username ? '@' + user.username : 'there'} 👋 I'm the ECHO Assistant. Ask me anything — coins, matching, privacy… I answer instantly. For anything deeper I'll bring in our human team.`, { chips: true }, 900);
-        }
+        // Always open CLEAN on the assistant — never dump the old thread on top.
+        // If a past conversation exists, it's tucked behind a "View past
+        // conversation" link so returning users get a fresh start every time.
+        setHasHistory(msgs.length > 0);
+        setUnreadHistory(msgs.some((m) => m.sender === 'admin')); // team has replied
+        botSay(`Hi ${user?.username ? '@' + user.username : 'there'} 👋 I'm the ECHO Assistant. Ask me anything — coins, matching, privacy… I answer instantly. For anything deeper I'll bring in our human team.`, { chips: true }, 800);
       })
       .catch(() => {})
       .finally(() => setLoading(false));
@@ -86,13 +92,32 @@ export default function Support() {
     return () => { off(); clearInterval(iv); };
   }, [humanMode]);
 
+  // A chip is just a pre-written question — it goes through the same /ask path
+  // as free text, so chips and typing can never give different answers.
   const pickTopic = (entry) => {
     meSay(entry.chip.replace(/^\S+\s/, ''));
     setShowChips(false);
-    botSay(entry.answer, { offerHuman: true });
+    askAssistant(entry.question);
+  };
+
+  // Tier 1: ask the server assistant. `answered:false` → offer the human team.
+  const askAssistant = async (question) => {
+    setTyping(true);
+    try {
+      const r = await api.supportAsk(question);
+      setTyping(false);
+      if (r.answered && r.text) botSay(r.text, { offerHuman: true, action: r.action }, 0);
+      else botSay("Hmm, that one's beyond me — but our human team will know. Want me to connect you? Your question goes straight to them.", { offerConnect: question }, 0);
+    } catch {
+      setTyping(false);
+      botSay("I couldn't reach my knowledge base just then. Our human team can help — want me to connect you?", { offerConnect: question }, 0);
+    }
   };
 
   const connectHuman = async (prefill) => {
+    // Don't yank the user into a human thread while the assistant is still
+    // answering — the reply lands a beat later and the hand-off looks broken.
+    if (typing) return;
     setShowChips(false);
     if (humanMode && !prefill) {
       botSay('You’re already connected to the team — just type your message below 👇', {}, 400);
@@ -100,9 +125,16 @@ export default function Support() {
     }
     if (!humanMode) setItems((i) => [...i, { kind: 'sys', body: 'Connecting you to the ECHO support team…', at: Date.now() }]);
     setHumanMode(true);
+    setShowHistory(true); // reveal the (now-live) team conversation
     if (prefill) {
       try { const r = await api.sendSupport(prefill); setThread((t) => [...t, r.message]); } catch { /* manual retry */ }
     }
+  };
+
+  // Bring back the earlier team conversation on demand (kept out of the way by default).
+  const revealHistory = () => {
+    setShowHistory(true); setHumanMode(true); setUnreadHistory(false);
+    api.supportMessages().then((d) => setThread(d.messages || [])).catch(() => {});
   };
 
   const send = async () => {
@@ -118,9 +150,7 @@ export default function Support() {
       return;
     }
     meSay(body);
-    const hit = matchKB(body);
-    if (hit) botSay(hit.answer, { offerHuman: true });
-    else botSay("Hmm, that one's beyond me — but our human team will know. Want me to connect you? Your question goes straight to them.", { offerConnect: body });
+    askAssistant(body);
   };
 
   if (loading) return <div className="state"><div className="spinner" /><div>Opening support…</div></div>;
@@ -151,8 +181,16 @@ export default function Support() {
         ) : <span style={{ width: 38 }} />}
       </div>
 
-      {/* Conversation */}
+      {/* Conversation. Always opens clean on the assistant; any past team
+          conversation stays hidden behind a link so it never piles up on top. */}
       <div className="sup2-body">
+        {/* Past conversation — tucked away until the user asks for it */}
+        {hasHistory && !showHistory ? (
+          <button className="sup2-history-link" onClick={revealHistory}>
+            View past conversation{unreadHistory ? <span className="sup2-history-dot" /> : null}
+          </button>
+        ) : null}
+
         {/* Assistant timeline */}
         {items.map((m, i) => (
           m.kind === 'sys' ? (
@@ -182,7 +220,7 @@ export default function Support() {
         {/* Topic chips (assistant mode after greeting, or toggled in human mode) */}
         {((items.some((m) => m.chips) && !humanMode) || showChips) && !typing ? (
           <div className="sup2-chips">
-            {KB.map((k) => <button key={k.id} className="sup2-chip" onClick={() => pickTopic(k)}>{k.chip}</button>)}
+            {topics.map((k) => <button key={k.id} className="sup2-chip" onClick={() => pickTopic(k)}>{k.chip}</button>)}
             {!humanMode ? <button className="sup2-chip human" onClick={() => connectHuman()}>🎧 Talk to the team</button> : null}
           </div>
         ) : null}
@@ -191,9 +229,11 @@ export default function Support() {
           <div className="sup2-row them"><Orb small /><div className="sup2-bubble bot"><TypingDots /></div></div>
         ) : null}
 
-        {/* Human thread */}
-        {humanMode ? (
+        {/* Human thread — only once revealed (via the link) or after connecting.
+            Renders below the assistant, so live team replies land at the bottom. */}
+        {showHistory ? (
           <>
+            <div className="sup2-divider"><span>Your conversation with the team</span></div>
             {thread.length === 0 && !grouped.length ? (
               <div className="sup2-row them"><Orb small /><div className="sup2-bubble bot">You're connected 🎧 Describe your issue in as much detail as you can — the team sees it immediately and you'll get a notification when they reply.</div></div>
             ) : null}
@@ -205,7 +245,15 @@ export default function Support() {
                   {m.sender !== 'user' ? <Orb small /> : null}
                   <div className="sup2-col">
                     <div className={'sup2-bubble ' + (m.sender === 'user' ? 'me' : 'staff')}>{m.body}</div>
-                    <div className="sup2-meta">{m.sender === 'user' ? <>{timeShort(m.created_at)} ✓</> : <>ECHO team · {timeShort(m.created_at)}</>}</div>
+                    {/* The assistant is labelled distinctly from staff — a user
+                        should always be able to tell a bot answered, not a person. */}
+                    <div className="sup2-meta">
+                      {m.sender === 'user'
+                        ? <>{timeShort(m.created_at)} ✓</>
+                        : m.sender === 'bot'
+                          ? <>ECHO Assistant · {timeShort(m.created_at)}</>
+                          : <>ECHO team · {timeShort(m.created_at)}</>}
+                    </div>
                   </div>
                 </div>
               )

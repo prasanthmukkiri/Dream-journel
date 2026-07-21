@@ -32,13 +32,18 @@ export default function SupportScreen({ navigation, route }) {
         <View style={{ width: 38 }} />
       </View>
 
+      {/* Unified segmented control — one track with a filled active segment,
+          so the three options read as a clean group instead of cramped pills. */}
       <View style={s.segRow}>
-        {TABS.map((t) => (
-          <TouchableOpacity key={t.key} style={[s.seg, tab === t.key && s.segActive]} onPress={() => { haptics.select(); setTab(t.key); }} activeOpacity={0.8}>
-            <Ionicons name={tab === t.key ? t.icon : `${t.icon}-outline`} size={15} color={tab === t.key ? '#fff' : colors.subtitle} />
-            <Text style={[s.segTxt, tab === t.key && s.segTxtActive]}>{t.label}</Text>
-          </TouchableOpacity>
-        ))}
+        {TABS.map((t) => {
+          const on = tab === t.key;
+          return (
+            <TouchableOpacity key={t.key} style={[s.seg, on && s.segActive]} onPress={() => { haptics.select(); setTab(t.key); }} activeOpacity={0.8}>
+              <Ionicons name={on ? t.icon : `${t.icon}-outline`} size={15} color={on ? '#fff' : colors.subtitle} />
+              <Text style={[s.segTxt, on && s.segTxtActive]} numberOfLines={1}>{t.label}</Text>
+            </TouchableOpacity>
+          );
+        })}
       </View>
 
       {tab === 'rate' && <RateTab />}
@@ -135,10 +140,10 @@ const s = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: 'rgba(139,92,246,0.12)' },
   backBtn: { width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(255,255,255,0.06)', alignItems: 'center', justifyContent: 'center' },
   headerTitle: { color: '#fff', fontSize: 18, fontWeight: '900' },
-  segRow: { flexDirection: 'row', gap: 8, padding: 16 },
-  seg: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 10, borderRadius: 12, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border },
-  segActive: { backgroundColor: 'rgba(139,92,246,0.25)', borderColor: colors.borderBright },
-  segTxt: { color: colors.subtitle, fontWeight: '700', fontSize: 12 },
+  segRow: { flexDirection: 'row', gap: 4, marginHorizontal: 16, marginVertical: 14, padding: 4, borderRadius: 14, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border },
+  seg: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 10, borderRadius: 10 },
+  segActive: { backgroundColor: '#7c3aed' },
+  segTxt: { color: colors.subtitle, fontWeight: '700', fontSize: 12.5 },
   segTxtActive: { color: '#fff' },
   pad: { padding: 20 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, padding: 30 },
