@@ -64,6 +64,12 @@ export const adminApi = {
   bugs: (status) => req(`/api/admin/bugs${status ? `?status=${status}` : ''}`),
   updateBug: (id, status) => req(`/api/admin/bugs/${id}`, { method: 'PUT', body: { status } }),
   supportThreads: () => req('/api/admin/support/threads'),
+  // Knowledge base — what the support assistant is allowed to say.
+  kbList: () => req('/api/admin/kb'),
+  kbGaps: (days = 30) => req(`/api/admin/kb/gaps?days=${days}`),
+  kbCreate: (body) => req('/api/admin/kb', { method: 'POST', body }),
+  kbUpdate: (id, body) => req(`/api/admin/kb/${id}`, { method: 'PUT', body }),
+  kbRetire: (id) => req(`/api/admin/kb/${id}`, { method: 'DELETE' }),
   supportThread: (userId) => req(`/api/admin/support/threads/${userId}`),
   replySupport: (userId, body) => req(`/api/admin/support/threads/${userId}`, { method: 'POST', body: { body } }),
   // Notifications / push

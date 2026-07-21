@@ -85,7 +85,19 @@ const postCreateLimiter = rateLimit({
   keyGenerator: (req) => `post:${req.user?.id || clientIp(req)}`,
 });
 
+// Support assistant. Every ask costs an embedding + an LLM call, so this caps
+// spend and scripted abuse without getting in a real user's way — an actual
+// support conversation is a handful of questions, not dozens a minute.
+const supportAskLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: process.env.NODE_ENV === 'development' ? 1000 : 15,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many questions at once. Please wait a moment.' },
+  keyGenerator: (req) => `support:${req.user?.id || clientIp(req)}`,
+});
+
 module.exports = {
   globalLimiter, authLimiter, dreamCreateLimiter, purchaseLimiter, spendLimiter,
-  aiGenerateLimiter, postCreateLimiter,
+  aiGenerateLimiter, postCreateLimiter, supportAskLimiter,
 };

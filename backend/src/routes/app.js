@@ -7,6 +7,8 @@ const isDevDB = !process.env.DATABASE_URL || process.env.DATABASE_URL.includes('
 const pool = isDevDB ? require('../config/devDatabase') : require('../config/database');
 const { authenticateToken } = require('../middleware/auth');
 const { emitToStaff } = require('../socket');
+const logger = require('../config/logger');
+const { supportAskLimiter } = require('../middleware/rateLimiter');
 
 // Submit an app rating
 router.post('/rating', authenticateToken,
@@ -42,6 +44,60 @@ router.post('/bug-report', authenticateToken,
   }
 );
 
+// ── Assistant (Tier 1) ──────────────────────────────────────────────────────
+// Suggested topics. Served by the API so web + Android always show the same
+// list and it can change without an app-store release. Each chip is just a
+// natural question routed through the same /ask path as free text.
+const SUPPORT_TOPICS = [
+  { id: 'coins',    chip: '🪙 Coins & payments',    question: 'how do coins work and what do they cost' },
+  { id: 'payment',  chip: '💳 Payment problem',     question: 'i paid but my coins never arrived' },
+  { id: 'ai',       chip: '🎨 AI images & videos',  question: 'how much do AI images and videos cost' },
+  { id: 'matching', chip: '✨ Dream matching',      question: 'how does dream matching work' },
+  { id: 'map',      chip: '🌍 Dream Map',           question: 'how does the Dream Map work and can I hide my location' },
+  { id: 'privacy',  chip: '🔒 Privacy & anonymity', question: 'who can see my dreams and can I post anonymously' },
+  { id: 'messages', chip: '💬 Messages & requests', question: 'who can message me and how do I block someone' },
+  { id: 'account',  chip: '👤 Account & login',     question: 'i forgot my password and cannot log in' },
+  { id: 'delete',   chip: '🗑 Delete account',       question: 'how do i delete my account' },
+  { id: 'notifs',   chip: '🔔 Notifications',       question: 'i am not getting notifications' },
+];
+
+router.get('/support/topics', authenticateToken, (req, res) => {
+  res.json({ topics: SUPPORT_TOPICS });
+});
+
+// Ask the assistant WITHOUT opening a human ticket. `answered:false` means the
+// client should offer to hand off to the team.
+router.post('/support/ask', authenticateToken, supportAskLimiter, async (req, res, next) => {
+  try {
+    const question = (req.body.question || '').trim();
+    if (!question) return res.status(400).json({ error: 'Question required' });
+    const { answerQuestion } = require('../services/supportBotService');
+    const ans = await answerQuestion(question.slice(0, 2000));
+
+    // Log every question — answered or not. Unanswered ones become the ranked
+    // "write these articles next" list in the admin panel. Fire-and-forget:
+    // analytics must never slow down or break an answer.
+    pool.query(
+      `INSERT INTO kb_queries (user_id, question, answered, reason, top_score, top_slug)
+       VALUES ($1,$2,$3,$4,$5,$6)`,
+      [req.user.id, question.slice(0, 500), ans.answered, ans.reason,
+       ans.topScore, ans.articles?.[0]?.slug || null]
+    ).catch(() => {});
+
+    res.json({
+      answered: ans.answered,
+      text: ans.text,
+      action: ans.action,
+      reason: ans.reason,
+      sources: ans.articles.map((a) => a.slug), // for Phase 5 analytics / debugging
+    });
+  } catch (err) {
+    // Never 500 the assistant — degrade to "let a human help".
+    logger.warn('Support ask failed', { error: err.message });
+    res.json({ answered: false, text: null, action: null, reason: 'error', sources: [] });
+  }
+});
+
 // User support chat — list own messages
 router.get('/support', authenticateToken, async (req, res, next) => {
   try {
@@ -49,7 +105,8 @@ router.get('/support', authenticateToken, async (req, res, next) => {
       'SELECT id, sender, body, created_at FROM support_messages WHERE user_id = $1 ORDER BY created_at ASC LIMIT 500',
       [req.user.id]
     );
-    await pool.query('UPDATE support_messages SET read_by_user = true WHERE user_id = $1 AND sender = $2', [req.user.id, 'admin']);
+    // Anything not written by the user themselves (staff OR the assistant) counts as read.
+    await pool.query("UPDATE support_messages SET read_by_user = true WHERE user_id = $1 AND sender <> 'user'", [req.user.id]);
     res.json({ messages: rows });
   } catch (err) { next(err); }
 });
@@ -64,8 +121,34 @@ router.post('/support', authenticateToken, async (req, res, next) => {
        RETURNING id, sender, body, created_at`,
       [req.user.id, text.slice(0, 2000)]
     );
-    // Notify staff consoles in real time
+    // Notify staff consoles in real time (unchanged — agents keep full visibility
+    // even when the assistant answers, so nothing silently disappears).
     emitToStaff('support:new', { userId: req.user.id, message: rows[0] });
+
+    // This endpoint is the HUMAN thread. Once someone asks for the team, the
+    // assistant stays out of the conversation — it does not reply here, so the
+    // thread stays a clean record between the user and a real agent. (Tier-1
+    // answering lives at /support/ask and is intentionally ephemeral.)
+    // We still classify the message so the agent inbox can prioritise it.
+    try {
+      const { triageQuestion } = require('../services/supportBotService');
+      const t = await triageQuestion(text);
+      await pool.query(
+        `UPDATE support_messages
+            SET bot_reason = $1, bot_priority = $2, bot_sources = $3, bot_top_score = $4
+          WHERE id = $5`,
+        [t.reason, t.priority, t.sources, t.topScore, rows[0].id]
+      );
+      emitToStaff('support:triage', {
+        userId: req.user.id, messageId: rows[0].id,
+        reason: t.reason, label: t.label, priority: t.priority,
+      });
+    } catch (e) {
+      // Never break the user's message — it's saved and a human will pick it up.
+      // But DO log: silently untriaged tickets just look like quiet ones.
+      logger.warn('Support triage failed', { error: e.message, userId: req.user.id });
+    }
+
     res.status(201).json({ message: rows[0] });
   } catch (err) { next(err); }
 });

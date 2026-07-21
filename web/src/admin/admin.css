@@ -299,6 +299,14 @@
 .adm-thread-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .adm-thread-time { color: var(--a-muted); font-size: 10.5px; flex-shrink: 0; }
 .adm-mini-sub.unread { color: var(--a-text); font-weight: 700; }
+
+/* Triage chip — why the assistant handed a thread to a human.
+   p2 = billing/safety, p1 = asked for a human / assistant broke, p0 = uncovered. */
+.adm-triage { display: inline-block; margin-top: 5px; padding: 2px 8px; border-radius: 999px;
+  font-size: 10.5px; font-weight: 800; letter-spacing: .2px; }
+.adm-triage.p2 { background: rgba(248,113,113,.16); color: #fca5a5; border: 1px solid rgba(248,113,113,.4); }
+.adm-triage.p1 { background: rgba(251,191,36,.16); color: #fcd34d; border: 1px solid rgba(251,191,36,.4); }
+.adm-triage.p0 { background: rgba(148,163,184,.14); color: #cbd5e1; border: 1px solid rgba(148,163,184,.3); }
 .adm-inbox-chat { display: flex; flex-direction: column; background: var(--a-card); border: 1px solid var(--a-line); border-radius: 16px; overflow: hidden; }
 .adm-inbox-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--a-line); }
 .adm-inbox-msgs { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 16px; }
@@ -330,3 +338,25 @@
 .adm-cell { padding: 6px 8px !important; font-size: 13px; }
 .adm-btn-sm { padding: 5px 10px; font-size: 12px; margin-right: 5px; }
 .adm-row-dim { opacity: 0.5; }
+
+/* ── Knowledge Base (support bot) ─────────────────────────────────────────── */
+.adm-list { display: flex; flex-direction: column; gap: 8px; }
+
+/* Content-gap rows: the "write these next" list */
+.adm-gap-row { display: flex; align-items: flex-start; gap: 12px; background: var(--a-card); border: 1px solid var(--a-line); border-radius: 12px; padding: 12px 14px; }
+.adm-gap-count { flex-shrink: 0; min-width: 34px; text-align: center; font-weight: 900; font-size: 13px; color: var(--a-warn); background: rgba(251,191,36,.14); border-radius: 8px; padding: 4px 0; }
+.adm-gap-count.ok { color: var(--a-ok); background: rgba(52,211,153,.14); }
+.adm-gap-body { flex: 1; min-width: 0; }
+.adm-gap-q { color: var(--a-text); font-size: 14px; font-style: italic; }
+.adm-gap-meta { display: flex; align-items: center; gap: 10px; margin-top: 6px; flex-wrap: wrap; }
+.adm-gap-near { color: var(--a-muted); font-size: 11.5px; }
+
+/* Article rows: the editable list */
+.adm-kb-row { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: var(--a-card); border: 1px solid var(--a-line); border-radius: 12px; padding: 12px 14px; cursor: pointer; transition: border-color .15s, background .15s; }
+.adm-kb-row:hover { border-color: var(--a-line2); background: var(--a-card2); }
+.adm-kb-row.retired { opacity: .5; }
+.adm-kb-body { flex: 1; min-width: 0; }
+.adm-kb-title { color: var(--a-text); font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.adm-kb-slug { color: var(--a-muted); font-size: 12px; margin-top: 2px; }
+
+.adm-inline-err { background: rgba(248,113,113,.12); border: 1px solid rgba(248,113,113,.35); color: #fca5a5; padding: 9px 13px; border-radius: 10px; font-size: 13px; }

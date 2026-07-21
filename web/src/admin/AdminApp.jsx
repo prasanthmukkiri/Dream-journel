@@ -12,6 +12,7 @@ import AdminNotifications from './pages/AdminNotifications.jsx';
 import AdminStaff from './pages/AdminStaff.jsx';
 import AdminSupport from './pages/AdminSupport.jsx';
 import AdminSupportInbox from './pages/AdminSupportInbox.jsx';
+import AdminKnowledgeBase from './pages/AdminKnowledgeBase.jsx';
 import AdminAudit from './pages/AdminAudit.jsx';
 import AdminSettings from './pages/AdminSettings.jsx';
 import AdminSecurity from './pages/AdminSecurity.jsx';
@@ -81,6 +82,7 @@ function Inner() {
       <Route path="staff" element={<AdminStaff />} />
       <Route path="support" element={<AdminSupport />} />
       <Route path="support-inbox" element={<AdminSupportInbox />} />
+      <Route path="knowledge-base" element={<AdminKnowledgeBase />} />
       <Route path="audit" element={<AdminAudit />} />
       {/* App on/off & maintenance controls are superadmin-only */}
       <Route path="settings" element={admin?.role === 'superadmin' ? <AdminSettings /> : <Navigate to="/admin" replace />} />

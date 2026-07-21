@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { LayoutDashboard, TrendingUp, Users, Moon, Flag, Headphones, Ticket, CreditCard, Coins, Bell, Shield, ScrollText, Settings, Lock, Search as SearchIcon } from 'lucide-react';
+import { LayoutDashboard, TrendingUp, Users, Moon, Flag, Headphones, Ticket, CreditCard, Coins, Bell, Shield, ScrollText, Settings, Lock, BookOpen, Search as SearchIcon } from 'lucide-react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useAdmin } from './AdminAuth.jsx';
 import { adminApi, ADMIN_BASE_URL } from './adminApi';
@@ -15,6 +15,7 @@ const GROUPS = [
     { to: '/admin/moderation', label: 'Moderation', icon: Flag, badge: 'reports' },
     { to: '/admin/support-inbox', label: 'Support Inbox', icon: Headphones, badge: 'support' },
     { to: '/admin/support', label: 'Bug Reports', icon: Ticket, badge: 'bugs' },
+    { to: '/admin/knowledge-base', label: 'Knowledge Base', icon: BookOpen },
   ] },
   { label: 'REVENUE', items: [
     { to: '/admin/payments', label: 'Payments', icon: CreditCard, super: true },

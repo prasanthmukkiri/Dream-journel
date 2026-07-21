@@ -358,14 +358,25 @@ router.get('/analytics', adminOnly, async (req, res, next) => {
 
 router.get('/support/threads', async (req, res, next) => {
   try {
+    // `triage` = the most urgent UNANSWERED escalation in this thread, so the
+    // inbox can lead with billing/safety instead of strict recency.
     const { rows } = await pool.query(
       `SELECT u.id AS user_id, u.username, u.avatar_url,
               last.body AS last_body, last.created_at AS last_at, last.sender AS last_sender,
-              (SELECT COUNT(*) FROM support_messages m2 WHERE m2.user_id = u.id AND m2.sender = 'user' AND m2.read_by_admin = false) AS unread
+              (SELECT COUNT(*) FROM support_messages m2 WHERE m2.user_id = u.id AND m2.sender = 'user' AND m2.read_by_admin = false) AS unread,
+              tri.bot_reason, tri.bot_priority, tri.bot_sources, tri.bot_top_score
        FROM (SELECT DISTINCT user_id FROM support_messages) t
        JOIN users u ON u.id = t.user_id
        JOIN LATERAL (SELECT body, created_at, sender FROM support_messages m WHERE m.user_id = u.id ORDER BY created_at DESC LIMIT 1) last ON true
-       ORDER BY last.created_at DESC`
+       LEFT JOIN LATERAL (
+         SELECT bot_reason, bot_priority, bot_sources, bot_top_score
+           FROM support_messages m3
+          WHERE m3.user_id = u.id AND m3.sender = 'user'
+            AND m3.read_by_admin = false AND m3.bot_priority IS NOT NULL
+          ORDER BY m3.bot_priority DESC, m3.created_at ASC
+          LIMIT 1
+       ) tri ON true
+       ORDER BY COALESCE(tri.bot_priority, -1) DESC, last.created_at DESC`
     );
     res.json({ threads: rows });
   } catch (err) { next(err); }
@@ -1501,6 +1512,156 @@ router.get('/search', notSupport, async (req, res, next) => {
                   WHERE d.title ILIKE $1 OR d.transcript ILIKE $1 ORDER BY d.created_at DESC LIMIT 6`, [like]),
     ]);
     res.json({ users: users.rows, dreams: dreams.rows });
+  } catch (err) { next(err); }
+});
+
+// ═══════════════════════ KNOWLEDGE BASE (support bot) ═══════════════════════
+// The assistant answers ONLY from these articles, so editing them here changes
+// what it says instantly — no deploy, no app-store release. Any content edit
+// clears the embedding; a re-embed runs immediately so search stays correct.
+
+const { embedText, toVectorLiteral, hasKey } = require('../services/embeddingService');
+
+const kbEmbedText = (a) => [
+  a.title, ...(a.question_variants || []), a.answer, ...(a.keywords || []),
+].filter(Boolean).join('. ').slice(0, 8000);
+
+// Re-embed one article. Best-effort: a failed embed leaves embedding NULL, and
+// retrieval degrades to keyword search rather than breaking.
+async function reembed(id) {
+  if (!hasKey()) return false;
+  const { rows } = await pool.query(
+    'SELECT title, question_variants, answer, keywords FROM kb_articles WHERE id = $1', [id]
+  );
+  if (!rows[0]) return false;
+  const vec = await embedText(kbEmbedText(rows[0]));
+  if (!vec) return false;
+  await pool.query('UPDATE kb_articles SET embedding = $1::vector WHERE id = $2', [toVectorLiteral(vec), id]);
+  return true;
+}
+
+// List — readable by every admin role (support agents see the gaps they hit).
+router.get('/kb', async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, slug, category, title, question_variants, answer, keywords,
+              action_label, action_route, priority, is_active,
+              (embedding IS NOT NULL) AS embedded, updated_at
+         FROM kb_articles ORDER BY is_active DESC, category ASC, priority DESC, title ASC`
+    );
+    res.json({ articles: rows });
+  } catch (err) { next(err); }
+});
+
+// Content gaps — the ranked "write these next" list, straight from real questions
+// the assistant could not answer. This is the loop that makes the bot smarter.
+router.get('/kb/gaps', async (req, res, next) => {
+  try {
+    const days = Math.min(parseInt(req.query.days, 10) || 30, 365);
+    const [gaps, stats, coverage] = await Promise.all([
+      pool.query(
+        `SELECT question, reason, top_score, top_slug, COUNT(*)::int AS times,
+                MAX(created_at) AS last_asked
+           FROM kb_queries
+          WHERE answered = false AND created_at > NOW() - ($1 || ' days')::interval
+          GROUP BY question, reason, top_score, top_slug
+          ORDER BY times DESC, last_asked DESC
+          LIMIT 100`, [days]),
+      pool.query(
+        `SELECT COUNT(*)::int AS total,
+                COUNT(*) FILTER (WHERE answered)::int AS answered,
+                COUNT(*) FILTER (WHERE NOT answered)::int AS unanswered
+           FROM kb_queries WHERE created_at > NOW() - ($1 || ' days')::interval`, [days]),
+      pool.query(
+        `SELECT top_slug AS slug, COUNT(*)::int AS times
+           FROM kb_queries
+          WHERE answered = true AND top_slug IS NOT NULL
+            AND created_at > NOW() - ($1 || ' days')::interval
+          GROUP BY top_slug ORDER BY times DESC LIMIT 15`, [days]),
+    ]);
+    const s = stats.rows[0] || { total: 0, answered: 0, unanswered: 0 };
+    res.json({
+      days,
+      stats: { ...s, resolutionRate: s.total ? Math.round((s.answered / s.total) * 100) : null },
+      gaps: gaps.rows,
+      topArticles: coverage.rows,
+    });
+  } catch (err) { next(err); }
+});
+
+// Create / update / retire — content changes, so superadmin + admin only.
+router.post('/kb', adminOnly, async (req, res, next) => {
+  try {
+    const { slug, category, title, answer } = req.body;
+    if (!slug || !category || !title || !answer) {
+      return res.status(400).json({ error: 'slug, category, title and answer are required' });
+    }
+    const { rows } = await pool.query(
+      `INSERT INTO kb_articles (slug, category, title, question_variants, answer, keywords,
+                                action_label, action_route, priority, source)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'admin') RETURNING id, slug`,
+      [String(slug).trim().toLowerCase(), category, title,
+       req.body.question_variants || [], answer, req.body.keywords || [],
+       req.body.action_label || null, req.body.action_route || null, req.body.priority || 0]
+    );
+    const embedded = await reembed(rows[0].id);
+    logAudit(req.admin, 'kb.create', { targetType: 'kb_article', targetId: rows[0].id, detail: rows[0].slug });
+    res.status(201).json({ id: rows[0].id, embedded });
+  } catch (err) {
+    if (err.code === '23505') return res.status(409).json({ error: 'That slug already exists' });
+    next(err);
+  }
+});
+
+router.put('/kb/:id', adminOnly, async (req, res, next) => {
+  try {
+    const before = await pool.query('SELECT title, answer, question_variants, keywords FROM kb_articles WHERE id = $1', [req.params.id]);
+    if (!before.rows[0]) return res.status(404).json({ error: 'Article not found' });
+
+    const { rows } = await pool.query(
+      `UPDATE kb_articles SET
+         category = COALESCE($2, category),
+         title = COALESCE($3, title),
+         question_variants = COALESCE($4, question_variants),
+         answer = COALESCE($5, answer),
+         keywords = COALESCE($6, keywords),
+         action_label = $7, action_route = $8,
+         priority = COALESCE($9, priority),
+         is_active = COALESCE($10, is_active),
+         updated_at = NOW()
+       WHERE id = $1
+       RETURNING id, slug, title, answer, question_variants, keywords`,
+      [req.params.id, req.body.category ?? null, req.body.title ?? null,
+       req.body.question_variants ?? null, req.body.answer ?? null, req.body.keywords ?? null,
+       req.body.action_label ?? null, req.body.action_route ?? null,
+       req.body.priority ?? null, req.body.is_active ?? null]
+    );
+
+    // Only re-embed when retrievable content actually changed — embedding calls
+    // cost money and a priority tweak shouldn't trigger one.
+    const b = before.rows[0], a = rows[0];
+    const changed = b.title !== a.title || b.answer !== a.answer
+      || JSON.stringify(b.question_variants) !== JSON.stringify(a.question_variants)
+      || JSON.stringify(b.keywords) !== JSON.stringify(a.keywords);
+    let embedded = null;
+    if (changed) {
+      await pool.query('UPDATE kb_articles SET embedding = NULL WHERE id = $1', [req.params.id]);
+      embedded = await reembed(req.params.id);
+    }
+    logAudit(req.admin, 'kb.update', { targetType: 'kb_article', targetId: req.params.id, detail: `${a.slug}${changed ? ' (re-embedded)' : ''}` });
+    res.json({ ok: true, reembedded: changed, embedded });
+  } catch (err) { next(err); }
+});
+
+// Retire rather than destroy — keeps analytics history intact.
+router.delete('/kb/:id', adminOnly, async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      'UPDATE kb_articles SET is_active = false, updated_at = NOW() WHERE id = $1 RETURNING slug', [req.params.id]
+    );
+    if (!rows[0]) return res.status(404).json({ error: 'Article not found' });
+    logAudit(req.admin, 'kb.retire', { targetType: 'kb_article', targetId: req.params.id, detail: rows[0].slug });
+    res.json({ ok: true });
   } catch (err) { next(err); }
 });
 

@@ -122,6 +122,9 @@ export const api = {
   submitBugReport: (title, description, email, device) => request('/api/app/bug-report', { method: 'POST', body: { title, description, email, device } }),
   supportMessages: () => request('/api/app/support'),
   sendSupport: (body) => request('/api/app/support', { method: 'POST', body: { body } }),
+  // Tier-1 assistant: answers from the server knowledge base without opening a ticket.
+  supportTopics: () => request('/api/app/support/topics'),
+  supportAsk: (question) => request('/api/app/support/ask', { method: 'POST', body: { question } }),
   submitFeatureRequest: (title, description, email) => request('/api/app/bug-report', { method: 'POST', body: { title: `[Feature] ${title}`, description, email } }),
   // Search
   searchUsers: (q) => request(`/api/users/search?q=${encodeURIComponent(q)}`),

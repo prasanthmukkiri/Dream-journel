@@ -10,6 +10,18 @@ import { io } from 'socket.io-client';
 
 const timeShort = (d) => new Date(d).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
+// Why the assistant escalated. Mirrors triageFor() in supportBotService.
+const TRIAGE_LABEL = {
+  high_stakes: 'Billing / safety',
+  human_requested: 'Asked for a human',
+  llm_error: 'Assistant error',
+  llm_unavailable: 'Assistant offline',
+  error: 'Assistant error',
+  no_match: 'No article matched',
+  low_confidence: 'Weak match',
+  model_abstained: 'Not covered by articles',
+};
+
 export default function AdminSupportInbox() {
   const [threads, setThreads] = useState([]);
   const [sel, setSel] = useState(null);           // selected thread (user)
@@ -24,7 +36,11 @@ export default function AdminSupportInbox() {
 
   const loadThreads = useCallback(() => {
     adminApi.supportThreads()
-      .then((d) => setThreads((d.threads || []).sort((a, b) => Number(b.unread) - Number(a.unread) || new Date(b.last_at) - new Date(a.last_at))))
+      // Urgency first (billing/safety before "how do I post"), then unread, then recency.
+      .then((d) => setThreads((d.threads || []).sort((a, b) =>
+        (b.bot_priority ?? -1) - (a.bot_priority ?? -1)
+        || Number(b.unread) - Number(a.unread)
+        || new Date(b.last_at) - new Date(a.last_at))))
       .catch(() => {})
       .finally(() => setLoading(false));
   }, []);
@@ -88,6 +104,13 @@ export default function AdminSupportInbox() {
                 <div className={'adm-mini-sub' + (Number(t.unread) ? ' unread' : '')}>
                   {t.last_sender === 'admin' ? 'You: ' : ''}{t.last_body}
                 </div>
+                {/* Why the assistant handed this over — lets an agent triage at
+                    a glance instead of opening every thread to find out. */}
+                {t.bot_reason ? (
+                  <div className={'adm-triage p' + (t.bot_priority ?? 0)}>
+                    {TRIAGE_LABEL[t.bot_reason] || 'Needs a human'}
+                  </div>
+                ) : null}
               </div>
               {Number(t.unread) ? <span className="adm-navbadge">{t.unread}</span> : null}
             </button>

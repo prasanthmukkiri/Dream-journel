@@ -350,6 +350,13 @@ export const getSupportMessages = () =>
 export const sendSupportMessage = (body) =>
   api.post('/api/app/support', { body });
 
+// Tier-1 assistant: answers from the server knowledge base without opening a ticket.
+export const getSupportTopics = () =>
+  api.get('/api/app/support/topics');
+
+export const askSupport = (question) =>
+  api.post('/api/app/support/ask', { question });
+
 // ─── Admin ───────────────────────────────────────────────────────────────
 export const adminMe = () => api.get('/api/admin/me');
 export const admin2faSetup = () => api.post('/api/admin/2fa/setup');
