@@ -1,4 +1,17 @@
 require('dotenv').config();
+
+// Fail fast on missing signing secrets. Without this, a misconfigured deploy
+// boots "healthy" and then 500s on every login/refresh (jwt.sign throws at
+// request time). Refusing to start turns a silent auth outage into a loud,
+// obvious deploy failure.
+for (const key of ['JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET']) {
+  if (!process.env[key]) {
+    // eslint-disable-next-line no-console
+    console.error(`FATAL: ${key} is not set. Refusing to start — auth cannot work without it.`);
+    process.exit(1);
+  }
+}
+
 const { Sentry, sentryEnabled } = require('./config/sentry'); // init early (after env)
 const express = require('express');
 const helmet = require('helmet');

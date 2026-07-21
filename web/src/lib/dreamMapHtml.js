@@ -200,13 +200,17 @@ ${token
     map.addLayer({ id:'dream-hot', type:'circle', source:'dreams',
       paint:{ 'circle-color':'#ffffff', 'circle-radius':['case',['get','you'],2.6,2], 'circle-opacity':0.9 } });
 
+    // Escape ALL user-derived text before it reaches setHTML — defense in depth.
+    // title/label/mood are all untrusted; full entity-escaping prevents any tag
+    // or attribute breakout even if upstream validation ever changes.
+    const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
     const openPopup = (e) => {
       const f = e.features && e.features[0]; if (!f) return;
       const p = f.properties;
       let html = p.isFocus ? '<b>You</b>'
-        : '<b>' + (p.title ? String(p.title).replace(/</g,'&lt;') : '@' + p.label) + '</b>'
-          + (p.title ? '<br><span style="color:#9d93bd">@' + p.label + '</span>' : '')
-          + (p.mood ? '<br><span style="color:#c4b5fd">✨ ' + p.mood + '</span>' : '');
+        : '<b>' + (p.title ? esc(p.title) : '@' + esc(p.label)) + '</b>'
+          + (p.title ? '<br><span style="color:#9d93bd">@' + esc(p.label) + '</span>' : '')
+          + (p.mood ? '<br><span style="color:#c4b5fd">✨ ' + esc(p.mood) + '</span>' : '');
       if (p.id) html += '<div class="open-btn" onclick="openDream(\\'' + p.id + '\\')">View dream →</div>';
       new GL.Popup({ offset:14, closeButton:false }).setLngLat(f.geometry.coordinates).setHTML(html).addTo(map);
     };
