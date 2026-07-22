@@ -12,6 +12,23 @@ for (const key of ['JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET']) {
   }
 }
 
+// Deploy-config guard. Nearly every security control (strict rate limits, hidden
+// dev OTPs, disabled test purchases) keys off NODE_ENV === 'production'. If this
+// runs on a hosting platform but NODE_ENV was never set to 'production', those
+// protections silently switch OFF. Detect that misconfiguration and scream about
+// it at boot so it can't slip into a real launch unnoticed.
+if (process.env.NODE_ENV !== 'production') {
+  const onPlatform = !!(process.env.RAILWAY_ENVIRONMENT || process.env.RENDER
+    || process.env.FLY_APP_NAME || process.env.DYNO || process.env.KUBERNETES_SERVICE_HOST);
+  const banner = onPlatform
+    ? '  !!! CRITICAL: running on a hosting platform with NODE_ENV != "production" !!!\n' +
+      '  Dev-mode security relaxations are ACTIVE: OTPs exposed in API responses,\n' +
+      '  relaxed rate limits, test coin purchases possible. SET NODE_ENV=production NOW.'
+    : '  NODE_ENV is not "production" — dev relaxations active (fine for local dev).';
+  // eslint-disable-next-line no-console
+  console.warn(`\n${'='.repeat(72)}\n${banner}\n${'='.repeat(72)}\n`);
+}
+
 const { Sentry, sentryEnabled } = require('./config/sentry'); // init early (after env)
 const express = require('express');
 const helmet = require('helmet');
