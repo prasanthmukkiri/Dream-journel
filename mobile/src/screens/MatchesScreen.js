@@ -178,7 +178,7 @@ export default function MatchesScreen({ navigation }) {
           ListHeaderComponent={
             matches.length > 0 ? (
               <View style={styles.sectionHeader}>
-                <Text style={styles.sectionLabel}>YOUR ECHOES — STRANGERS WHO DREAMT YOURS</Text>
+                <Text style={styles.sectionLabel}>STRANGERS WHO DREAMT YOURS</Text>
               </View>
             ) : null
           }

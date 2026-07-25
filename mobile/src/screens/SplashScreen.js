@@ -104,7 +104,7 @@ export default function SplashScreen({ navigation }) {
 
       {/* Wordmark */}
       <Animated.View style={[styles.logoContainer, logoStyle]}>
-        <Text style={styles.logo}>ECHO</Text>
+        <Text style={styles.logo}>Hallune</Text>
         <View style={styles.underline}>
           <LinearGradient
             colors={['transparent', '#a855f7', '#ec4899', 'transparent']}
@@ -113,7 +113,7 @@ export default function SplashScreen({ navigation }) {
             style={styles.underlineGrad}
           />
         </View>
-        <Animated.Text style={[styles.tagline, taglineStyle]}>DREAM · SHARE · CONNECT</Animated.Text>
+        <Animated.Text style={[styles.tagline, taglineStyle]}>AI Dream Journal</Animated.Text>
       </Animated.View>
     </View>
   );
@@ -160,14 +160,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   logo: {
-    fontSize: 66,
+    fontSize: 60,
     fontWeight: '900',
     color: colors.text,
-    letterSpacing: 14,
+    letterSpacing: 4,
     textShadowColor: colors.glow,
     textShadowOffset: { width: 0, height: 0 },
     textShadowRadius: 24,
-    paddingLeft: 14, // optical centering for the tracked letters
+    paddingLeft: 4, // optical centering for the tracked letters
   },
   underline: {
     width: 150,
@@ -180,9 +180,9 @@ const styles = StyleSheet.create({
     borderRadius: 2,
   },
   tagline: {
-    fontSize: 12,
+    fontSize: 13,
     color: colors.accent,
-    letterSpacing: 5,
+    letterSpacing: 2,
     fontWeight: '700',
   },
 });

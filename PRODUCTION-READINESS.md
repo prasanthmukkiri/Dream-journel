@@ -1,4 +1,4 @@
-# ECHO — Production Readiness Analysis
+# Hallune — Production Readiness Analysis
 
 A complete, code-grounded audit of what stands between "works on my machine" and
 "safe for real users." Ranked so you always do the highest-leverage thing next.

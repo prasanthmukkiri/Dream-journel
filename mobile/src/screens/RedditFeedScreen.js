@@ -87,7 +87,7 @@ export default function RedditFeedScreen({ navigation, route }) {
       <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
       <LinearGradient colors={['#15032b', 'transparent']} style={s.header}>
         <View style={s.brandRow}>
-          <Text style={s.brand}>ECHO</Text>
+          <Text style={s.brand}>Hallune</Text>
           <View style={s.brandRight}>
             <CoinsBadge />
             <TouchableOpacity onPress={() => { haptics.light(); navigation.navigate('Search'); }} style={s.searchBtn} activeOpacity={0.8}>

@@ -9,7 +9,7 @@
 //
 //  Design rules that matter:
 //   • Grounded only. The model never answers from its own knowledge, so it
-//     can't invent prices, policies, or steps that don't exist in ECHO.
+//     can't invent prices, policies, or steps that don't exist in Hallune.
 //   • Silence is a valid output. `answered:false` → escalate to a human.
 //   • The model may also self-abstain (ABSTAIN sentinel) if the retrieved
 //     articles don't actually cover the question — retrieval scoring isn't
@@ -34,7 +34,7 @@ const HUMAN_REQUIRED = /\b(human|agent|person|representative|manager|speak to so
 // worded in the past tense must NOT slip through to priority 0.
 const HIGH_STAKES = /\b(refund|chargeback|fraud|stolen|steal|unauthori[sz]ed|legal|lawyer|police|hack|scam)/i;
 
-const SYSTEM_PROMPT = `You are ECHO's support assistant. ECHO is a dream-journaling social app.
+const SYSTEM_PROMPT = `You are Hallune's support assistant. Hallune is a dream-journaling social app.
 
 You will be given HELP ARTICLES and a USER MESSAGE.
 

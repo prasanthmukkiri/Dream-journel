@@ -1,4 +1,4 @@
-// Web only: ECHO is a portrait, phone-first app. To match the real app exactly,
+// Web only: Hallune is a portrait, phone-first app. To match the real app exactly,
 // we ALWAYS render it at phone width and center it — never stretched. On a
 // phone-sized browser it fills the screen; on anything wider it sits in a
 // centered device column over a cosmic backdrop.

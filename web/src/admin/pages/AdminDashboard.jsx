@@ -37,7 +37,7 @@ export default function AdminDashboard() {
     adminApi.overview().then(setO).catch(() => setErr(true)).finally(() => setLoading(false));
   }, []);
 
-  if (loading) return <AdminShell title="Dashboard" subtitle="Overview of your ECHO app"><div className="adm-loading"><span className="adm-spin" /></div></AdminShell>;
+  if (loading) return <AdminShell title="Dashboard" subtitle="Overview of your Hallune app"><div className="adm-loading"><span className="adm-spin" /></div></AdminShell>;
   if (err || !o) return <AdminShell title="Dashboard"><div className="adm-card adm-empty" style={{ padding: 40 }}>Couldn’t load the overview.</div></AdminShell>;
 
   const t = o.totals, d = o.deltas, ai = o.ai, sys = o.system;
@@ -53,7 +53,7 @@ export default function AdminDashboard() {
   const countryItems = (o.countries || []).map((c) => ({ label: `${FLAGS[c.name] || '🌐'} ${c.name}`, value: c.n }));
 
   return (
-    <AdminShell title="Dashboard" subtitle="Overview of your ECHO app">
+    <AdminShell title="Dashboard" subtitle="Overview of your Hallune app">
       {/* KPI row */}
       <div className="adm-kpis">
         <Kpi icon="👥" tone="blue" label="Total Users" value={num(t.users)} delta={d.users} spark={signupSpark} sparkColor="#60a5fa" onClick={() => navigate('/admin/users')} />

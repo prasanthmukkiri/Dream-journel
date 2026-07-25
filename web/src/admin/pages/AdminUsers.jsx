@@ -85,7 +85,7 @@ export default function AdminUsers() {
   const unban = async () => { try { await adminApi.unbanUser(sel.user.id); showToast('User unbanned'); refresh(); } catch (e) { showToast(e.message); } };
 
   return (
-    <AdminShell title="Users" subtitle="Manage every ECHO account">
+    <AdminShell title="Users" subtitle="Manage every Hallune account">
       {toast ? <div className="adm-toast">{toast}</div> : null}
       <div className="adm-card">
         <input className="adm-input" placeholder="Search by username or email…" value={q} onChange={(e) => setQ(e.target.value)} />

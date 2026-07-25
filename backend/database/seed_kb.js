@@ -30,7 +30,7 @@ const ARTICLES = [
     title: 'What coins are and what they pay for',
     question_variants: ['what are coins', 'what do coins do', 'what is the point of coins', 'why do I need coins'],
     keywords: ['currency', 'balance', 'wallet'],
-    answer: "Coins are ECHO's in-app currency for AI generation. Turning a dream into an AI image or video costs coins. Text-only dreams are always free, and every account gets a free daily quota of AI images. You can top up anytime in the Coin Store.",
+    answer: "Coins are Hallune's in-app currency for AI generation. Turning a dream into an AI image or video costs coins. Text-only dreams are always free, and every account gets a free daily quota of AI images. You can top up anytime in the Coin Store.",
     action_label: 'Open Coin Store', action_route: 'coins',
   },
   {
@@ -88,7 +88,7 @@ const ARTICLES = [
     title: 'How to create a dream',
     question_variants: ['how do I create a dream', 'how to post a dream', 'record a dream', 'add a new dream'],
     keywords: ['create', 'record', 'mic', 'post', 'new'],
-    answer: "Tap the microphone button in the tab bar (or the New Dream button on the web). Speak or type your dream — ECHO transcribes it, then optionally generates a surreal AI image or video. Choose Post publicly, Post anonymously, or Save to profile, then post.",
+    answer: "Tap the microphone button in the tab bar (or the New Dream button on the web). Speak or type your dream — Hallune transcribes it, then optionally generates a surreal AI image or video. Choose Post publicly, Post anonymously, or Save to profile, then post.",
     action_label: 'Create a dream', action_route: 'create',
   },
   {
@@ -198,7 +198,7 @@ const ARTICLES = [
     title: 'How dream matching works',
     question_variants: ['how does matching work', 'how do I get matches', 'dream matches explained', 'why no matches'],
     keywords: ['match', 'similar', 'symbols', 'connect'],
-    answer: "When you post a public dream, ECHO compares its symbols and themes with other dreamers. If you share a strong overlap (around 85%+), you both get matched and notified. Open Messages → Dream matches to see them. If you have no matches yet, posting more public dreams increases your chances.",
+    answer: "When you post a public dream, Hallune compares its symbols and themes with other dreamers. If you share a strong overlap (around 85%+), you both get matched and notified. Open Messages → Dream matches to see them. If you have no matches yet, posting more public dreams increases your chances.",
     action_label: 'See your matches', action_route: 'matches',
   },
   {
@@ -231,10 +231,10 @@ const ARTICLES = [
   },
   {
     slug: 'content-rules', category: 'policy', priority: 5,
-    title: "What's allowed on ECHO",
+    title: "What's allowed on Hallune",
     question_variants: ['content rules', 'what is not allowed', 'community guidelines', 'what can I post'],
     keywords: ['rules', 'guidelines', 'allowed', 'policy', 'nsfw'],
-    answer: "ECHO is for sharing dreams. Public content must not include sexual, violent, hateful, or harmful material, and impersonation is not allowed. Automated moderation reviews public dreams and comments, and our team acts on reports. Anything you keep private is yours alone and isn't moderated.",
+    answer: "Hallune is for sharing dreams. Public content must not include sexual, violent, hateful, or harmful material, and impersonation is not allowed. Automated moderation reviews public dreams and comments, and our team acts on reports. Anything you keep private is yours alone and isn't moderated.",
   },
 
   // ── TECHNICAL ───────────────────────────────────────────────────────────
@@ -243,7 +243,7 @@ const ARTICLES = [
     title: "Push notifications aren't arriving",
     question_variants: ['not getting notifications', 'push notifications not working', 'no alerts', 'enable notifications'],
     keywords: ['push', 'notifications', 'alerts', 'silent'],
-    answer: "Make sure notifications are enabled in Settings → Notifications inside ECHO and in your phone's system settings for the app. Muted conversations won't push. On some Android versions you must also grant the notification permission the first time it's requested — check your system app settings if you dismissed it.",
+    answer: "Make sure notifications are enabled in Settings → Notifications inside Hallune and in your phone's system settings for the app. Muted conversations won't push. On some Android versions you must also grant the notification permission the first time it's requested — check your system app settings if you dismissed it.",
     action_label: 'Notification settings', action_route: 'settings/notifications',
   },
   {

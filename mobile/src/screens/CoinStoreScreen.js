@@ -43,7 +43,7 @@ export default function CoinStoreScreen({ navigation }) {
   // reference but does not sell coins in-app — top-ups happen on the website.
   const buy = async (pack) => {
     if (Platform.OS !== 'web') {
-      Alert.alert('Top up on the website', 'Coins are added on the ECHO website — open it in your browser to purchase. The app keeps your balance in sync.');
+      Alert.alert('Top up on the website', 'Coins are added on the Hallune website — open it in your browser to purchase. The app keeps your balance in sync.');
       return;
     }
     haptics.medium();
@@ -101,7 +101,7 @@ export default function CoinStoreScreen({ navigation }) {
           {!isWeb && (
             <View style={s.webNotice}>
               <Ionicons name="globe-outline" size={16} color="#c4b5fd" />
-              <Text style={s.webNoticeTxt}>Top up your coins on the ECHO website. Your balance syncs here automatically.</Text>
+              <Text style={s.webNoticeTxt}>Top up your coins on the Hallune website. Your balance syncs here automatically.</Text>
             </View>
           )}
           <Text style={s.sectionLabel}>{isWeb ? 'CHOOSE A PACK' : 'COIN PACKS'}</Text>
@@ -133,7 +133,7 @@ export default function CoinStoreScreen({ navigation }) {
           </View>
           <Text style={s.note}>{isWeb
             ? 'Secure payment via Razorpay. Coins are credited by our server only after the payment is cryptographically verified.'
-            : 'Coins are purchased on the ECHO website. Prices shown for reference; your balance updates automatically after a top-up.'}</Text>
+            : 'Coins are purchased on the Hallune website. Prices shown for reference; your balance updates automatically after a top-up.'}</Text>
         </ScrollView>
       )}
     </View>

@@ -404,7 +404,7 @@ router.post('/support/threads/:userId', async (req, res, next) => {
     );
     emitToUser(req.params.userId, 'support:new', { message: rows[0] });
     require('../services/pushService').pushToUser(req.params.userId, {
-      title: 'ECHO Support',
+      title: 'Hallune Support',
       body: body.slice(0, 178),
       data: { type: 'support' },
     }).catch(() => {});
@@ -646,7 +646,7 @@ router.post('/broadcast', adminOnly,
       );
       // Fire-and-forget push to every registered device
       require('../services/pushService').pushToAll({
-        title: title || 'ECHO',
+        title: title || 'Hallune',
         body: message.slice(0, 178),
         data: { type: 'announcement' },
       }).catch(() => {});
@@ -1153,7 +1153,7 @@ router.post('/2fa/setup', async (req, res, next) => {
     const secret = authenticator.generateSecret();
     await pool.query('UPDATE admins SET totp_secret = $1, totp_enabled = false WHERE id = $2', [secret, req.admin.id]);
     const label = req.admin.email || req.admin.username || 'admin';
-    const otpauth = authenticator.keyuri(label, 'ECHO Admin', secret);
+    const otpauth = authenticator.keyuri(label, 'Hallune Admin', secret);
     const qr = await QRCode.toDataURL(otpauth);
     res.json({ qr, secret }); // secret shown for manual-entry fallback
   } catch (err) { next(err); }

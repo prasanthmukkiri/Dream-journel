@@ -82,7 +82,7 @@ export default function LoginScreen({ navigation }) {
       } else if (e.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
         setErrors({ submit: 'Google Play Services not available' });
       } else if (e.response?.status === 404) {
-        setErrors({ submit: 'No ECHO account found. Please register first.' });
+        setErrors({ submit: 'No Hallune account found. Please register first.' });
       } else {
         setErrors({ submit: e.response?.data?.error || 'Google sign-in failed' });
       }
@@ -132,7 +132,7 @@ export default function LoginScreen({ navigation }) {
 
         {/* Logo */}
         <View style={s.logoWrap}>
-          <Text style={s.logo}>ECHO</Text>
+          <Text style={s.logo}>Hallune</Text>
           <View style={s.brandLine}>
             <LinearGradient
               colors={['transparent', '#a855f7', '#ec4899', 'transparent']}
@@ -141,7 +141,7 @@ export default function LoginScreen({ navigation }) {
               style={{ flex: 1, borderRadius: 2 }}
             />
           </View>
-          <Text style={s.tagline}>the world <Text style={s.italic}>dreamt together</Text></Text>
+          <Text style={s.tagline}>AI Dream <Text style={s.italic}>Journal</Text></Text>
         </View>
 
         {/* Card */}
@@ -260,7 +260,7 @@ const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.background },
   scroll: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, paddingVertical: 60 },
   logoWrap: { alignItems: 'center', marginBottom: 36 },
-  logo: { fontSize: 50, fontWeight: '900', color: '#fff', letterSpacing: 11, paddingLeft: 11, textShadowColor: '#8b5cf6', textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 18 },
+  logo: { fontSize: 46, fontWeight: '900', color: '#fff', letterSpacing: 3, paddingLeft: 3, textShadowColor: '#8b5cf6', textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 18 },
   brandLine: { width: 130, height: 2, marginTop: 8, marginBottom: 8 },
   tagline: { color: colors.subtitle, fontSize: 13, letterSpacing: 1, marginTop: 2 },
   italic: { color: '#22d3ee', fontStyle: 'italic', fontWeight: '600' },

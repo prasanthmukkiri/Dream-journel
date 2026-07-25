@@ -3,24 +3,24 @@ const router = express.Router();
 
 const LAST_UPDATED = 'July 12, 2026';
 const CONTACT = process.env.PRIVACY_CONTACT || 'privacy@echodream.app';
-const APP_NAME = 'ECHO';
+const APP_NAME = 'Hallune';
 
 // ── Privacy Policy content (single source of truth) ─────────────────────────
 const POLICY = {
   appName: APP_NAME,
   lastUpdated: LAST_UPDATED,
   contact: CONTACT,
-  intro: `This Privacy Policy explains how ${APP_NAME} ("ECHO", "we", "us", or "our") collects, uses, shares, and protects your information when you use the ECHO mobile application and related services (the "Service"). By creating an account or using ECHO, you agree to the practices described here. If you do not agree, please do not use the Service.`,
+  intro: `This Privacy Policy explains how ${APP_NAME} ("Hallune", "we", "us", or "our") collects, uses, shares, and protects your information when you use the Hallune mobile application and related services (the "Service"). By creating an account or using Hallune, you agree to the practices described here. If you do not agree, please do not use the Service.`,
   sections: [
     {
       h: 'Who we are',
       p: [
-        `${APP_NAME} is a social application for recording, visualising with AI, and sharing dreams, and for connecting with people who dream similar things. This policy applies to all users of the ECHO app and website.`,
+        `${APP_NAME} is a social application for recording, visualising with AI, and sharing dreams, and for connecting with people who dream similar things. This policy applies to all users of the Hallune app and website.`,
       ],
     },
     {
       h: 'Information we collect',
-      p: ['We collect information you provide, information generated as you use ECHO, and information collected automatically.'],
+      p: ['We collect information you provide, information generated as you use Hallune, and information collected automatically.'],
       subs: [
         {
           t: 'Information you provide',
@@ -55,7 +55,7 @@ const POLICY = {
         'Provide the core service: transcribe your voice, analyse your dream, and generate dream imagery and video.',
         'Personalise your experience: build your "For You" feed, surface trending dreams, and match you with people who had similar dreams.',
         'Enable social features: profiles, following, comments, dream matches, and direct messages, including message requests.',
-        'Keep ECHO safe: detect spam and abuse, moderate content (including AI-assisted checks on text and generated images), enforce our Terms, and handle blocks and reports.',
+        'Keep Hallune safe: detect spam and abuse, moderate content (including AI-assisted checks on text and generated images), enforce our Terms, and handle blocks and reports.',
         'Process transactions: fulfil coin purchases and maintain your balance and history.',
         'Communicate with you: send notifications you enable, respond to support requests, and share important service or security updates.',
         'Improve the Service: understand how features are used and fix problems.',
@@ -65,7 +65,7 @@ const POLICY = {
     {
       h: 'AI and automated processing',
       p: [
-        'ECHO uses artificial intelligence to power its core features. When you create a dream, your recording or text is processed to produce a transcript, an analysis (symbols, mood, themes), a numerical "embedding" used for recommendations and matching, and AI-generated visuals. Generated images are automatically screened for safety before they can be posted publicly. AI output may be imperfect or unexpected and should not be relied upon as fact.',
+        'Hallune uses artificial intelligence to power its core features. When you create a dream, your recording or text is processed to produce a transcript, an analysis (symbols, mood, themes), a numerical "embedding" used for recommendations and matching, and AI-generated visuals. Generated images are automatically screened for safety before they can be posted publicly. AI output may be imperfect or unexpected and should not be relied upon as fact.',
       ],
     },
     {
@@ -99,13 +99,13 @@ const POLICY = {
         {
           t: 'For legal and safety reasons',
           list: [
-            'To comply with law, respond to lawful requests, or protect the rights, safety, and property of ECHO, our users, or the public.',
+            'To comply with law, respond to lawful requests, or protect the rights, safety, and property of Hallune, our users, or the public.',
           ],
         },
         {
           t: 'Business transfers',
           list: [
-            'If ECHO is involved in a merger, acquisition, or sale of assets, your information may be transferred as part of that transaction, subject to this policy.',
+            'If Hallune is involved in a merger, acquisition, or sale of assets, your information may be transferred as part of that transaction, subject to this policy.',
           ],
         },
       ],
@@ -145,19 +145,19 @@ const POLICY = {
     {
       h: 'International data transfers',
       p: [
-        'ECHO operates globally and uses service providers located in various countries. Your information may be processed and stored in countries other than your own, which may have different data-protection laws. Where required, we rely on appropriate safeguards for such transfers.',
+        'Hallune operates globally and uses service providers located in various countries. Your information may be processed and stored in countries other than your own, which may have different data-protection laws. Where required, we rely on appropriate safeguards for such transfers.',
       ],
     },
     {
       h: "Children's privacy",
       p: [
-        'ECHO is not directed to children under 13 (or the minimum age required in your country), and we do not knowingly collect personal information from them. If you believe a child has provided us information, contact us and we will delete it.',
+        'Hallune is not directed to children under 13 (or the minimum age required in your country), and we do not knowingly collect personal information from them. If you believe a child has provided us information, contact us and we will delete it.',
       ],
     },
     {
       h: 'Changes to this policy',
       p: [
-        'We may update this Privacy Policy from time to time. When we make material changes, we will update the "Last updated" date and, where appropriate, notify you in the app. Your continued use of ECHO after changes take effect means you accept the updated policy.',
+        'We may update this Privacy Policy from time to time. When we make material changes, we will update the "Last updated" date and, where appropriate, notify you in the app. Your continued use of Hallune after changes take effect means you accept the updated policy.',
       ],
     },
     {
@@ -173,11 +173,11 @@ const POLICY = {
 const TERMS = {
   appName: APP_NAME,
   lastUpdated: LAST_UPDATED,
-  intro: `These Terms of Service ("Terms") govern your use of the ${APP_NAME} app and services. By creating an account or using ECHO, you agree to these Terms and to our Privacy Policy.`,
+  intro: `These Terms of Service ("Terms") govern your use of the ${APP_NAME} app and services. By creating an account or using Hallune, you agree to these Terms and to our Privacy Policy.`,
   sections: [
-    { h: 'Acceptance of terms', p: ['By creating an account or using ECHO you agree to these Terms and our Privacy Policy. If you do not agree, do not use the Service.'] },
-    { h: 'Eligibility', p: ['You must be at least 13 years old, or the minimum age required in your country, to use ECHO. You are responsible for keeping your account credentials secure and for all activity on your account.'] },
-    { h: 'Your content', p: ['You retain ownership of the dreams, comments, media, and messages you create. By posting content publicly you grant ECHO a non-exclusive, worldwide licence to host, store, reproduce, display, and distribute that content for the purpose of operating and promoting the Service. You are responsible for the content you share.'] },
+    { h: 'Acceptance of terms', p: ['By creating an account or using Hallune you agree to these Terms and our Privacy Policy. If you do not agree, do not use the Service.'] },
+    { h: 'Eligibility', p: ['You must be at least 13 years old, or the minimum age required in your country, to use Hallune. You are responsible for keeping your account credentials secure and for all activity on your account.'] },
+    { h: 'Your content', p: ['You retain ownership of the dreams, comments, media, and messages you create. By posting content publicly you grant Hallune a non-exclusive, worldwide licence to host, store, reproduce, display, and distribute that content for the purpose of operating and promoting the Service. You are responsible for the content you share.'] },
     { h: 'AI-generated content', p: ['Dream visuals are generated by AI from your description. AI output may be imperfect, inaccurate, or unexpected. Do not rely on it as fact, and do not submit prompts intended to produce harmful, illegal, or infringing content.'] },
     { h: 'Acceptable use', p: ['You agree not to:'], list: [
       'Harass, threaten, bully, or target individuals, or post hate speech.',
@@ -188,9 +188,9 @@ const TERMS = {
     ] },
     { h: 'Coins and purchases', p: ['Coins are a virtual currency used for AI generation and other features. Coins have no cash value and are non-transferable. Purchases are processed by the app stores or our payment provider and are final and non-refundable except where required by law or platform policy. Prices and coin costs may change.'] },
     { h: 'Moderation & enforcement', p: ['We may remove content and suspend or terminate accounts that violate these Terms or harm the community. Blocking and reporting tools are available and reviewed by our team.'] },
-    { h: 'Termination', p: ['You may stop using ECHO and delete your account at any time from Settings → Help & Support → Delete Account, which permanently removes your data. We may suspend or terminate access for violations of these Terms.'] },
+    { h: 'Termination', p: ['You may stop using Hallune and delete your account at any time from Settings → Help & Support → Delete Account, which permanently removes your data. We may suspend or terminate access for violations of these Terms.'] },
     { h: 'Disclaimers', p: ['The Service is provided "as is" and "as available" without warranties of any kind, whether express or implied, including fitness for a particular purpose and non-infringement.'] },
-    { h: 'Limitation of liability', p: ['To the maximum extent permitted by law, ECHO and its providers will not be liable for any indirect, incidental, special, consequential, or punitive damages, or any loss of data, arising from your use of the Service.'] },
+    { h: 'Limitation of liability', p: ['To the maximum extent permitted by law, Hallune and its providers will not be liable for any indirect, incidental, special, consequential, or punitive damages, or any loss of data, arising from your use of the Service.'] },
     { h: 'Changes to these terms', p: ['We may update these Terms from time to time. Material changes will be reflected by the "Last updated" date and, where appropriate, notified in the app. Continued use after changes means you accept them.'] },
     { h: 'Contact', p: [`Questions about these Terms: ${CONTACT}.`] },
   ],

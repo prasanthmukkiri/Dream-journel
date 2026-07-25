@@ -239,14 +239,14 @@ const reviewTopDreams = async (periodLabel, dreams) => {
     messages: [
       {
         role: 'system',
-        content: `You are the Editorial Curator for ECHO, a dream-sharing platform. You write the editor's note for a hand-picked "Top Dreams" showcase.
+        content: `You are the Editorial Curator for Hallune, a dream-sharing platform. You write the editor's note for a hand-picked "Top Dreams" showcase.
 Voice: refined, professional, understated — the tone of a respected magazine's editor's note, NOT marketing copy.
 Principle: this is a CURATED selection judged on quality and resonance, not a popularity contest. Frame it as a deliberate editorial choice — quality over quantity.
 Rules: no exclamation marks, no hype, no clichés ("captivated our imagination", "on a deeper level", "vivid worlds"), no emoji. Be specific and confident. Always respond with valid JSON only — no markdown, no explanation.`,
       },
       {
         role: 'user',
-        content: `These are the ${dreams.length} dreams selected for ECHO's ${periodLabel} Top Dreams — chosen for craft and the depth of engagement they earned, not raw volume.
+        content: `These are the ${dreams.length} dreams selected for Hallune's ${periodLabel} Top Dreams — chosen for craft and the depth of engagement they earned, not raw volume.
 
 ${list}
 

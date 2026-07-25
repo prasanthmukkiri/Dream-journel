@@ -8,7 +8,7 @@ const maintenanceGate = async (req, res, next) => {
     const s = await getSettings();
     if (s.maintenance_mode || s.app_enabled === false) {
       return res.status(503).json({
-        error: s.maintenance_message || 'ECHO is temporarily unavailable.',
+        error: s.maintenance_message || 'Hallune is temporarily unavailable.',
         maintenance: true,
       });
     }

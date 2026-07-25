@@ -1,5 +1,5 @@
 // ── Support chat — conversational assistant → live human team ───────────────
-// Tier 1: the ECHO Assistant answers instantly from the shared knowledge base
+// Tier 1: the Hallune Assistant answers instantly from the shared knowledge base
 // (typing dots, topic chips, personality). Tier 2: seamless hand-off to the
 // human support thread (socket-live replies). Mirrors the website's /support.
 import React, { useState, useEffect, useRef, useCallback } from 'react';
@@ -80,7 +80,7 @@ export default function SupportChatTab() {
       // link so returning users get a fresh start every time.
       setHasHistory(msgs.length > 0);
       setUnreadHistory(msgs.some((m) => m.sender === 'admin')); // team has replied
-      botSay("Hi 👋 I'm the ECHO Assistant. Pick a topic or type your question — I answer instantly. Anything deeper, I'll bring in our human team.", { chips: true }, 900);
+      botSay("Hi 👋 I'm the Hallune Assistant. Pick a topic or type your question — I answer instantly. Anything deeper, I'll bring in our human team.", { chips: true }, 900);
     });
     const off = onSocket('support:new', () => { load(); scrollEnd(); });
     return () => off && off();
@@ -124,7 +124,7 @@ export default function SupportChatTab() {
       botSay('You’re already connected to the team — just type your message below 👇', {}, 400);
       return;
     }
-    if (!humanMode) setItems((i) => [...i, { kind: 'sys', body: 'Connecting you to the ECHO support team…', id: 's' + Date.now() }]);
+    if (!humanMode) setItems((i) => [...i, { kind: 'sys', body: 'Connecting you to the Hallune support team…', id: 's' + Date.now() }]);
     setHumanMode(true);
     setShowHistory(true); // reveal the (now-live) team conversation
     if (prefill) { try { const { data } = await sendSupportMessage(prefill); setThread((t) => [...t, data.message]); } catch (_) {} }
@@ -152,7 +152,7 @@ export default function SupportChatTab() {
 
   const assistantRows = items.map((m) => ({ ...m, src: 'assistant' }));
   // sender='bot' = the server-side assistant. Render it as the assistant, NOT
-  // as 'staff' — a 'staff' bubble is stamped "ECHO Support" and would pass a
+  // as 'staff' — a 'staff' bubble is stamped "Hallune Support" and would pass a
   // bot answer off as a human reply. (Legacy rows only; the assistant no longer
   // writes into the team thread.)
   const threadRows = showHistory ? thread.map((m) => ({
@@ -168,7 +168,7 @@ export default function SupportChatTab() {
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={90}>
       <View style={c.status}>
         <View style={[c.dot, { backgroundColor: humanMode ? '#22c55e' : '#22d3ee' }]} />
-        <Text style={c.statusTxt}>{humanMode ? 'ECHO team · typically replies within a few hours' : 'ECHO Assistant · replies instantly'}</Text>
+        <Text style={c.statusTxt}>{humanMode ? 'Hallune team · typically replies within a few hours' : 'Hallune Assistant · replies instantly'}</Text>
         {humanMode ? (
           <TouchableOpacity onPress={() => { haptics.select(); setShowChips((v) => !v); scrollEnd(); }}>
             <Text style={{ fontSize: 15 }}>✨</Text>
@@ -204,7 +204,7 @@ export default function SupportChatTab() {
               {!mine ? <Orb /> : null}
               <View style={{ maxWidth: '80%' }}>
                 <View style={[c.bubble, mine ? c.bubMe : item.kind === 'staff' ? c.bubStaff : c.bubBot]}>
-                  {item.kind === 'staff' ? <Text style={c.staffName}>ECHO Support</Text> : null}
+                  {item.kind === 'staff' ? <Text style={c.staffName}>Hallune Support</Text> : null}
                   <Text style={c.bubTxt}>{item.body}</Text>
                 </View>
                 {item.offerHuman ? (

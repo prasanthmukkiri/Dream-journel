@@ -58,7 +58,7 @@ export default function AppShell({ children }) {
   return (
     <div className="shell">
       <aside className="sidebar">
-        <div className="sidebar-brand"><span className="brand-word">ECHO</span></div>
+        <div className="sidebar-brand"><span className="brand-word">Hallune</span></div>
         <nav className="sidebar-nav">
           {NAV.map((n) => (
             <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => 'nav-item' + (isActive ? ' active' : '')}>
@@ -94,7 +94,7 @@ export default function AppShell({ children }) {
         {/* Mobile top bar (app-style) — brand + notification bell, only on top-level routes */}
         {showTabs ? (
           <header className="topbar">
-            <span className="brand-word" style={{ fontSize: 20 }}>ECHO</span>
+            <span className="brand-word" style={{ fontSize: 20 }}>Hallune</span>
             <div className="topbar-right">
               <button className="topbar-bell" onClick={() => navigate('/settings')} aria-label="Settings"><Settings size={18} strokeWidth={2.1} /></button>
               <button className="topbar-bell" onClick={() => navigate('/notifications')} aria-label="Notifications">

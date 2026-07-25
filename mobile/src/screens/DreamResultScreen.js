@@ -93,7 +93,7 @@ export default function DreamResultScreen({ route, navigation }) {
     haptics.light();
     try {
       await Share.share({
-        message: `"${dream.title}" — dreamed on ECHO\n\nDownload ECHO and share your dreams: https://echo-dream.app`,
+        message: `"${dream.title}" — dreamed on Hallune\n\nDownload Hallune and share your dreams: https://echo-dream.app`,
         url: dream.image_url,
       });
     } catch (_) {}

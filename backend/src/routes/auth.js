@@ -224,7 +224,7 @@ router.post('/google', authLimiter,
       // LOGIN mode: account must already exist
       if (mode === 'login') {
         if (existing.rows.length === 0) {
-          return res.status(404).json({ error: 'No ECHO account found for this Google email. Please register first.' });
+          return res.status(404).json({ error: 'No Hallune account found for this Google email. Please register first.' });
         }
         const user = existing.rows[0];
         if (picture && user.avatar_url !== picture) {

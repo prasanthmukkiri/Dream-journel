@@ -159,7 +159,7 @@ export default function ProfileScreen({ navigation }) {
         {/* ── Name + handle + zodiac ── */}
         <Text style={s.name}>{user?.full_name || user?.username}</Text>
         <Text style={s.handle}>@{user?.username || 'you'}</Text>
-        {zodiac && <Text style={s.zodiac}>{zodiac.emoji} {zodiac.sign} · ECHO dreamer{user?.country ? ` · ${user.country}` : ''}</Text>}
+        {zodiac && <Text style={s.zodiac}>{zodiac.emoji} {zodiac.sign} · Hallune dreamer{user?.country ? ` · ${user.country}` : ''}</Text>}
 
         {/* ── Followers / Following — compact, tappable ── */}
         <View style={s.followLine}>

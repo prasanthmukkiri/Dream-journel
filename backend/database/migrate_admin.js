@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS app_settings (
   id INTEGER PRIMARY KEY DEFAULT 1,
   maintenance_mode BOOLEAN NOT NULL DEFAULT false,
   app_enabled BOOLEAN NOT NULL DEFAULT true,
-  maintenance_message TEXT DEFAULT 'ECHO is undergoing maintenance. Please check back soon.',
+  maintenance_message TEXT DEFAULT 'Hallune is undergoing maintenance. Please check back soon.',
   default_ai_daily_limit INTEGER DEFAULT 50,
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
   CONSTRAINT app_settings_single_row CHECK (id = 1)

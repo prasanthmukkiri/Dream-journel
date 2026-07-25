@@ -6,7 +6,7 @@ import { onSocket } from '../lib/socket';
 // Topics + answers come from the server knowledge base (single source of truth,
 // shared with Android, editable without a release) — not a bundled copy.
 
-// ── ECHO Customer Support ────────────────────────────────────────────────────
+// ── Hallune Customer Support ────────────────────────────────────────────────────
 // Tier 1: a conversational assistant (typing indicator, personality, instant
 // KB answers). Tier 2: seamless hand-off to the human team — live socket
 // replies, date dividers, delivered ticks. Designed to feel like a real
@@ -74,7 +74,7 @@ export default function Support() {
         // conversation" link so returning users get a fresh start every time.
         setHasHistory(msgs.length > 0);
         setUnreadHistory(msgs.some((m) => m.sender === 'admin')); // team has replied
-        botSay(`Hi ${user?.username ? '@' + user.username : 'there'} 👋 I'm the ECHO Assistant. Ask me anything — coins, matching, privacy… I answer instantly. For anything deeper I'll bring in our human team.`, { chips: true }, 800);
+        botSay(`Hi ${user?.username ? '@' + user.username : 'there'} 👋 I'm the Hallune Assistant. Ask me anything — coins, matching, privacy… I answer instantly. For anything deeper I'll bring in our human team.`, { chips: true }, 800);
       })
       .catch(() => {})
       .finally(() => setLoading(false));
@@ -123,7 +123,7 @@ export default function Support() {
       botSay('You’re already connected to the team — just type your message below 👇', {}, 400);
       return;
     }
-    if (!humanMode) setItems((i) => [...i, { kind: 'sys', body: 'Connecting you to the ECHO support team…', at: Date.now() }]);
+    if (!humanMode) setItems((i) => [...i, { kind: 'sys', body: 'Connecting you to the Hallune support team…', at: Date.now() }]);
     setHumanMode(true);
     setShowHistory(true); // reveal the (now-live) team conversation
     if (prefill) {
@@ -172,7 +172,7 @@ export default function Support() {
         <div className="sup2-id">
           <Orb />
           <div>
-            <div className="sup2-name">ECHO Support {humanMode ? <span className="sup2-badge">team</span> : <span className="sup2-badge bot">assistant</span>}</div>
+            <div className="sup2-name">Hallune Support {humanMode ? <span className="sup2-badge">team</span> : <span className="sup2-badge bot">assistant</span>}</div>
             <div className="sup2-status"><span className={'sup2-dot' + (humanMode ? '' : ' cyan')} />{humanMode ? 'Team online · typically replies within a few hours' : 'Online · replies instantly'}</div>
           </div>
         </div>
@@ -251,8 +251,8 @@ export default function Support() {
                       {m.sender === 'user'
                         ? <>{timeShort(m.created_at)} ✓</>
                         : m.sender === 'bot'
-                          ? <>ECHO Assistant · {timeShort(m.created_at)}</>
-                          : <>ECHO team · {timeShort(m.created_at)}</>}
+                          ? <>Hallune Assistant · {timeShort(m.created_at)}</>
+                          : <>Hallune team · {timeShort(m.created_at)}</>}
                     </div>
                   </div>
                 </div>

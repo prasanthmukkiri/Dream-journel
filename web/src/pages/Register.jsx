@@ -150,7 +150,7 @@ export default function Register() {
     <div className="auth">
       <div className="auth-hero">
         <div className="halo" />
-        <div className="brand-word" style={{ fontSize: 22, marginBottom: 26 }}>ECHO</div>
+        <div className="brand-word" style={{ fontSize: 22, marginBottom: 26 }}>Hallune</div>
         <h1>Your dreams<br />deserve an audience.</h1>
         <p>Create your account to record dreams, bring them to life with AI, and find the people who dreamt the same thing.</p>
       </div>

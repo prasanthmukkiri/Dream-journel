@@ -2,9 +2,9 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 const FAQS = [
-  { q: 'How do I create a dream?', a: 'Tap the mic button in the tab bar. Speak or type your dream, and ECHO transcribes it and generates a surreal AI visual. Choose whether to share it publicly or keep it private.' },
+  { q: 'How do I create a dream?', a: 'Tap the mic button in the tab bar. Speak or type your dream, and Hallune transcribes it and generates a surreal AI visual. Choose whether to share it publicly or keep it private.' },
   { q: 'What are coins for?', a: 'Coins pay for AI generation. Image-only dreams have a free daily quota; videos and extra generations use coins. You can buy coins from the Coin Store, and new accounts start with a small balance.' },
-  { q: 'How does dream matching work?', a: 'When you post a public dream, ECHO compares its symbols with other dreamers. If you share a strong overlap (85%+), you both get matched and notified. Open Messages → Dream matches to see them and start chatting.' },
+  { q: 'How does dream matching work?', a: 'When you post a public dream, Hallune compares its symbols with other dreamers. If you share a strong overlap (85%+), you both get matched and notified. Open Messages → Dream matches to see them and start chatting.' },
   { q: 'Who can message me?', a: "Anyone can send you a message request, which appears under Messages → Requests. You choose to Accept or Decline. People you've matched with can message you directly." },
   { q: 'How do I block or report someone?', a: 'Open a chat, tap the ⋮ menu in the top-right, and choose Block or Report. Blocked users can no longer message you, and reports go to our moderation team.' },
   { q: 'Are my private dreams visible to others?', a: 'No. Private dreams are only visible to you. Only dreams you explicitly post publicly appear in the feed, on the map, or in matching. You control this per dream and in Settings → Public Settings.' },

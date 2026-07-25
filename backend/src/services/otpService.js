@@ -66,7 +66,7 @@ const sendOTPViaSMS = async (phone, otp) => {
   );
 
   await twilio.messages.create({
-    body: `Your ECHO verification code is: ${otp}. Valid for 10 minutes. Do not share this code.`,
+    body: `Your Hallune verification code is: ${otp}. Valid for 10 minutes. Do not share this code.`,
     from: process.env.TWILIO_PHONE_NUMBER,
     to: phone,
   });

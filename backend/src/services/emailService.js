@@ -14,7 +14,7 @@
 const logger = require('../config/logger');
 
 const FROM = process.env.EMAIL_FROM;                 // e.g. "no-reply@yourdomain.com"
-const FROM_NAME = process.env.EMAIL_FROM_NAME || 'ECHO';
+const FROM_NAME = process.env.EMAIL_FROM_NAME || 'Hallune';
 
 function provider() {
   if (process.env.RESEND_API_KEY) return 'resend';
@@ -28,11 +28,11 @@ const isConfigured = () => Boolean(provider() && FROM);
 function otpEmailHtml(otp, purpose) {
   const heading = purpose === 'reset' ? 'Reset your password' : 'Verify your email';
   const intro = purpose === 'reset'
-    ? 'Use this code to reset your ECHO password.'
-    : 'Use this code to verify your email and finish creating your ECHO account.';
+    ? 'Use this code to reset your Hallune password.'
+    : 'Use this code to verify your email and finish creating your Hallune account.';
   return `<!doctype html><html><body style="margin:0;background:#0a0712;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;">
   <div style="max-width:440px;margin:0 auto;padding:40px 24px;">
-    <div style="text-align:center;font-size:22px;font-weight:800;color:#c4b5fd;letter-spacing:2px;margin-bottom:28px;">ECHO</div>
+    <div style="text-align:center;font-size:22px;font-weight:800;color:#c4b5fd;letter-spacing:2px;margin-bottom:28px;">Hallune</div>
     <div style="background:#140c28;border:1px solid rgba(139,92,246,0.25);border-radius:20px;padding:32px 28px;">
       <h1 style="margin:0 0 10px;font-size:20px;color:#ffffff;">${heading}</h1>
       <p style="margin:0 0 24px;font-size:14px;line-height:21px;color:#a9a4c0;">${intro}</p>
@@ -41,7 +41,7 @@ function otpEmailHtml(otp, purpose) {
       </div>
       <p style="margin:0;font-size:12px;line-height:18px;color:#6f6a87;">This code expires in 10 minutes. If you didn't request it, you can safely ignore this email.</p>
     </div>
-    <p style="text-align:center;font-size:11px;color:#4a4660;margin-top:24px;">Sent by ECHO · Please don't reply to this message.</p>
+    <p style="text-align:center;font-size:11px;color:#4a4660;margin-top:24px;">Sent by Hallune · Please don't reply to this message.</p>
   </div></body></html>`;
 }
 
@@ -89,12 +89,12 @@ async function sendOTPEmail(to, otp, purpose = 'verify') {
     logger.warn('Email not configured (no provider API key / EMAIL_FROM); skipping send');
     return { sent: false, configured: false };
   }
-  const subject = purpose === 'reset' ? 'Your ECHO password reset code' : 'Your ECHO verification code';
+  const subject = purpose === 'reset' ? 'Your Hallune password reset code' : 'Your Hallune verification code';
   const req = buildRequest(prov, {
     to,
     subject,
     html: otpEmailHtml(otp, purpose),
-    text: `Your ECHO code is ${otp}. It expires in 10 minutes.`,
+    text: `Your Hallune code is ${otp}. It expires in 10 minutes.`,
   });
   try {
     const r = await fetch(req.url, { method: 'POST', headers: req.headers, body: JSON.stringify(req.body) });

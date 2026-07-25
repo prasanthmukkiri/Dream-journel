@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "ECHO",
+    "name": "Hallune",
     "slug": "echo-dream",
     "version": "1.0.1",
     "sdkVersion": "52.0.0",
@@ -28,9 +28,9 @@
       "bundleIdentifier": "app.echodream",
       "buildNumber": "1",
       "infoPlist": {
-        "NSMicrophoneUsageDescription": "ECHO needs microphone access to record your dreams",
-        "NSCameraUsageDescription": "ECHO needs camera access to update your profile photo",
-        "NSPhotoLibraryUsageDescription": "ECHO needs photo access to set your profile picture"
+        "NSMicrophoneUsageDescription": "Hallune needs microphone access to record your dreams",
+        "NSCameraUsageDescription": "Hallune needs camera access to update your profile photo",
+        "NSPhotoLibraryUsageDescription": "Hallune needs photo access to set your profile picture"
       }
     },
     "android": {
@@ -54,8 +54,8 @@
     "web": {
       "bundler": "metro",
       "favicon": "./assets/icon.png",
-      "name": "ECHO",
-      "shortName": "ECHO",
+      "name": "Hallune",
+      "shortName": "Hallune",
       "backgroundColor": "#0a0015",
       "themeColor": "#0a0015"
     },
@@ -66,7 +66,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "ECHO uses your location to place your dream on the world map and connect you with dreamers who dreamt the same thing nearby."
+          "locationWhenInUsePermission": "Hallune uses your location to place your dream on the world map and connect you with dreamers who dreamt the same thing nearby."
         }
       ],
       [

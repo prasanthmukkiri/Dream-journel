@@ -27,7 +27,7 @@ export async function openRazorpayCheckout({ keyId, orderId, amount, currency, n
       order_id: orderId,
       amount,
       currency,
-      name: name || 'ECHO',
+      name: name || 'Hallune',
       description: description || 'Coins',
       prefill: prefill || {},
       theme: { color: '#7c3aed' },

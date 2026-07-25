@@ -1,10 +1,10 @@
-# ECHO — Dream Journal & Social Network
+# Hallune — Dream Journal & Social Network
 
-> Speak your dream. ECHO transcribes it, an AI interprets it, paints it, and drops it onto a living world map where you meet the people who dreamt the same thing.
+> Speak your dream. Hallune transcribes it, an AI interprets it, paints it, and drops it onto a living world map where you meet the people who dreamt the same thing.
 
-ECHO is a full-stack, cross-platform (iOS · Android · Web) social app built around AI dream capture. A user records a dream by voice; the backend transcribes it, analyses its symbols/emotions/themes, generates an image of the dream, and publishes it to a social feed, a geolocated world map, and a similarity-based matching engine. A coin economy gates AI generation, with payments via in-app purchase (mobile) and Razorpay (web).
+Hallune is a full-stack, cross-platform (iOS · Android · Web) social app built around AI dream capture. A user records a dream by voice; the backend transcribes it, analyses its symbols/emotions/themes, generates an image of the dream, and publishes it to a social feed, a geolocated world map, and a similarity-based matching engine. A coin economy gates AI generation, with payments via in-app purchase (mobile) and Razorpay (web).
 
-**Repository:** `Dream-journel` (private) · **App name:** ECHO · **Package:** `app.echodream`
+**Repository:** `Dream-journel` (private) · **App name:** Hallune · **Package:** `app.echodream`
 
 ---
 
@@ -104,7 +104,7 @@ ECHO is a full-stack, cross-platform (iOS · Android · Web) social app built ar
 ## Project structure
 
 ```
-ECHO-DREAM/
+Hallune-DREAM/
 ├── mobile/                     # Expo React Native app (iOS · Android · Web)
 │   ├── App.js, index.js
 │   ├── app.json                # Expo config (name, permissions, plugins)

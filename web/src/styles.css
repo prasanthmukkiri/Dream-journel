@@ -1,4 +1,4 @@
-/* ECHO web design system — mirrors the mobile theme (utils/theme.js). */
+/* Hallune web design system — mirrors the mobile theme (utils/theme.js). */
 
 /* Global scale-down. The app is px-based, so instead of hand-tuning hundreds of
    sizes we render the whole thing ~12% smaller with zoom (which reflows layout,
@@ -92,7 +92,7 @@ button { font-family: inherit; cursor: pointer; }
 .label { display: block; font-size: 12px; font-weight: 800; letter-spacing: 1px; color: var(--subtitle); margin: 16px 0 7px; text-transform: uppercase; }
 .label-opt { text-transform: none; letter-spacing: 0; font-weight: 600; color: var(--muted); }
 
-.brand-word { font-weight: 900; letter-spacing: 4px; background: var(--grad-brand); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+.brand-word { font-weight: 900; letter-spacing: 1.5px; background: var(--grad-brand); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
 .spinner { width: 22px; height: 22px; border: 2.5px solid rgba(255,255,255,.2); border-top-color: #fff; border-radius: 50%; animation: spin .7s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .muted { color: var(--muted); }
@@ -474,7 +474,7 @@ button.dd-pill:hover { border-color: var(--border-bright); color: #fff; }
 
 .about-logo-wrap { display: grid; place-items: center; padding: 24px 0 30px; text-align: center; }
 .about-logo { width: 90px; height: 90px; border-radius: 24px; background: linear-gradient(135deg, #7c3aed, #ec4899); display: grid; place-items: center; font-size: 44px; box-shadow: 0 10px 30px rgba(168,85,247,.5); margin-bottom: 16px; }
-.about-brand { font-size: 30px; font-weight: 900; letter-spacing: 4px; }
+.about-brand { font-size: 30px; font-weight: 900; letter-spacing: 2px; }
 .about-tagline { color: var(--subtitle); font-size: 14px; margin-top: 8px; }
 .about-version { color: var(--muted); font-size: 12px; margin-top: 12px; }
 .about-credit { color: var(--muted); font-size: 13px; text-align: center; margin-top: 30px; }

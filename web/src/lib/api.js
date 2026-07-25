@@ -1,4 +1,4 @@
-// ECHO web API client — talks to the same backend as the mobile app.
+// Hallune web API client — talks to the same backend as the mobile app.
 // Production host comes from VITE_API_URL so moving/renaming the backend is a
 // config change, not a code change. Falls back to the current Railway URL.
 export const PROD_API_URL = import.meta.env.VITE_API_URL || 'https://echo-dream.up.railway.app';

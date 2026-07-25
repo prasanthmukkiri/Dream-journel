@@ -65,7 +65,7 @@ export default function AdminHomeScreen({ navigation, route }) {
       {/* Header */}
       <LinearGradient colors={['#15032b', 'transparent']} style={s.header}>
         <View>
-          <Text style={s.brand}>ECHO <Text style={s.brandAccent}>{isSupport ? 'SUPPORT' : 'ADMIN'}</Text></Text>
+          <Text style={s.brand}>Hallune <Text style={s.brandAccent}>{isSupport ? 'SUPPORT' : 'ADMIN'}</Text></Text>
           <Text style={s.sub}>{admin.role ? `${admin.role} · ` : ''}{admin.username || 'console'}</Text>
         </View>
         <TouchableOpacity style={s.logout} onPress={logout} activeOpacity={0.8}>

@@ -24,7 +24,7 @@ export default function Help() {
   const [confirm, setConfirm] = useState(false);
 
   const openUrl = (path) => window.open(`${API_BASE_URL}${path}`, '_blank', 'noopener');
-  const contact = () => { window.location.href = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('ECHO Support')}`; };
+  const contact = () => { window.location.href = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('Hallune Support')}`; };
 
   const doDelete = async () => {
     try { await api.deleteAccount(); } catch { /* ignore */ }

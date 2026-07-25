@@ -1,4 +1,4 @@
-# Deploy the ECHO backend to Railway
+# Deploy the Hallune backend to Railway
 
 Step-by-step for **this** repo. The code is already Railway-ready
 (`backend/railway.toml`, `start` script, respects Railway's `PORT`). You do NOT
@@ -47,7 +47,7 @@ CLOUDINARY_API_SECRET
 GOOGLE_WEB_CLIENT_ID
 RESEND_API_KEY
 EMAIL_FROM              ← onboarding@resend.dev for now (only emails you until domain)
-EMAIL_FROM_NAME=ECHO
+EMAIL_FROM_NAME=Hallune
 ```
 
 **Recommended:**

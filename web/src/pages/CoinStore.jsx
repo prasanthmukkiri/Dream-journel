@@ -86,7 +86,7 @@ export default function CoinStore() {
         order_id: order.orderId,
         amount: order.amount,
         currency: order.currency,
-        name: 'ECHO',
+        name: 'Hallune',
         description: `${order.coins} coins`,
         prefill: { email: user?.email || '', name: user?.full_name || user?.username || '' },
         theme: { color: '#7c3aed' },

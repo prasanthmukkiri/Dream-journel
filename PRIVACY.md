@@ -1,9 +1,9 @@
-# ECHO — Privacy Policy
+# Hallune — Privacy Policy
 
 _Last updated: June 16, 2026_
 
-ECHO ("we", "us") is a social app for recording, visualising, and sharing dreams.
-This policy explains what we collect, why, and your choices. By using ECHO you
+Hallune ("we", "us") is a social app for recording, visualising, and sharing dreams.
+This policy explains what we collect, why, and your choices. By using Hallune you
 agree to this policy.
 
 > A hosted, always-current version of this policy is served at
@@ -50,7 +50,7 @@ removed from our database immediately; associated media is purged from our CDN
 within 30 days.
 
 ## Children
-ECHO is not intended for children under 13, and we do not knowingly collect their data.
+Hallune is not intended for children under 13, and we do not knowingly collect their data.
 
 ## Security
 Passwords are hashed, traffic is encrypted in transit (HTTPS), and access tokens are

@@ -1,7 +1,7 @@
 {
   "name": "echo-dream-backend",
   "version": "1.0.0",
-  "description": "ECHO Dream Social Network Backend",
+  "description": "Hallune — AI Dream Journal (backend)",
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",

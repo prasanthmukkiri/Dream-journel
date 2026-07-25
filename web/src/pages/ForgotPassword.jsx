@@ -48,7 +48,7 @@ export default function ForgotPassword() {
     <div className="auth">
       <div className="auth-hero">
         <div className="halo" />
-        <div className="brand-word" style={{ fontSize: 22, marginBottom: 26 }}>ECHO</div>
+        <div className="brand-word" style={{ fontSize: 22, marginBottom: 26 }}>Hallune</div>
         <h1>Locked out?<br />Let's get you back in.</h1>
         <p>Enter your email and we'll send a code to reset your password. You'll be dreaming again in no time.</p>
       </div>

@@ -10,7 +10,7 @@ const TTL_MS = 30 * 1000;
 const DEFAULTS = {
   maintenance_mode: false,
   app_enabled: true,
-  maintenance_message: 'ECHO is undergoing maintenance. Please check back soon.',
+  maintenance_message: 'Hallune is undergoing maintenance. Please check back soon.',
   default_ai_daily_limit: 50,
 };
 

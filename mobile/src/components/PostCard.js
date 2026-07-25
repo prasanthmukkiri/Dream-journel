@@ -121,7 +121,7 @@ export default function PostCard({ post, onPress, onAuthorPress, onSymbolPress, 
   const onShare = async () => {
     haptics.light();
     try {
-      const res = await Share.share({ message: `"${post.title}" — a dream on ECHO\n\n${(post.body || '').slice(0, 200)}` });
+      const res = await Share.share({ message: `"${post.title}" — a dream on Hallune\n\n${(post.body || '').slice(0, 200)}` });
       // Only count a share the user actually completed (not a dismissed sheet).
       // Web's Share has no `action`, so treat a resolved call there as shared.
       if (res?.action === Share.sharedAction || (Platform.OS === 'web' && res !== undefined)) {

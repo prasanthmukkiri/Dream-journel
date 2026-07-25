@@ -72,13 +72,13 @@ function RateTab() {
     <View style={s.center}>
       <Ionicons name="heart" size={48} color="#ec4899" />
       <Text style={s.thanks}>Thank you for the love!</Text>
-      <Text style={s.thanksSub}>Your rating helps ECHO grow.</Text>
+      <Text style={s.thanksSub}>Your rating helps Hallune grow.</Text>
     </View>
   );
 
   return (
     <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
-      <Text style={s.h}>How's your ECHO experience?</Text>
+      <Text style={s.h}>How's your Hallune experience?</Text>
       <View style={s.stars}>
         {[1, 2, 3, 4, 5].map((n) => (
           <TouchableOpacity key={n} onPress={() => { haptics.select(); setRating(n); }} activeOpacity={0.7}>

@@ -1,4 +1,4 @@
-// ECHO Admin API client — talks to /api/admin/* with the admin JWT.
+// Hallune Admin API client — talks to /api/admin/* with the admin JWT.
 // Separate token from the consumer app so an admin session and a user session
 // never collide. Admin tokens last 8h and do not auto-refresh (re-login).
 // Same backend as the consumer app — see VITE_API_URL in web/.env.

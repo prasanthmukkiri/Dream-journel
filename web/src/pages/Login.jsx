@@ -76,8 +76,8 @@ export default function Login() {
     <div className="auth">
       <div className="auth-hero">
         <div className="halo" />
-        <div className="brand-word" style={{ fontSize: 22, marginBottom: 26 }}>ECHO</div>
-        <h1>Tonight, the world<br />dreamt together.</h1>
+        <div className="brand-word" style={{ fontSize: 22, marginBottom: 26 }}>Hallune</div>
+        <h1>AI Dream<br />Journal.</h1>
         <p>Record your dreams, watch them come to life with AI, and connect with people who dreamt the same thing.</p>
       </div>
 
@@ -85,7 +85,7 @@ export default function Login() {
         {mode === 'email' ? (
           <form className="auth-card" onSubmit={submit}>
             <h2>Welcome back</h2>
-            <div className="dim" style={{ fontSize: 14 }}>Sign in to continue to ECHO.</div>
+            <div className="dim" style={{ fontSize: 14 }}>Sign in to continue to Hallune.</div>
 
             {justReset ? <div className="auth-note" style={{ background: 'rgba(34,211,238,.12)', borderColor: 'rgba(34,211,238,.35)', color: 'var(--cyan)' }}>✓ Password reset. Sign in with your new password.</div> : null}
 
@@ -124,7 +124,7 @@ export default function Login() {
                   <GoogleButton onCredential={onGoogle} onError={onGoogleError} width={400} />
                 </div>
 
-                <div className="auth-switch">New to ECHO? <Link to="/register">Create an account</Link></div>
+                <div className="auth-switch">New to Hallune? <Link to="/register">Create an account</Link></div>
               </>
             ) : (
               <button type="button" className="linklike" style={{ display: 'block', margin: '16px auto 0' }} onClick={() => { setNeed2fa(false); setTotp(''); setErr(''); }}>← Back</button>

@@ -173,7 +173,7 @@ export default function Profile() {
       {/* Identity */}
       <h1 className="pf-name">{user.full_name || user.username}</h1>
       <div className="pf-handle">@{user.username || 'you'}</div>
-      {zodiac ? <div className="pf-zodiac">{zodiac.emoji} {zodiac.sign} · ECHO dreamer{user.country ? ` · ${user.country}` : ''}</div> : null}
+      {zodiac ? <div className="pf-zodiac">{zodiac.emoji} {zodiac.sign} · Hallune dreamer{user.country ? ` · ${user.country}` : ''}</div> : null}
 
       {/* Followers / following */}
       <div className="pf-follow">

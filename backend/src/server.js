@@ -90,7 +90,7 @@ const allowedOrigins = [
   'https://echo-dream.app',
   ...(process.env.NODE_ENV === 'development'
     ? ['http://localhost:8081', 'exp://localhost:8081', 'http://localhost:8082', 'exp://localhost:8082',
-       'http://localhost:5173', 'http://127.0.0.1:5173', 'http://172.20.10.2:5173'] // ECHO web (Vite)
+       'http://localhost:5173', 'http://127.0.0.1:5173', 'http://172.20.10.2:5173'] // Hallune web (Vite)
     : []),
 ].filter(Boolean);
 
@@ -182,7 +182,7 @@ const { initSocket } = require('./socket');
 const server = http.createServer(app);
 initSocket(server); // real-time layer (chat, typing, presence)
 server.listen(PORT, '0.0.0.0', () => {
-  logger.info(`ECHO server running on port ${PORT}`, { env: process.env.NODE_ENV });
+  logger.info(`Hallune server running on port ${PORT}`, { env: process.env.NODE_ENV });
 
   // Daily push-campaign scheduler (super-admin controlled, IST).
   try { require('./services/pushScheduler').startScheduler(); } catch (e) { logger.warn('scheduler start failed', { error: e.message }); }

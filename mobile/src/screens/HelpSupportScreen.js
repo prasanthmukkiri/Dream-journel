@@ -28,7 +28,7 @@ export default function HelpSupportScreen({ navigation }) {
   const openUrl = (path) => Linking.openURL(`${API_BASE_URL}${path}`).catch(() => {});
 
   const contact = () => {
-    Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('ECHO Support')}`)
+    Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('Hallune Support')}`)
       .catch(() => Alert.alert('Email us', `Reach us at ${SUPPORT_EMAIL}`));
   };
 

@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────────────────
-//  ECHO design system
+//  Hallune design system
 //  Cosmic-dream aesthetic: deep space blacks, violet→magenta auroras, glass.
 //  NOTE: every key here is consumed across screens — refine values, don't drop keys.
 // ─────────────────────────────────────────────────────────────────────────

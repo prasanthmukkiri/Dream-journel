@@ -1,4 +1,4 @@
-# ECHO — Domain-Gated Launch Tasks
+# Hallune — Domain-Gated Launch Tasks
 
 Everything here is **blocked on having a domain** — it can't be started until you
 own one (or use a subdomain of the parent company's). Do these in order once the
@@ -37,7 +37,7 @@ thing the domain unblocks.
 - Resend → **Domains → Add Domain** → enter your domain.
 - Add the SPF / DKIM / DMARC records it shows, at your DNS.
 - Wait for **Verified**.
-- Set `EMAIL_FROM=no-reply@yourdomain.com` and `EMAIL_FROM_NAME=ECHO` in `backend/.env`
+- Set `EMAIL_FROM=no-reply@yourdomain.com` and `EMAIL_FROM_NAME=Hallune` in `backend/.env`
   **and** on Railway.
 - Test: `cd backend && node database/test-email.js someone@gmail.com` → `{"sent":true}`.
 

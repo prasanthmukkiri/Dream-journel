@@ -1,4 +1,4 @@
-# Putting Cloudflare in front of ECHO
+# Putting Cloudflare in front of Hallune
 
 Free edge caching, DDoS protection, WebSocket-safe, and a real domain that hides
 the Railway URL. This is an **account + DNS** task — it can't be done from code.

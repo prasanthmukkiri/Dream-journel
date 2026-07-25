@@ -29,7 +29,7 @@ export default function AdminLogin() {
   return (
     <div className="adm-login">
       <form className="adm-login-card" onSubmit={submit}>
-        <div className="adm-login-brand"><span className="adm-logo">◎</span> ECHO <span className="adm-login-tag">Admin</span></div>
+        <div className="adm-login-brand"><span className="adm-logo">◎</span> Hallune <span className="adm-login-tag">Admin</span></div>
         <div className="adm-login-sub">Sign in to the control center.</div>
 
         <label className="adm-label">Email</label>

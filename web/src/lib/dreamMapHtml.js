@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────────────────
-//  ECHO Dream Map — ONE HTML template shared by Android (WebView) and the
+//  Hallune Dream Map — ONE HTML template shared by Android (WebView) and the
 //  website (iframe srcDoc). KEEP IN SYNC with mobile/src/utils/dreamMapHtml.js.
 //
 //  With a Mapbox token → Mapbox GL JS v3: a cartoon "toon" globe (cream land,

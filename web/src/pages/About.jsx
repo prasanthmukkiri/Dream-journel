@@ -19,7 +19,7 @@ export default function About() {
 
       <div className="about-logo-wrap">
         <div className="about-logo">🌙</div>
-        <div className="about-brand">ECHO</div>
+        <div className="about-brand">Hallune</div>
         <div className="about-tagline">Record, visualise, and share your dreams.</div>
         <div className="about-version">Version {VERSION} · Build {BUILD}</div>
       </div>

@@ -181,7 +181,7 @@ export default function CompleteProfileScreen({ navigation, route }) {
         <View style={{ width: 42 }} />
       </View>
       {required && (
-        <Text style={s.subtitle}>Just a few more details to set up your ECHO account</Text>
+        <Text style={s.subtitle}>Just a few more details to set up your Hallune account</Text>
       )}
 
       <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
@@ -307,7 +307,7 @@ export default function CompleteProfileScreen({ navigation, route }) {
 
           <TouchableOpacity style={s.btn} onPress={handleSave} disabled={loading} activeOpacity={0.85}>
             <LinearGradient colors={['#7c3aed', '#ec4899']} style={s.btnGrad} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
-              {loading ? <ActivityIndicator color="#fff" /> : <Text style={s.btnTxt}>{required ? 'Enter ECHO' : 'Save Changes'}</Text>}
+              {loading ? <ActivityIndicator color="#fff" /> : <Text style={s.btnTxt}>{required ? 'Enter Hallune' : 'Save Changes'}</Text>}
             </LinearGradient>
           </TouchableOpacity>
 

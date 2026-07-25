@@ -49,7 +49,7 @@ export default function ManagementHomeScreen({ navigation, route }) {
       <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
       <LinearGradient colors={['#06222b', 'transparent']} style={s.header}>
         <View>
-          <Text style={s.brand}>ECHO <Text style={s.brandAccent}>MANAGEMENT</Text></Text>
+          <Text style={s.brand}>Hallune <Text style={s.brandAccent}>MANAGEMENT</Text></Text>
           <Text style={s.sub}>{me.username || 'team'} · management</Text>
         </View>
         <TouchableOpacity style={s.logout} onPress={logout} activeOpacity={0.8}>

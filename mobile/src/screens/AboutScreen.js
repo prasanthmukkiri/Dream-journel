@@ -34,7 +34,7 @@ export default function AboutScreen({ navigation }) {
           <LinearGradient colors={['#7c3aed', '#ec4899']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.logo}>
             <Text style={s.logoTxt}>🌙</Text>
           </LinearGradient>
-          <Text style={s.brand}>ECHO</Text>
+          <Text style={s.brand}>Hallune</Text>
           <Text style={s.tagline}>Record, visualise, and share your dreams.</Text>
           <Text style={s.version}>Version {version} · Build {build}</Text>
         </View>

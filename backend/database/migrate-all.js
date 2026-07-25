@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────────────────────
-//  ECHO — database setup runner
+//  Hallune — database setup runner
 //
 //  Provisions a database from empty to fully migrated with ONE command. Replaces
 //  running ~38 migration scripts by hand, in the right order, without missing one.
@@ -54,7 +54,7 @@ if (!process.env.DATABASE_URL) {
   process.exit(1);
 }
 
-console.log(`\n  ECHO database setup`);
+console.log(`\n  Hallune database setup`);
 console.log(`  target : ${maskDb(process.env.DATABASE_URL)}`);
 console.log(`  files  : ${files.length} schema migrations\n`);
 

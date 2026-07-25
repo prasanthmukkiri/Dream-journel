@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────────────────
-//  ECHO feed ranking config — SINGLE source of truth for all feed tuning.
+//  Hallune feed ranking config — SINGLE source of truth for all feed tuning.
 //  Every weight, threshold, and candidate count lives here. Tune in one place.
 // ─────────────────────────────────────────────────────────────────────────
 
