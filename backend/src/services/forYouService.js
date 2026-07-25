@@ -6,28 +6,39 @@
 const feedConfig = require('../config/feedConfig');
 const { parseVector, cosine } = require('./embeddingService');
 const { getBlockedIds } = require('./moderation');
+const { shapePost } = require('../utils/postShape');
 const logger = require('../config/logger');
 
 // Columns every candidate query returns (embedding stripped before responding).
+// Includes everything shapePost needs (score/is_anonymous/my_vote/my_save) so the
+// For You feed renders in the exact same card as Hot/New/Top — plus the raw
+// signal columns (symbols/themes/mood/embedding/dreamt/play) used by the ranker.
 const COLS = `
   d.id, d.user_id, d.title, d.transcript, d.image_url, d.video_url, d.audio_url,
   d.symbols, d.emotions, d.themes, d.mood, d.like_count, d.created_at,
+  d.score, d.is_anonymous,
   COALESCE(d.dreamt_count, 0) AS dreamt_count,
   COALESCE(d.play_count, 0)   AS play_count,
   d.embedding::text           AS embedding,
   u.username, u.avatar_url,
+  COALESCE(v.value, 0)        AS my_vote,
+  (sp.user_id IS NOT NULL)    AS my_save,
   COALESCE(l.liked, false)    AS liked_by_me,
   COALESCE(c.comment_count,0) AS comment_count
 `;
 
-// Shared filters: public, processed (image ready), not the viewer's own, not seen. ($1 = viewer)
+// Shared filters: public, not the viewer's own, not already seen. ($1 = viewer)
+// NOTE: we intentionally do NOT require an image — most dreams are text/audio,
+// and gating recommendations on images shrinks the candidate pool by ~90% and
+// dead-ends the feed. Media is a ranking signal (below), never an entry ticket.
 const BASE = `
   FROM dreams d
   JOIN users u ON u.id = d.user_id
+  LEFT JOIN votes v ON v.target_id = d.id AND v.target_type = 'post' AND v.user_id = $1
+  LEFT JOIN saved_posts sp ON sp.dream_id = d.id AND sp.user_id = $1
   LEFT JOIN LATERAL (SELECT true AS liked FROM likes WHERE dream_id = d.id AND user_id = $1) l ON true
   LEFT JOIN LATERAL (SELECT COUNT(*) AS comment_count FROM comments WHERE dream_id = d.id) c ON true
   WHERE d.is_public = true
-    AND d.image_url IS NOT NULL
     AND d.user_id <> $1
     AND NOT EXISTS (SELECT 1 FROM dream_impressions di WHERE di.user_id = $1 AND di.dream_id = d.id)
 `;
@@ -117,8 +128,6 @@ async function markSeen(userId, ids, pool) {
   );
 }
 
-const strip = (d) => { const { embedding, ...rest } = d; return rest; };
-
 // ── PHASE 3 — cold start ────────────────────────────────────────────────────
 async function coldStart(viewer, userId, pool) {
   const { rows } = await pool.query(`SELECT ${COLS} ${BASE} ORDER BY d.created_at DESC LIMIT 150`, [userId]);
@@ -190,6 +199,33 @@ async function warm(viewer, userId, pool) {
   return diversify(scored);
 }
 
+// Fallback pool: recent public dreams (not own, not blocked), ignoring the
+// "already seen" filter. Used to top up when the personalized/unseen pool runs
+// dry so the feed never dead-ends to "No dreams yet." Shaped like the main feed.
+async function backfill(userId, pool, excludeIds, blockedIds, limit) {
+  if (limit <= 0) return [];
+  const { rows } = await pool.query(
+    `SELECT d.id, d.user_id, d.title, d.transcript, d.image_url, d.video_url,
+            d.score, d.comment_count, d.created_at, d.is_anonymous,
+            d.mood, d.symbols, COALESCE(d.dreamt_count, 0) AS dreamt_count,
+            u.username, u.avatar_url,
+            COALESCE(v.value, 0) AS my_vote,
+            (sp.user_id IS NOT NULL) AS my_save
+       FROM dreams d
+       JOIN users u ON u.id = d.user_id
+       LEFT JOIN votes v ON v.target_id = d.id AND v.target_type = 'post' AND v.user_id = $1
+       LEFT JOIN saved_posts sp ON sp.dream_id = d.id AND sp.user_id = $1
+      WHERE d.is_public = true
+        AND d.user_id <> $1
+        AND d.user_id <> ALL($2::uuid[])
+        AND ($3::uuid[] = '{}' OR d.id <> ALL($3::uuid[]))
+      ORDER BY (d.score + 1) / POWER(EXTRACT(EPOCH FROM (NOW() - d.created_at)) / 3600 + 2, 1.5) DESC
+      LIMIT $4`,
+    [userId, blockedIds, excludeIds, limit]
+  );
+  return rows.map(shapePost);
+}
+
 // ── Entry point ─────────────────────────────────────────────────────────────
 async function buildForYouPage(userId, pool) {
   const viewer = await loadViewer(userId, pool);
@@ -198,7 +234,8 @@ async function buildForYouPage(userId, pool) {
   let ranked = cold ? await coldStart(viewer, userId, pool) : await warm(viewer, userId, pool);
 
   // Exclude blocked users (either direction)
-  const blocked = new Set(await getBlockedIds(userId, pool));
+  const blockedIds = await getBlockedIds(userId, pool);
+  const blocked = new Set(blockedIds);
   if (blocked.size) ranked = ranked.filter(d => !blocked.has(d.user_id));
 
   const pageSize = feedConfig.forYou.pageSize;
@@ -208,7 +245,21 @@ async function buildForYouPage(userId, pool) {
   try { await markSeen(userId, ids, pool); }
   catch (err) { logger.warn('markSeen failed', { error: err.message }); }
 
-  return { dreams: page.map(strip), hasMore: ranked.length > pageSize, cold };
+  // Shape through the shared normalizer so For You cards are byte-identical to
+  // the Hot/New/Top feed (anonymity rules, media, votes, mood, symbols).
+  let posts = page.map(shapePost);
+
+  // Top up an exhausted feed with recent public dreams. Re-showing familiar
+  // dreams is a far better experience than dead-ending to an empty state.
+  let backfilled = false;
+  if (posts.length < pageSize) {
+    const fill = await backfill(userId, pool, ids, blockedIds, pageSize - posts.length);
+    if (fill.length) { posts = posts.concat(fill); backfilled = true; }
+  }
+
+  // Stop infinite scroll once we're re-showing backfill (nothing genuinely new
+  // to page into); otherwise page while the ranked pool has more.
+  return { posts, hasMore: !backfilled && ranked.length > pageSize, cold };
 }
 
 module.exports = { buildForYouPage };

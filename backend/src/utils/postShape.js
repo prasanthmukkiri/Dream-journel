@@ -30,6 +30,11 @@ const shapePost = (r) => {
     comment_count: Number(r.comment_count || 0),
     my_vote: Number(r.my_vote || 0),
     is_saved: !!r.my_save, // present when the query LEFT JOINs saved_posts
+    // Dream metadata for richer, more explorable feed cards. Safe to expose on
+    // anonymous dreams — it describes the dream's content, not the dreamer.
+    mood: r.mood || null,
+    symbols: Array.isArray(r.symbols) ? r.symbols.slice(0, 4) : [],
+    dreamt_count: Number(r.dreamt_count || 0),
     is_public: r.is_public !== undefined ? !!r.is_public : true, // detail/journal only
     created_at: r.created_at,
   };

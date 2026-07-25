@@ -8,7 +8,7 @@ export default function Search() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState(params.get('q') || '');
-  const [tab, setTab] = useState('users'); // users | dreams
+  const [tab, setTab] = useState(params.get('tab') === 'dreams' ? 'dreams' : 'users'); // users | dreams
   const [users, setUsers] = useState([]);
   const [dreams, setDreams] = useState([]);
   const [loading, setLoading] = useState(false);

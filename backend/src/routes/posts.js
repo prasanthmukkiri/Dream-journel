@@ -52,6 +52,7 @@ router.get('/search', authenticateToken, async (req, res, next) => {
     const { rows } = await pool.query(
       `SELECT d.id, d.user_id, d.title, d.transcript, d.image_url, d.video_url,
               d.score, d.comment_count, d.created_at, d.is_anonymous,
+              d.mood, d.symbols, COALESCE(d.dreamt_count, 0) AS dreamt_count,
               u.username, u.avatar_url,
               COALESCE(v.value, 0) AS my_vote
        FROM dreams d
@@ -77,6 +78,7 @@ router.get('/saved', authenticateToken, async (req, res, next) => {
     const { rows } = await pool.query(
       `SELECT d.id, d.user_id, d.title, d.transcript, d.image_url, d.video_url,
               d.score, d.comment_count, d.created_at, d.is_anonymous,
+              d.mood, d.symbols, COALESCE(d.dreamt_count, 0) AS dreamt_count,
               u.username, u.avatar_url,
               COALESCE(v.value, 0) AS my_vote,
               true AS my_save
@@ -110,6 +112,7 @@ router.get('/', authenticateToken, async (req, res, next) => {
     const { rows } = await pool.query(
       `SELECT d.id, d.user_id, d.title, d.transcript, d.image_url, d.video_url,
               d.score, d.comment_count, d.created_at, d.is_anonymous,
+              d.mood, d.symbols, COALESCE(d.dreamt_count, 0) AS dreamt_count,
               u.username, u.avatar_url,
               COALESCE(v.value, 0) AS my_vote,
               (sp.user_id IS NOT NULL) AS my_save

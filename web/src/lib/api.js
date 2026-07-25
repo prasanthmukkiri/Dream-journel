@@ -85,6 +85,7 @@ export const api = {
   loginGoogle: (idToken, mode = 'register') => request('/api/auth/google', { method: 'POST', auth: false, body: { idToken, mode } }),
   logout: () => request('/api/auth/logout', { method: 'POST', auth: false }),
   me: () => request('/api/users/me'),
+  saveOnboarding: (interests) => request('/api/users/onboarding', { method: 'PUT', body: { interests } }),
   // Feed
   feed: (sort = 'hot', cursor = 0) => request(`/api/posts?sort=${sort}&cursor=${cursor ?? 0}`),
   post: (id) => request(`/api/posts/${id}`),

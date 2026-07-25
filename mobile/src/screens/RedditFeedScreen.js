@@ -7,16 +7,16 @@ import ErrorRetry from '../components/ErrorRetry';
 import { FeedSkeleton } from '../components/Skeleton';
 import CoinsBadge from '../components/CoinsBadge';
 import TopDreamsShowcase from '../components/TopDreamsShowcase';
-import { fetchFeed } from '../services/api';
+import { fetchFeed, getForYouFeed } from '../services/api';
 import { colors } from '../utils/theme';
 import haptics from '../utils/haptics';
 import { onPostDeleted } from '../utils/postEvents';
 import useCachedData from '../hooks/useCachedData';
 
-const SORTS = [['hot', 'Hot', 'flame'], ['new', 'New', 'sparkles'], ['top', 'Top', 'trophy']];
+const SORTS = [['foryou', 'For You', 'compass'], ['hot', 'Hot', 'flame'], ['new', 'New', 'sparkles'], ['top', 'Top', 'trophy']];
 
 export default function RedditFeedScreen({ navigation, route }) {
-  const [sort, setSort] = useState('hot');
+  const [sort, setSort] = useState('foryou');
   const [pinned, setPinned] = useState(null); // a just-created post, pinned on top this session
   const [loadingMore, setLoadingMore] = useState(false);
   const [topKey, setTopKey] = useState(0); // bump to remount (refetch) the Top-Dreams showcase
@@ -26,6 +26,10 @@ export default function RedditFeedScreen({ navigation, route }) {
   const { data: feed, loading, refreshing, error, refresh, setData } = useCachedData(
     `feed:${sort}`,
     async () => {
+      if (sort === 'foryou') {
+        const { data } = await getForYouFeed();
+        return { posts: data.posts || [], cursor: 0, hasMore: !!data.hasMore, cold: !!data.cold };
+      }
       const { data } = await fetchFeed(sort, 0);
       return { posts: data.posts || [], cursor: data.nextCursor ?? 0, hasMore: data.nextCursor != null };
     }
@@ -57,12 +61,24 @@ export default function RedditFeedScreen({ navigation, route }) {
     if (loadingMore || loading || !feed?.hasMore) return;
     setLoadingMore(true);
     try {
-      const { data } = await fetchFeed(sort, feed.cursor);
-      setData((prev) => prev && {
-        posts: [...prev.posts, ...(data.posts || [])],
-        cursor: data.nextCursor ?? prev.cursor,
-        hasMore: data.nextCursor != null,
-      });
+      if (sort === 'foryou') {
+        // For You paginates by re-fetching: the server marks shown dreams seen,
+        // so each call returns the next batch of unseen recommendations.
+        const { data } = await getForYouFeed();
+        setData((prev) => {
+          if (!prev) return prev;
+          const have = new Set(prev.posts.map((p) => p.id));
+          const fresh = (data.posts || []).filter((p) => !have.has(p.id));
+          return { ...prev, posts: [...prev.posts, ...fresh], hasMore: !!data.hasMore };
+        });
+      } else {
+        const { data } = await fetchFeed(sort, feed.cursor);
+        setData((prev) => prev && {
+          posts: [...prev.posts, ...(data.posts || [])],
+          cursor: data.nextCursor ?? prev.cursor,
+          hasMore: data.nextCursor != null,
+        });
+      }
     } catch (_) {} finally { setLoadingMore(false); }
   }, [loadingMore, loading, feed, sort, setData]);
 
@@ -112,7 +128,12 @@ export default function RedditFeedScreen({ navigation, route }) {
           data={data}
           keyExtractor={(p) => p.id}
           contentContainerStyle={{ paddingTop: 8, paddingBottom: 90, flexGrow: 1 }}
-          renderItem={({ item }) => <PostCard post={item} onPress={() => navigation.navigate('PostDetail', { postId: item.id, post: item })} onAuthorPress={(u) => navigation.navigate('UserProfile', { username: u })} />}
+          renderItem={({ item }) => <PostCard post={item} onPress={() => navigation.navigate('PostDetail', { postId: item.id, post: item })} onAuthorPress={(u) => navigation.navigate('UserProfile', { username: u })} onSymbolPress={(sym) => navigation.navigate('Search', { q: sym })} />}
+          ListHeaderComponent={sort === 'foryou' && feed?.cold && data.length ? (
+            <View style={s.foryouNote}>
+              <Text style={s.foryouNoteTxt}>✨ Fresh dreams picked for you — keep exploring and this feed learns what you love.</Text>
+            </View>
+          ) : null}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setPinned(null); refresh(true); }} tintColor="#a855f7" />}
           onEndReached={loadMore}
           onEndReachedThreshold={0.5}
@@ -145,6 +166,8 @@ const s = StyleSheet.create({
   sortTabActive: { backgroundColor: 'rgba(139,92,246,0.28)', borderColor: colors.borderBright },
   sortTxt: { color: colors.subtitle, fontSize: 13, fontWeight: '700' },
   sortTxtActive: { color: '#fff' },
+  foryouNote: { marginHorizontal: 12, marginBottom: 8, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 12, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border },
+  foryouNoteTxt: { color: colors.subtitle, fontSize: 13, fontWeight: '600', lineHeight: 18 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, paddingTop: 60 },
   empty: { color: colors.subtitle, fontSize: 14 },
   fab: { position: 'absolute', right: 18, bottom: 24, borderRadius: 30, overflow: 'hidden', shadowColor: '#a855f7', shadowOpacity: 0.6, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 10 },

@@ -51,6 +51,25 @@ router.get('/me', authenticateToken, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// PUT /api/users/onboarding — save the interest tags a user picks at signup.
+// These seed the cold-start For You ranker, which scores candidate dreams by the
+// overlap between a viewer's interests and each dream's symbols/themes. Until a
+// user has enough activity for a real taste vector, this is the main signal — so
+// an empty list (the old default) meant every new user got generic ranking.
+router.put('/onboarding', authenticateToken, async (req, res, next) => {
+  try {
+    const raw = Array.isArray(req.body.interests) ? req.body.interests : [];
+    const interests = [...new Set(
+      raw
+        .filter((s) => typeof s === 'string')
+        .map((s) => s.trim().toLowerCase())
+        .filter((s) => s.length >= 2 && s.length <= 40)
+    )].slice(0, 30); // dedupe, sanitize, cap
+    await pool.query('UPDATE users SET onboarding_interests = $1 WHERE id = $2', [interests, req.user.id]);
+    res.json({ ok: true, interests });
+  } catch (err) { next(err); }
+});
+
 // GET /api/users/settings — the logged-in user's privacy/preference toggles
 router.get('/settings', authenticateToken, async (req, res, next) => {
   try {

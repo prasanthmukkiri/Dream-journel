@@ -29,8 +29,8 @@ const UserRow = ({ u, onPress }) => (
   </TouchableOpacity>
 );
 
-export default function SearchScreen({ navigation }) {
-  const [q, setQ] = useState('');
+export default function SearchScreen({ navigation, route }) {
+  const [q, setQ] = useState(route?.params?.q || ''); // deep-link: tapping a dream symbol prefills the search
   const [tab, setTab] = useState('dreams'); // dreams | people
   const [dreams, setDreams] = useState([]);
   const [people, setPeople] = useState([]);

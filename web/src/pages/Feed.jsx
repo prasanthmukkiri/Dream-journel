@@ -5,39 +5,65 @@ import { api } from '../lib/api';
 import DreamCard from '../components/DreamCard.jsx';
 import TopShowcase from '../components/TopShowcase.jsx';
 
-// Matches the Android feed exactly: Hot · New · Top.
-const SORTS = [['hot', 'Hot'], ['new', 'New'], ['top', 'Top']];
+// For You = personalized recommendation feed (default). Hot · New · Top match Android.
+const SORTS = [['foryou', 'For You'], ['hot', 'Hot'], ['new', 'New'], ['top', 'Top']];
 
 export default function Feed() {
   const navigate = useNavigate();
-  const [sort, setSort] = useState('hot');
+  const [sort, setSort] = useState('foryou');
   const [posts, setPosts] = useState([]);
   const [cursor, setCursor] = useState(null);
   const [hasMore, setHasMore] = useState(false);
+  const [cold, setCold] = useState(false); // For You cold-start (still learning taste)
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(false);
   const sentinel = useRef(null);
+  const loadedSort = useRef(null); // guards against a double initial load (React StrictMode / re-mounts)
 
   const load = useCallback(async (s) => {
-    setLoading(true); setError(false); setPosts([]); setCursor(null); setHasMore(false);
+    setLoading(true); setError(false); setPosts([]); setCursor(null); setHasMore(false); setCold(false);
     if (s === 'top') { setLoading(false); return; } // Top tab is the curated showcase only
     try {
-      const d = await api.feed(s, 0);
-      setPosts(d.posts || []); setCursor(d.nextCursor); setHasMore(!!d.nextCursor);
+      if (s === 'foryou') {
+        const d = await api.forYou();
+        setPosts(d.posts || []); setHasMore(!!d.hasMore); setCold(!!d.cold);
+      } else {
+        const d = await api.feed(s, 0);
+        setPosts(d.posts || []); setCursor(d.nextCursor); setHasMore(!!d.nextCursor);
+      }
     } catch { setError(true); }
     finally { setLoading(false); }
   }, []);
 
-  useEffect(() => { load(sort); }, [sort, load]);
+  // Load once per sort. For You marks dreams as "seen" server-side, so a
+  // double-fire (StrictMode in dev, or a quick re-mount) would burn the first
+  // page and blank the feed — the ref makes the initial fetch idempotent.
+  useEffect(() => {
+    if (loadedSort.current === sort) return;
+    loadedSort.current = sort;
+    load(sort);
+  }, [sort, load]);
 
   const loadMore = useCallback(async () => {
-    if (loadingMore || !hasMore || cursor == null) return;
+    if (loadingMore || !hasMore) return;
+    if (sort !== 'foryou' && cursor == null) return;
     setLoadingMore(true);
     try {
-      const d = await api.feed(sort, cursor);
-      setPosts((p) => [...p, ...(d.posts || [])]);
-      setCursor(d.nextCursor); setHasMore(!!d.nextCursor);
+      if (sort === 'foryou') {
+        // For You paginates by re-fetching: the server marks shown dreams as seen,
+        // so each call returns the next batch of unseen recommendations.
+        const d = await api.forYou();
+        setPosts((p) => {
+          const have = new Set(p.map((x) => x.id));
+          return [...p, ...(d.posts || []).filter((x) => !have.has(x.id))];
+        });
+        setHasMore(!!d.hasMore);
+      } else {
+        const d = await api.feed(sort, cursor);
+        setPosts((p) => [...p, ...(d.posts || [])]);
+        setCursor(d.nextCursor); setHasMore(!!d.nextCursor);
+      }
     } catch { setHasMore(false); }
     finally { setLoadingMore(false); }
   }, [sort, cursor, hasMore, loadingMore]);
@@ -73,6 +99,9 @@ export default function Feed() {
         <div className="state"><div style={{ fontSize: 34 }}>🌙</div><div>No dreams yet.</div></div>
       ) : (
         <>
+          {sort === 'foryou' && cold ? (
+            <div className="foryou-note">✨ Fresh dreams picked for you — keep exploring and this feed learns what you love.</div>
+          ) : null}
           <div className="feed-list">
             {posts.map((p) => <DreamCard key={p.id} post={p} />)}
           </div>

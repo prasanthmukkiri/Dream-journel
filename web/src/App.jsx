@@ -6,6 +6,7 @@ import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
 import ForgotPassword from './pages/ForgotPassword.jsx';
 import Feed from './pages/Feed.jsx';
+import Onboarding from './pages/Onboarding.jsx';
 import DreamDetail from './pages/DreamDetail.jsx';
 import TopArchive from './pages/TopArchive.jsx';
 import Matches from './pages/Matches.jsx';
@@ -50,6 +51,8 @@ export default function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
+        {/* Onboarding — authenticated but full-screen (outside the app shell) */}
+        <Route path="/onboarding" element={<Protected><Onboarding /></Protected>} />
         <Route
           path="/*"
           element={

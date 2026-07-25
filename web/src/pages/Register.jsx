@@ -125,7 +125,7 @@ export default function Register() {
         heightCm,
         weightKg,
       });
-      navigate('/');
+      navigate('/onboarding'); // new account → pick interests to seed the feed
     } catch (err) {
       setErrors({ submit: err.message || 'Registration failed. Try again.' });
     } finally { setLoading(false); }
@@ -133,7 +133,11 @@ export default function Register() {
 
   const onGoogle = useCallback(async (credential) => {
     setErrors({}); setLoading(true);
-    try { await loginWithGoogle(credential); navigate('/'); }
+    try {
+      const d = await loginWithGoogle(credential);
+      // Only send brand-new Google users through onboarding; returning ones go home.
+      navigate(d?.alreadyExists ? '/' : '/onboarding');
+    }
     catch (e2) { setErrors({ submit: e2.message || 'Google sign-up failed.' }); }
     finally { setLoading(false); }
   }, [loginWithGoogle, navigate]);
