@@ -6,7 +6,9 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
-    "db:migrate": "node database/migrate.js"
+    "db:migrate": "node database/migrate.js",
+    "db:setup": "node database/migrate-all.js",
+    "db:setup:plan": "node database/migrate-all.js --plan"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.24.0",
