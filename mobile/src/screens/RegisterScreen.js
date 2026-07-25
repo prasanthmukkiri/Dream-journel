@@ -261,7 +261,7 @@ export default function RegisterScreen({ navigation }) {
         weightKg,
       });
       await setToken(data.accessToken); await AsyncStorage.setItem('user', JSON.stringify(data.user));
-      navigation.replace('MainTabs');
+      navigation.replace('Interests'); // new account → pick interests to seed the feed
     } catch (err) {
       setErrors({ submit: err.response?.data?.error || 'Registration failed. Try again.' });
     } finally { setLoading(false); }

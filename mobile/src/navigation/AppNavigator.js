@@ -19,6 +19,7 @@ import SplashScreen from '../screens/SplashScreen';
 import OnboardingScreen from '../screens/OnboardingScreen';
 import LoginScreen from '../screens/LoginScreen';
 import RegisterScreen from '../screens/RegisterScreen';
+import InterestsScreen from '../screens/InterestsScreen';
 import ForgotPasswordScreen from '../screens/ForgotPasswordScreen';
 import WorldMapScreen from '../screens/WorldMapScreen';
 import TrendingScreen from '../screens/TrendingScreen';
@@ -247,6 +248,7 @@ export default function AppNavigator() {
         <Stack.Screen name="Login"       component={LoginScreen} />
         <Stack.Screen name="Register"    component={RegisterScreen}   options={{ headerShown: false }} />
         <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="Interests"   component={InterestsScreen}  options={{ headerShown: false, gestureEnabled: false }} />
         <Stack.Screen name="MainTabs"    component={MainTabs} />
         <Stack.Screen name="Profile"     component={ProfileScreen}    options={{ headerShown: false }} />
         <Stack.Screen name="Chat"        component={ChatScreen}       options={{ headerShown: false }} />

@@ -239,6 +239,10 @@ export const getFollowing = (username) =>
 export const updateProfile = (data) =>
   api.put('/api/users/profile', data);
 
+// Interests picked at signup — seed the cold-start For You ranker (same endpoint the web onboarding uses).
+export const saveOnboarding = (interests) =>
+  api.put('/api/users/onboarding', { interests });
+
 export const getMe = () =>
   api.get('/api/users/me');
 

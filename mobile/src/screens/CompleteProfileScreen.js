@@ -154,7 +154,7 @@ export default function CompleteProfileScreen({ navigation, route }) {
       const stored = JSON.parse(await AsyncStorage.getItem('user') || '{}');
       await AsyncStorage.setItem('user', JSON.stringify({ ...stored, ...payload }));
       if (required) {
-        navigation.replace('MainTabs');
+        navigation.replace('Interests'); // new signup → pick interests to seed the feed
       } else {
         navigation.canGoBack() ? navigation.goBack() : navigation.navigate('MainTabs');
       }
