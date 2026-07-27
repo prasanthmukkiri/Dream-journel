@@ -4,7 +4,7 @@
 // Same backend as the consumer app — see VITE_API_URL in web/.env.
 const BASE_URL = import.meta.env.DEV
   ? `${window.location.protocol}//${window.location.hostname}:5000`
-  : (import.meta.env.VITE_API_URL || 'https://echo-dream.up.railway.app');
+  : (import.meta.env.VITE_API_URL || 'https://dream-journel-production.up.railway.app');
 
 const TKEY = 'echo_admin_token';
 export const getAdminToken = () => localStorage.getItem(TKEY);
