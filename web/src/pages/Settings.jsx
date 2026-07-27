@@ -28,15 +28,25 @@ function Toggle({ on, onChange }) {
 }
 
 function Row({ icon, label, sub, onClick, right, danger, color }) {
+  // A row is a <div>, not a <button>, so toggle rows (which embed a <button>
+  // switch in `right`) don't nest a button inside a button. Clickable rows get
+  // button semantics via role + keyboard handling.
+  const clickable = !!onClick;
   return (
-    <button className={'set-row' + (danger ? ' danger' : '')} onClick={onClick} disabled={!onClick && !right}>
+    <div
+      className={'set-row' + (danger ? ' danger' : '') + (clickable ? ' clickable' : '')}
+      onClick={onClick}
+      role={clickable ? 'button' : undefined}
+      tabIndex={clickable ? 0 : undefined}
+      onKeyDown={clickable ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); } } : undefined}
+    >
       <span className="set-ico" style={color ? { background: color + '22', color } : undefined}>{icon}</span>
       <span className="set-body">
         <span className="set-lbl">{label}</span>
         {sub ? <span className="set-sub">{sub}</span> : null}
       </span>
       {right || (onClick ? <span className="set-chev">›</span> : null)}
-    </button>
+    </div>
   );
 }
 
