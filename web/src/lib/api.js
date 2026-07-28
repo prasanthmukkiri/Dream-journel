@@ -100,6 +100,8 @@ export const api = {
   topPeriod: (key) => request(`/api/top/${key}`),
   // Create a dream (same contract as the mobile composer)
   createDream: (payload) => request('/api/posts', { method: 'POST', body: payload }),
+  // Publish a private draft to the public feed (after the review step)
+  publishDream: (id, body = {}) => request(`/api/dreams/${id}/publish`, { method: 'POST', body }),
   aiStatus: () => request('/api/coins/ai-status'),
   // Coins / Razorpay
   coinPacks: () => request('/api/coins/packs'),

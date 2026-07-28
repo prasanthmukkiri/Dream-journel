@@ -450,29 +450,50 @@ router.get('/worldmap', async (req, res, next) => {
   }
 });
 
-// POST /api/dreams/:id/publish — make a draft public
-router.post('/:id/publish', authenticateToken, param('id').isUUID(), async (req, res, next) => {
-  const errors = validationResult(req);
-  if (!errors.isEmpty()) return res.status(400).json({ error: 'Invalid dream ID' });
-  try {
-    const owned = await pool.query('SELECT transcript, user_id FROM dreams WHERE id = $1', [req.params.id]);
-    if (owned.rows.length === 0) return res.status(404).json({ error: 'Dream not found' });
-    if (owned.rows[0].user_id !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
+// POST /api/dreams/:id/publish — make a private draft public (after the review
+// step). Accepts the final visibility chosen on the review screen: anonymous
+// and an optional Dream Map location. Used by both web and mobile.
+router.post('/:id/publish', authenticateToken, param('id').isUUID(),
+  [
+    body('anonymous').optional().isBoolean(),
+    body('lat').optional({ nullable: true }).isFloat({ min: -90, max: 90 }),
+    body('lng').optional({ nullable: true }).isFloat({ min: -180, max: 180 }),
+  ],
+  async (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ error: 'Invalid input' });
+    try {
+      const owned = await pool.query('SELECT transcript, user_id, is_public, symbols FROM dreams WHERE id = $1', [req.params.id]);
+      const d = owned.rows[0];
+      if (!d) return res.status(404).json({ error: 'Dream not found' });
+      if (d.user_id !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
+      if (d.is_public) return res.json({ published: true, id: req.params.id }); // idempotent
 
-    // Safety check before it goes public
-    const mod = await isTextSafe(owned.rows[0].transcript);
-    if (!mod.safe) {
-      pool.query(
-        `INSERT INTO reports (reporter_id, dream_id, reported_user_id, reason) VALUES ($1, $2, $1, $3)`,
-        [req.user.id, req.params.id, `auto-moderation: ${mod.reason || 'flagged'}`]
-      ).catch(() => {});
-      return res.status(403).json({ error: 'This dream was held for review and can’t be made public yet.' });
-    }
+      // Safety check before it goes public.
+      const mod = await isTextSafe(d.transcript);
+      if (!mod.safe) {
+        pool.query(
+          `INSERT INTO reports (reporter_id, dream_id, reported_user_id, reason) VALUES ($1, $2, $1, $3)`,
+          [req.user.id, req.params.id, `auto-moderation: ${mod.reason || 'flagged'}`]
+        ).catch(() => {});
+        return res.status(403).json({ error: 'This dream was held for review and can’t be made public yet.' });
+      }
 
-    await pool.query('UPDATE dreams SET is_public = true WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
-    res.json({ published: true });
-  } catch (err) { next(err); }
-});
+      // Anonymous dreams never carry a location (a map dot would de-anonymize).
+      const anon = req.body.anonymous === true || req.body.anonymous === 'true';
+      const hasLoc = !anon && req.body.lat != null && req.body.lat !== '' && req.body.lng != null && req.body.lng !== '';
+      const lat = hasLoc ? Number(req.body.lat) : null;
+      const lng = hasLoc ? Number(req.body.lng) : null;
+      await pool.query(
+        'UPDATE dreams SET is_public = true, is_anonymous = $2, lat = $3, lng = $4 WHERE id = $1 AND user_id = $5',
+        [req.params.id, anon, lat, lng, req.user.id]
+      );
+      // Symbol matching only runs once a dream is public.
+      if (Array.isArray(d.symbols) && d.symbols.length >= 2) runDreamMatching(req.params.id, d.symbols).catch(() => {});
+      res.json({ published: true, id: req.params.id });
+    } catch (err) { next(err); }
+  }
+);
 
 router.delete(
   '/:id',

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FileText, Image as ImageIcon, Clapperboard, Globe2, Lock, VenetianMask, MapPin, Mic, Plus, CheckCircle2, Circle } from 'lucide-react';
+import { FileText, Image as ImageIcon, Clapperboard, Globe2, Lock, VenetianMask, MapPin, Mic, CheckCircle2, Circle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../auth.jsx';
@@ -21,8 +21,8 @@ export default function CreateDream() {
   const [err, setErr] = useState('');
   const [needCoins, setNeedCoins] = useState(null);
   const [listening, setListening] = useState(false);
-  const [result, setResult] = useState(null);
-  const [note, setNote] = useState('');
+  const [result, setResult] = useState(null); // the generated draft, awaiting review
+  const [posting, setPosting] = useState(false);
   const recogRef = useRef(null);
 
   useEffect(() => { api.aiStatus().then(setAi).catch(() => {}); }, []);
@@ -64,17 +64,34 @@ export default function CreateDream() {
     if (title.trim().length < 1) { setErr('Give your dream a title.'); return; }
     setErr(''); setNeedCoins(null); setBusy(true);
     try {
-      const payload = {
+      // Generate privately first — the dream is created as a draft (not in the
+      // feed) so the user can review the AI result, then Post it or Discard it.
+      const r = await api.createDream({
         title: title.trim(),
         body: body.trim(),
         withImage: visual === 'image' || visual === 'video',
         withVideo: visual === 'video',
-        isPublic,
-        anonymous,
-      };
-      // Dream Map pin — browser geolocation, silent + never blocks posting.
-      // (Server ignores location for anonymous/private dreams anyway.)
-      if (onMap && isPublic && !anonymous && navigator.geolocation) {
+        isPublic: false,   // draft — nothing goes public until they hit Post
+        anonymous: false,
+      });
+      // Refresh wallet so the sidebar coin pill reflects the spend.
+      api.wallet().then((w) => {
+        setUser && setUser((p) => ({ ...p, coins: w.balance }));
+        window.dispatchEvent(new CustomEvent('echo:coins', { detail: w.balance }));
+      }).catch(() => {});
+      setResult(r.post); // → the review screen
+    } catch (e) {
+      if (e.status === 402) { setNeedCoins(e.data?.needed || 0); setErr('Not enough coins for this AI generation.'); }
+      else setErr(e.message || 'Could not create your dream. Try again.');
+    } finally { setBusy(false); }
+  };
+
+  // Publish the reviewed draft to the feed (public or anonymous, with an optional map pin).
+  const publish = async () => {
+    setErr(''); setPosting(true);
+    try {
+      const payload = { anonymous: visibility === 'anonymous' };
+      if (visibility === 'public' && onMap && navigator.geolocation) {
         const loc = await new Promise((resolve) => {
           const t = setTimeout(() => resolve(null), 4000);
           navigator.geolocation.getCurrentPosition(
@@ -85,33 +102,23 @@ export default function CreateDream() {
         });
         if (loc) { payload.lat = loc.lat; payload.lng = loc.lng; }
       }
-      const r = await api.createDream(payload);
-      // Refresh wallet so the sidebar coin pill reflects the spend.
-      api.wallet().then((w) => {
-        setUser && setUser((p) => ({ ...p, coins: w.balance }));
-        window.dispatchEvent(new CustomEvent('echo:coins', { detail: w.balance }));
-      }).catch(() => {});
-      setResult(r.post); // show the reveal instead of jumping away
-    } catch (e) {
-      if (e.status === 402) { setNeedCoins(e.data?.needed || 0); setErr('Not enough coins for this AI generation.'); }
-      else setErr(e.message || 'Could not post your dream. Try again.');
-    } finally { setBusy(false); }
+      await api.publishDream(result.id, payload);
+      navigate(`/dream/${result.id}`);
+    } catch (e) { setErr(e.message || 'Could not post your dream. Try again.'); setPosting(false); }
   };
-
-  const shareResult = async () => {
-    const url = `${window.location.origin}/dream/${result.id}`;
-    try { await navigator.clipboard.writeText(url); setNote('Link copied!'); } catch { setNote(url); }
-    api.recordShare(result.id).catch(() => {});
-    setTimeout(() => setNote(''), 1600);
+  const discard = async () => {
+    setPosting(true);
+    try { await api.deleteDream(result.id); } catch { /* already gone is fine */ }
+    resetForm();
   };
-  const resetForm = () => { setResult(null); setTitle(''); setBody(''); setVisual('image'); setErr(''); setNeedCoins(null); };
+  const resetForm = () => { setResult(null); setTitle(''); setBody(''); setVisual('image'); setErr(''); setNeedCoins(null); setPosting(false); };
 
   if (result) {
+    const postLabel = visibility === 'anonymous' ? 'Post anonymously' : 'Post to feed';
     return (
       <div className="create">
-        {note ? <div className="pf-toast">{note}</div> : null}
         <div className="cd-reveal">
-          <div className="cd-reveal-badge">✨ Your dream is ready</div>
+          <div className="cd-reveal-badge">✨ Your dream is ready — review it</div>
           {(result.video_url || result.image_url) ? (
             <div className="cd-reveal-media">
               {result.video_url
@@ -122,11 +129,25 @@ export default function CreateDream() {
           ) : null}
           <h2 className="cd-reveal-title">{result.title}</h2>
           {result.body ? <p className="cd-reveal-body">{result.body}</p> : null}
+          {err ? <div className="auth-err" style={{ margin: '14px 0 0' }}>{err}</div> : null}
           <div className="cd-reveal-actions">
-            <button className="btn btn-primary btn-lg" onClick={() => navigate(`/dream/${result.id}`)}>View dream →</button>
-            <button className="btn" onClick={shareResult}>↗ Share</button>
-            <button className="btn" onClick={resetForm}><Plus size={14} style={{ verticalAlign: -2, marginRight: 5 }} />New dream</button>
+            {visibility === 'private' ? (
+              <button className="btn btn-primary btn-lg" onClick={() => navigate('/profile')} disabled={posting}>Saved to profile — view →</button>
+            ) : (
+              <>
+                <button className="btn btn-primary btn-lg" onClick={publish} disabled={posting}>
+                  {posting ? <span className="spinner" /> : `✨ ${postLabel} →`}
+                </button>
+                <button className="btn" onClick={() => navigate('/profile')} disabled={posting}>Keep private</button>
+              </>
+            )}
+            <button className="btn cd-discard" onClick={discard} disabled={posting}>Discard</button>
           </div>
+          <p className="dim" style={{ fontSize: 12, textAlign: 'center', marginTop: 14 }}>
+            {visibility === 'private'
+              ? 'This dream is private — only you can see it.'
+              : 'Nothing is public until you post. Discard deletes it for good.'}
+          </p>
         </div>
       </div>
     );
@@ -137,7 +158,7 @@ export default function CreateDream() {
       <div className="create">
         <div className="cd-generating">
           <div className="cd-orb" />
-          <h2>{visual === 'none' ? 'Posting your dream…' : 'Bringing your dream to life…'}</h2>
+          <h2>{visual === 'none' ? 'Creating your dream…' : 'Bringing your dream to life…'}</h2>
           <p className="dim">{visual === 'video' ? 'Generating your AI image + video. This can take up to a minute.' : visual === 'image' ? 'Generating your AI visual — just a few seconds.' : 'Almost there.'}</p>
         </div>
       </div>
@@ -214,10 +235,10 @@ export default function CreateDream() {
       ) : null}
 
       <button className="btn btn-primary btn-block btn-lg" style={{ marginTop: 20 }} onClick={submit}>
-        {visual === 'none' ? '✨ Post dream' : '✨ Generate & post'}
+        {visual === 'none' ? '✨ Create dream' : '✨ Generate'}
       </button>
       <p className="dim" style={{ fontSize: 12, textAlign: 'center', marginTop: 12 }}>
-        Public dreams are checked by AI moderation before appearing in the feed.
+        You’ll preview your dream and choose to post or discard it. Public dreams pass AI moderation first.
       </p>
     </div>
   );

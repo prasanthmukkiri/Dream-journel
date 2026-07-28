@@ -42,16 +42,13 @@ export default function CreatePostScreen({ navigation, route }) {
     haptics.medium();
     setBusy(true);
     try {
-      // Dream Map pin — opt-in toggle, permission-aware, never blocks posting.
-      // Only public + named dreams can be pinned; server drops location otherwise.
-      let loc = null;
-      if (visibility === 'public' && onMap) {
-        try { loc = await require('../utils/location').getLocation(); } catch (_) {}
-      }
-      const { data } = await createPost({ title: title.trim(), body: body.trim(), withImage, withVideo, isPublic, anonymous, lat: loc?.lat ?? null, lng: loc?.lng ?? null });
-      // Land on the home feed, refresh it, and pin this new post to the top for
-      // this session (the Feed screen handles the newPost param).
-      navigation.navigate('MainTabs', { screen: 'Feed', params: { newPost: data.post } });
+      // Generate privately first — the user reviews the AI result on the next
+      // screen, then Posts (public/anonymous) or Discards. The Dream Map location
+      // is captured at publish time, not here.
+      const { data } = await createPost({ title: title.trim(), body: body.trim(), withImage, withVideo, isPublic: false, anonymous: false, lat: null, lng: null });
+      // Map the shaped post → the fields the review screen reads (it uses `transcript`).
+      const dream = { ...data.post, transcript: data.post.body || data.post.transcript || '' };
+      navigation.replace('DreamResult', { dream, visibility, onMap });
     } catch (e) {
       setBusy(false);
       if (e.response?.status === 402) {
@@ -60,7 +57,7 @@ export default function CreatePostScreen({ navigation, route }) {
           { text: 'Get coins', onPress: () => navigation.navigate('CoinStore') },
         ]);
       } else {
-        Alert.alert(isPublic ? 'Could not post' : 'Could not save', e.response?.data?.error || 'Please try again.');
+        Alert.alert('Could not create', e.response?.data?.error || 'Please try again.');
       }
     }
   };
@@ -87,7 +84,7 @@ export default function CreatePostScreen({ navigation, route }) {
         <Text style={s.headerTitle}>Create post</Text>
         <TouchableOpacity style={[s.postBtn, !canPost && { opacity: 0.45 }]} onPress={submit} disabled={!canPost}>
           <LinearGradient colors={isPublic ? ['#7c3aed', '#ec4899'] : ['#3a3450', '#2a2342']} style={s.postGrad} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
-            {busy ? <ActivityIndicator size="small" color="#fff" /> : <Text style={s.postTxt}>{isPublic ? 'Post' : 'Save'}</Text>}
+            {busy ? <ActivityIndicator size="small" color="#fff" /> : <Text style={s.postTxt}>Next</Text>}
           </LinearGradient>
         </TouchableOpacity>
       </View>

@@ -206,8 +206,10 @@ export const respondConnection = (id, accept) =>
 export const deleteDream = (dreamId) =>
   api.delete(`/api/dreams/${dreamId}`);
 
-export const publishDream = (dreamId) =>
-  api.post(`/api/dreams/${dreamId}/publish`);
+// Publish a private draft after review; body carries the final visibility
+// ({ anonymous, lat, lng }) chosen on the review screen.
+export const publishDream = (dreamId, body = {}) =>
+  api.post(`/api/dreams/${dreamId}/publish`, body);
 
 export const likeDream = (dreamId) =>
   api.post(`/api/dreams/${dreamId}/like`);

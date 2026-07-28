@@ -25,7 +25,7 @@ const fmt = (s) => {
 };
 
 export default function DreamResultScreen({ route, navigation }) {
-  const { dream } = route.params;
+  const { dream, visibility = 'public', onMap = false } = route.params;
   const [matches, setMatches] = useState([]);
   const [liked, setLiked] = useState(dream.liked_by_me || false);
   const [likeCount, setLikeCount] = useState(dream.like_count || 0);
@@ -103,11 +103,23 @@ export default function DreamResultScreen({ route, navigation }) {
     haptics.medium();
     setPosting(true);
     try {
-      await publishDream(dream.id);
+      const body = { anonymous: visibility === 'anonymous' };
+      // Dream Map pin — public + opted-in only; the location is captured now, at publish.
+      if (visibility === 'public' && onMap) {
+        try { const loc = await require('../utils/location').getLocation(); if (loc) { body.lat = loc.lat; body.lng = loc.lng; } } catch (_) {}
+      }
+      await publishDream(dream.id, body);
       haptics.success();
       setPosted(true);
-    } catch (_) {}
-    finally { setPosting(false); }
+    } catch (e) {
+      Alert.alert('Could not post', e.response?.data?.error || 'Please try again.');
+    } finally { setPosting(false); }
+  };
+
+  // Private-intent dreams are already saved to the profile — just leave.
+  const handleKeepPrivate = () => {
+    haptics.light();
+    navigation.navigate('MainTabs', { screen: 'Profile' });
   };
 
   const handleDiscard = () => {
@@ -257,13 +269,21 @@ export default function DreamResultScreen({ route, navigation }) {
               ? <ActivityIndicator color="#ef4444" size="small" />
               : <><Ionicons name="trash-outline" size={18} color="#ef4444" /><Text style={styles.discardTxt}>Discard</Text></>}
           </TouchableOpacity>
-          <TouchableOpacity style={styles.postBtnWrap} onPress={handlePost} disabled={posting} activeOpacity={0.85}>
-            <LinearGradient colors={['#a855f7', '#ec4899']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.postBtn}>
-              {posting
-                ? <ActivityIndicator color="#fff" size="small" />
-                : <><Ionicons name="earth" size={18} color="#fff" /><Text style={styles.postTxt}>Post to Public</Text></>}
-            </LinearGradient>
-          </TouchableOpacity>
+          {visibility === 'private' ? (
+            <TouchableOpacity style={styles.postBtnWrap} onPress={handleKeepPrivate} activeOpacity={0.85}>
+              <LinearGradient colors={['#3a3450', '#2a2342']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.postBtn}>
+                <Ionicons name="lock-closed" size={18} color="#fff" /><Text style={styles.postTxt}>Keep in Profile</Text>
+              </LinearGradient>
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity style={styles.postBtnWrap} onPress={handlePost} disabled={posting} activeOpacity={0.85}>
+              <LinearGradient colors={['#a855f7', '#ec4899']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.postBtn}>
+                {posting
+                  ? <ActivityIndicator color="#fff" size="small" />
+                  : <><Ionicons name={visibility === 'anonymous' ? 'glasses' : 'earth'} size={18} color="#fff" /><Text style={styles.postTxt}>{visibility === 'anonymous' ? 'Post Anonymously' : 'Post to Public'}</Text></>}
+              </LinearGradient>
+            </TouchableOpacity>
+          )}
         </View>
       ) : (
         <View style={styles.actionBar}>
