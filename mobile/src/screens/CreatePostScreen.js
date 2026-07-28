@@ -121,8 +121,8 @@ export default function CreatePostScreen({ navigation, route }) {
 
           {/* Body */}
           <TextInput
-            style={s.bodyInput} placeholder="Share more about your dream… (optional)" placeholderTextColor={colors.muted}
-            value={body} onChangeText={setBody} maxLength={5000} multiline textAlignVertical="top"
+            style={s.bodyInput} placeholder="Describe your dream in detail — the places, people, feelings, what happened. Write as much as you like…" placeholderTextColor={colors.muted}
+            value={body} onChangeText={setBody} maxLength={10000} multiline textAlignVertical="top"
           />
 
           {/* Add AI visuals — image and/or video, user's choice */}
@@ -217,7 +217,7 @@ const s = StyleSheet.create({
   titleInput: { color: '#fff', fontSize: 21, fontWeight: '800', lineHeight: 28, minHeight: 34 },
   counter: { color: colors.muted, fontSize: 11, alignSelf: 'flex-end', marginTop: 4 },
   divider: { height: 1, backgroundColor: colors.hairline, marginVertical: 12 },
-  bodyInput: { color: colors.text, fontSize: 15, lineHeight: 22, minHeight: 110 },
+  bodyInput: { color: colors.text, fontSize: 15, lineHeight: 23, minHeight: 200 },
   mediaCard: { backgroundColor: colors.card, borderRadius: 18, padding: 14, borderWidth: 1, borderColor: colors.border, marginTop: 20 },
   mediaCardOn: { borderColor: colors.borderBright, backgroundColor: 'rgba(139,92,246,0.08)' },
   mediaTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

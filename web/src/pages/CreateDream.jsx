@@ -180,7 +180,7 @@ export default function CreateDream() {
         <label className="label" style={{ margin: 0 }}>Your dream</label>
         {SR ? <button className={'cd-mic' + (listening ? ' on' : '')} onClick={toggleVoice}>{listening ? '● Listening…' : <><Mic size={13} style={{ verticalAlign: -2, marginRight: 5 }} />Speak</>}</button> : null}
       </div>
-      <textarea className="input cd-story" placeholder="Describe your dream in as much detail as you remember…" value={body} onChange={(e) => setBody(e.target.value)} maxLength={5000} />
+      <textarea className="input cd-story" placeholder="Describe your dream in as much detail as you remember — the places, people, feelings, what happened. Write as much as you like…" value={body} onChange={(e) => setBody(e.target.value)} maxLength={10000} />
 
       <label className="label">AI visual</label>
       <div className="cd-visuals">

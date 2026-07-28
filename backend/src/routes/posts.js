@@ -156,7 +156,7 @@ router.get('/:id', authenticateToken, param('id').isUUID(), async (req, res, nex
 router.post('/', authenticateToken, postCreateLimiter, aiGenerateLimiter,
   [
     body('title').trim().isLength({ min: 1, max: 100 }).withMessage('Title required (max 100)'),
-    body('body').optional().trim().isLength({ max: 5000 }),
+    body('body').optional().trim().isLength({ max: 10000 }),
     body('withImage').optional().isBoolean(),
     body('withVideo').optional().isBoolean(),
     body('withMedia').optional().isBoolean(), // legacy alias = image + video
