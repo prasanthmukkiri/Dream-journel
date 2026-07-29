@@ -185,10 +185,76 @@ function advancePeriodKey(periodKey, delta) {
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}`;
 }
 
-// Read a period's snapshot, hydrated with live post content + this user's vote.
-// `periodKey` null → the current period. Returns null if the period isn't found.
+// ── Live current-period view ─────────────────────────────────────────────────
+// The CURRENT period is recomputed live on every read, so the showcase reflects
+// engagement as it happens — a dream that catches fire appears within minutes,
+// not the next morning. Only the AI editorial/blurbs stay cached (regenerating
+// them per request would burn Groq quota); they're refreshed in the background,
+// throttled, whenever the live top-set drifts from what the cached copy covers.
+// Archived ('final') periods keep their frozen snapshot (see getPeriodTop).
+let lastReviewRefreshAt = 0;
+let reviewRefreshing = false;
+const REVIEW_REFRESH_MS = 20 * 60 * 1000; // regenerate AI copy at most this often
+
+function triggerReviewRefresh(reason) {
+  const now = Date.now();
+  if (reviewRefreshing || now - lastReviewRefreshAt < REVIEW_REFRESH_MS) return;
+  reviewRefreshing = true;
+  lastReviewRefreshAt = now;
+  Promise.resolve()
+    .then(() => refreshCurrentPeriod()) // recompute + re-review so cached blurbs catch up
+    .catch((e) => logger.warn('top-dreams background review refresh failed', { error: e.message, reason }))
+    .finally(() => { reviewRefreshing = false; });
+}
+
+async function getLiveCurrentTop(userId) {
+  const period = currentPeriod();
+  const ranked = await computeTopFive(period); // live ranking + live counts
+  if (!ranked.length) return null;             // empty window → caller falls back
+  const ids = ranked.map((r) => r.id);
+
+  const [meta, cached, votes] = await Promise.all([
+    pool.query('SELECT editorial FROM top_dream_periods WHERE period_key = $1', [period.periodKey]),
+    pool.query('SELECT dream_id, ai_review FROM top_dream_entries WHERE period_key = $1', [period.periodKey]),
+    pool.query(
+      `SELECT target_id, value FROM votes
+        WHERE target_type = 'post' AND user_id = $1 AND target_id = ANY($2::uuid[])`,
+      [userId, ids]
+    ),
+  ]);
+  const reviewById = {};
+  cached.rows.forEach((r) => { reviewById[r.dream_id] = r.ai_review; });
+  const voteById = {};
+  votes.rows.forEach((v) => { voteById[v.target_id] = v.value; });
+
+  // Regenerate the AI copy in the background (throttled) when the live top set
+  // has drifted from the cached review, or there's no editorial yet.
+  const cachedSet = new Set(cached.rows.map((r) => r.dream_id));
+  const setChanged = cachedSet.size !== ids.length || ids.some((id) => !cachedSet.has(id));
+  if (!meta.rows[0]?.editorial || setChanged) triggerReviewRefresh(setChanged ? 'set-changed' : 'no-editorial');
+
+  return {
+    period: { key: period.periodKey, label: period.label, start: period.start, end: period.end, status: 'live' },
+    editorial: meta.rows[0]?.editorial || null,
+    entries: ranked.map((r, i) => ({
+      rank: i + 1,
+      likes: Number(r.likes || 0),
+      comments: Number(r.comments || 0),
+      shares: Number(r.shares || 0),
+      engagement_score: Number(r.engagement_score || 0),
+      ai_review: reviewById[r.id] || null,
+      post: shapePost({ ...r, my_vote: voteById[r.id] || 0 }),
+    })),
+  };
+}
+
+// Read a period, hydrated with live post content + this user's vote.
+// `periodKey` null / the current key → LIVE recomputation; older keys read their
+// frozen snapshot. Returns null if the period isn't found.
 async function getPeriodTop(periodKey, userId) {
-  const key = periodKey || currentPeriod().periodKey;
+  const curKey = currentPeriod().periodKey;
+  const key = periodKey || curKey;
+  if (key === curKey) return getLiveCurrentTop(userId); // active period is always live
   const p = await pool.query(
     'SELECT period_key, period_start, period_end, status, editorial FROM top_dream_periods WHERE period_key = $1',
     [key]
