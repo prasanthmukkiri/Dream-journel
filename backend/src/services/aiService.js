@@ -63,12 +63,24 @@ Dream: "${transcript}"`,
     ],
     temperature: 0.7,
     max_tokens: 1024,
+    // JSON mode guarantees a complete, well-formed object. Without it the model
+    // occasionally drops the closing brace on longer dreams, which then fails
+    // the regex extraction below and loses the whole analysis (mood + symbols).
+    response_format: { type: 'json_object' },
   });
 
   const raw = completion.choices[0].message.content.trim();
-  const jsonMatch = raw.match(/\{[\s\S]*\}/);
-  if (!jsonMatch) throw new Error('Groq did not return valid JSON');
-  return JSON.parse(jsonMatch[0]);
+  try {
+    return JSON.parse(raw);
+  } catch {
+    // Defensive fallback for any provider that ignores response_format: pull the
+    // outermost object, and tolerate a single missing closing brace.
+    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+    if (jsonMatch) return JSON.parse(jsonMatch[0]);
+    const open = raw.indexOf('{');
+    if (open !== -1) return JSON.parse(raw.slice(open) + '}');
+    throw new Error('Groq did not return valid JSON');
+  }
 };
 
 // ── Dream → image prompt ────────────────────────────────────────────────────

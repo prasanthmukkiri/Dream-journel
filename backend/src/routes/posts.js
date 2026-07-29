@@ -279,6 +279,15 @@ router.post('/', authenticateToken, postCreateLimiter, aiGenerateLimiter,
         }
       }
 
+      // Text-only dreams still get AI analysis so their feed cards carry a real
+      // mood + symbols, and so they join dream-matching and symbol search like
+      // image dreams do. (Media posts already analysed above to build the image
+      // prompt; this fills the gap for the text-only path.) Best-effort — a Groq
+      // hiccup falls back to the neutral defaults in the INSERT below.
+      if (!withMedia) {
+        analysis = await analyzeDream(promptText).catch(() => ({}));
+      }
+
       const { rows } = await pool.query(
         `INSERT INTO dreams
            (id, user_id, transcript, image_url, image_urls, cloudinary_ids,
