@@ -36,6 +36,7 @@
     "android": {
       "package": "app.echodream",
       "versionCode": 2,
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon.png",
         "backgroundColor": "#0a0015"
