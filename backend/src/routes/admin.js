@@ -905,6 +905,9 @@ router.get('/services-health', requireRole('superadmin'), async (req, res, next)
   try {
     const redis = require('../config/redis');
     const cloudinary = require('../config/cloudinary');
+    // fcmReady is true only if the service-account key actually decoded AND
+    // firebase-admin initialized — a real "push is live" signal, not just env presence.
+    const { fcmReady } = require('../config/firebase');
     const [db, rds, cld] = await Promise.all([
       timed(() => pool.query('SELECT 1')),
       timed(() => redis.ping()),
@@ -921,6 +924,7 @@ router.get('/services-health', requireRole('superadmin'), async (req, res, next)
         { name: 'Stability (image/video)', group: 'AI', status: cfg('STABILITY_API_KEY') },
         { name: 'Resend (email)', group: 'Comms', status: cfg('RESEND_API_KEY') },
         { name: 'Twilio (SMS)', group: 'Comms', status: cfg('TWILIO_ACCOUNT_SID') },
+        { name: 'Firebase (push)', group: 'Comms', status: fcmReady ? 'configured' : 'not_configured' },
         { name: 'Sentry (monitoring)', group: 'Ops', status: cfg('SENTRY_DSN') },
       ],
     });
