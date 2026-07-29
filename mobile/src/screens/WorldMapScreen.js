@@ -37,19 +37,25 @@ export default function WorldMapScreen({ navigation }) {
 
   useEffect(() => {
     (async () => {
-      const focus = await getLocation();
-      try {
-        const { data } = await getDreamMap();
-        const dreams = (data.dreams || []).filter(d => d.lat != null && d.lng != null);
-        const arcs = data.arcs || [];
-        setDreamCount(dreams.length);
-        // Only REAL dreams posted with a location appear on the map — no mock dots.
-        const pts = dreams.map(d => ({ id: d.id, lat: d.lat, lng: d.lng, label: d.username || 'dreamer', title: d.title, mood: d.mood, mine: !!d.mine, color: colorFor(d) }));
-        setHtml(buildDreamMapHTML({ points: pts, arcs, focus, token: MAPBOX_TOKEN }));
-      } catch {
-        setDreamCount(0);
-        setHtml(buildDreamMapHTML({ points: [], arcs: [], focus, token: MAPBOX_TOKEN }));
-      }
+      // Fetch the dream data and the device location IN PARALLEL, and never let a
+      // slow GPS fix gate the globe: location only decides the initial centre, so
+      // cap the wait at 1.5s and fall back to a world view. Previously these ran
+      // serially (GPS → then network), so a slow/denied GPS delayed the whole map.
+      const locWithTimeout = Promise.race([
+        getLocation().catch(() => null),
+        new Promise((r) => setTimeout(() => r(null), 1500)),
+      ]);
+      const [focus, mapRes] = await Promise.all([
+        locWithTimeout,
+        getDreamMap().catch(() => ({ data: { dreams: [], arcs: [] } })),
+      ]);
+      const data = mapRes?.data || { dreams: [], arcs: [] };
+      const dreams = (data.dreams || []).filter(d => d.lat != null && d.lng != null);
+      const arcs = data.arcs || [];
+      setDreamCount(dreams.length);
+      // Only REAL dreams posted with a location appear on the map — no mock dots.
+      const pts = dreams.map(d => ({ id: d.id, lat: d.lat, lng: d.lng, label: d.username || 'dreamer', title: d.title, mood: d.mood, mine: !!d.mine, color: colorFor(d) }));
+      setHtml(buildDreamMapHTML({ points: pts, arcs, focus, token: MAPBOX_TOKEN }));
     })();
   }, []);
 

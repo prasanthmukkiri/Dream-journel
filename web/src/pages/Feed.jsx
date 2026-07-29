@@ -5,8 +5,9 @@ import { api } from '../lib/api';
 import DreamCard from '../components/DreamCard.jsx';
 import TopShowcase from '../components/TopShowcase.jsx';
 
-// For You = personalized recommendation feed (default). Hot · New · Top match Android.
-const SORTS = [['foryou', 'For You'], ['hot', 'Hot'], ['new', 'New'], ['top', 'Top']];
+// Two tabs only: Feed (personalized "For You" recommendations, default) and Top
+// (the curated Top-Dreams showcase). Kept in sync with the Android feed.
+const SORTS = [['foryou', 'Feed'], ['top', 'Top']];
 
 export default function Feed() {
   const navigate = useNavigate();

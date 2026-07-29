@@ -59,9 +59,7 @@ export default function FollowListScreen({ route, navigation }) {
               <Text style={s.name}>@{item.username}</Text>
               {item.full_name ? <Text style={s.full} numberOfLines={1}>{item.full_name}</Text> : null}
             </View>
-            {item.dream_streak ? (
-              <View style={s.streak}><Ionicons name="flame" size={12} color="#f59e0b" /><Text style={s.streakTxt}>{item.dream_streak}</Text></View>
-            ) : <Ionicons name="chevron-forward" size={18} color={colors.muted} />}
+            <Ionicons name="chevron-forward" size={18} color={colors.muted} />
           </TouchableOpacity>
         )}
         ListEmptyComponent={!loading ? (

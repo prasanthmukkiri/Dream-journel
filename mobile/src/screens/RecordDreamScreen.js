@@ -492,13 +492,13 @@ export default function RecordDreamScreen({ navigation }) {
               multiline
               value={dreamText}
               onChangeText={setDreamText}
-              maxLength={3000}
+              maxLength={10000}
               textAlignVertical="top"
               selectionColor="#8b5cf6"
             />
           </LinearGradient>
           <View style={styles.textFooter}>
-            <Text style={styles.charCount}>{dreamText.length}/3000</Text>
+            <Text style={styles.charCount}>{dreamText.length}/10000</Text>
             <TouchableOpacity
               style={[styles.submitBtn, dreamText.trim().length < 10 && styles.submitBtnDisabled]}
               onPress={handleSubmitText}

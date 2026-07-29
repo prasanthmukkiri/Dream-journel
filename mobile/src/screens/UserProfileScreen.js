@@ -182,11 +182,6 @@ export default function UserProfileScreen({ route, navigation }) {
             <Text style={s.statVal}>{totalLikes.toLocaleString()}</Text>
             <Text style={s.statLbl}>LIKES</Text>
           </View>
-          <View style={s.statDivider} />
-          <View style={s.statItem}>
-            <Text style={s.statVal}>🔥 {user?.dream_streak || 0}</Text>
-            <Text style={s.statLbl}>STREAK</Text>
-          </View>
         </View>
 
         {/* ── Own profile → Edit; others → Follow + Message ── */}

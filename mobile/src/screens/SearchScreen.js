@@ -23,9 +23,7 @@ const UserRow = ({ u, onPress }) => (
       <Text style={s.uName}>@{u.username}</Text>
       {u.full_name ? <Text style={s.uFull} numberOfLines={1}>{u.full_name}</Text> : null}
     </View>
-    {u.dream_streak ? (
-      <View style={s.streak}><Ionicons name="flame" size={12} color="#f59e0b" /><Text style={s.streakTxt}>{u.dream_streak}</Text></View>
-    ) : <Ionicons name="chevron-forward" size={18} color={colors.muted} />}
+    <Ionicons name="chevron-forward" size={18} color={colors.muted} />
   </TouchableOpacity>
 );
 

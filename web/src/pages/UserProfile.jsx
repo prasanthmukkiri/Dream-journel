@@ -85,8 +85,6 @@ export default function UserProfile() {
         <div className="pf-stat"><div className="pf-stat-val">{u.dreamCount ?? dreams.length}</div><div className="pf-stat-lbl">DREAMS</div></div>
         <div className="pf-stat-div" />
         <div className="pf-stat"><div className="pf-stat-val">{totalLikes.toLocaleString()}</div><div className="pf-stat-lbl">LIKES</div></div>
-        <div className="pf-stat-div" />
-        <div className="pf-stat"><div className="pf-stat-val">🔥 {u.dream_streak || 0}</div><div className="pf-stat-lbl">STREAK</div></div>
       </div>
 
       <div className="pf-actions">

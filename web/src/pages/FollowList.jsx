@@ -36,7 +36,6 @@ export default function FollowList() {
                   <div className="msg-name">{u.full_name || u.username}</div>
                   <div className="msg-preview">@{u.username}</div>
                 </div>
-                {u.dream_streak ? <span className="search-streak">🔥 {u.dream_streak}</span> : null}
               </button>
             );
           })}

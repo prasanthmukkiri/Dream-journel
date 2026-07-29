@@ -22,7 +22,11 @@ const uploadImage = async (buffer) => {
         resource_type: 'image',
         folder: 'echo/dreams',
         format: 'webp',
-        transformation: [{ quality: 'auto', fetch_format: 'webp' }],
+        // Dream visuals don't need full 1024px "HD" fidelity — the feed shows
+        // them small. Cap the long edge at 768px and compress more aggressively
+        // (auto:eco) so images look softer and cost far less storage/bandwidth.
+        // `crop: limit` only ever downscales, so it can't upscale a small image.
+        transformation: [{ width: 768, height: 768, crop: 'limit', quality: 'auto:eco', fetch_format: 'webp' }],
       },
       (error, result) => {
         if (error) return reject(error);

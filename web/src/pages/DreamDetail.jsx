@@ -230,7 +230,10 @@ export default function DreamDetail() {
             <button className={'dd-vote' + (post.my_vote === -1 ? ' down' : '')} onClick={() => vote(-1)}><ChevronDown size={14} strokeWidth={2.6} /></button>
           </div>
           <span className="dd-pill"><MessageCircle size={14} strokeWidth={2.2} /> {post.comment_count || 0}</span>
-          <button className={'dd-pill btn-like' + (dreamt.on ? ' on' : '')} onClick={dreamtToo} title="I dreamt this too"><Moon size={14} strokeWidth={2.2} /> {dreamt.count != null ? dreamt.count : 'Me too'}</button>
+          {/* "Me too" (I dreamt this) — hidden on your own dream; you can't say you also dreamt your own dream. */}
+          {!(me && post.author_id === me.id) ? (
+            <button className={'dd-pill btn-like' + (dreamt.on ? ' on' : '')} onClick={dreamtToo} title="I dreamt this too"><Moon size={14} strokeWidth={2.2} /> {dreamt.count != null ? dreamt.count : 'Me too'}</button>
+          ) : null}
           <button className="dd-pill btn-like" onClick={share}><Share2 size={14} strokeWidth={2.2} /> Share</button>
         </div>
         {me && post.author_id === me.id && post.is_public === false ? (

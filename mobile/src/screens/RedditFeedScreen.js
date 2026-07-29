@@ -13,7 +13,8 @@ import haptics from '../utils/haptics';
 import { onPostDeleted } from '../utils/postEvents';
 import useCachedData from '../hooks/useCachedData';
 
-const SORTS = [['foryou', 'For You', 'compass'], ['hot', 'Hot', 'flame'], ['new', 'New', 'sparkles'], ['top', 'Top', 'trophy']];
+// Two tabs only: Feed (personalized "For You", default) and Top (curated showcase).
+const SORTS = [['foryou', 'Feed', 'compass'], ['top', 'Top', 'trophy']];
 
 export default function RedditFeedScreen({ navigation, route }) {
   const [sort, setSort] = useState('foryou');
