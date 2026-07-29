@@ -102,4 +102,7 @@ export const adminApi = {
   setup2fa: () => req('/api/admin/2fa/setup', { method: 'POST' }),
   enable2fa: (code) => req('/api/admin/2fa/enable', { method: 'POST', body: { code } }),
   disable2fa: (code) => req('/api/admin/2fa/disable', { method: 'POST', body: { code } }),
+  // Admin's own credentials
+  updateProfile: (payload) => req('/api/admin/profile', { method: 'PUT', body: payload }),
+  changePassword: (currentPassword, newPassword) => req('/api/admin/profile/password', { method: 'POST', body: { currentPassword, newPassword } }),
 };
