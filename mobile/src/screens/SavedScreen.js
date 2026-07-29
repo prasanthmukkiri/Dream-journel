@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useEffect } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, RefreshControl, StatusBar, Platform } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -8,33 +8,21 @@ import { colors } from '../utils/theme';
 import haptics from '../utils/haptics';
 import { fetchSavedPosts } from '../services/api';
 import { onPostDeleted } from '../utils/postEvents';
+import useCachedData from '../hooks/useCachedData';
 
 // The user's bookmarked posts. Uses the same PostCard as the feed.
 export default function SavedScreen({ navigation }) {
-  const [posts, setPosts] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState(false);
+  // Stale-while-revalidate: the last saved list renders instantly (even after an
+  // app restart) while a fresh copy loads in the background.
+  const { data: posts, loading, refreshing, error, refresh, setData } = useCachedData(
+    'saved',
+    async () => { const { data } = await fetchSavedPosts(); return data.posts || []; }
+  );
 
-  const load = useCallback(async (viaPull = false) => {
-    if (viaPull) setRefreshing(true);
-    setError(false);
-    try {
-      const { data } = await fetchSavedPosts();
-      setPosts(data.posts || []);
-    } catch (_) {
-      setError(true);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
-
-  useEffect(() => { load(); }, [load]);
   // Reload when returning to the screen (a post may have been un-saved elsewhere).
-  useEffect(() => navigation.addListener('focus', () => load()), [navigation, load]);
+  useEffect(() => navigation.addListener('focus', () => refresh()), [navigation, refresh]);
   // Drop a post if it's deleted anywhere.
-  useEffect(() => onPostDeleted((id) => setPosts((p) => (p ? p.filter((x) => x.id !== id) : p))), []);
+  useEffect(() => onPostDeleted((id) => setData((p) => (p ? p.filter((x) => x.id !== id) : p))), [setData]);
 
   return (
     <View style={s.root}>
@@ -63,9 +51,9 @@ export default function SavedScreen({ navigation }) {
               onAuthorPress={(u) => navigation.navigate('UserProfile', { username: u })}
             />
           )}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor="#a855f7" />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => refresh(true)} tintColor="#a855f7" />}
           ListEmptyComponent={error
-            ? <ErrorRetry onRetry={() => load()} />
+            ? <ErrorRetry onRetry={() => refresh()} />
             : <View style={s.center}><Ionicons name="bookmark-outline" size={44} color={colors.muted} /><Text style={s.empty}>No saved dreams yet.</Text><Text style={s.emptyDim}>Tap “Save” on any post to keep it here.</Text></View>}
         />
       )}

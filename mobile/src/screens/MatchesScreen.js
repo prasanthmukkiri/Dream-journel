@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect } from 'react';
+import useCachedData from '../hooks/useCachedData';
 import {
   View,
   Text,
@@ -110,28 +111,19 @@ const card = StyleSheet.create({
 });
 
 export default function MatchesScreen({ navigation }) {
-  const [matches, setMatches] = useState([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => { loadMatches(); }, []);
-
-  const loadMatches = async () => {
-    setLoading(true);
-    try {
-      const { data } = await getMatches();
-      // Dedupe by user — one card per person (matches come highest-score first).
-      const seen = new Set();
-      const unique = (data.matches || []).filter((m) => {
-        if (!m.matched_user_id || seen.has(m.matched_user_id)) return false;
-        seen.add(m.matched_user_id);
-        return true;
-      });
-      setMatches(unique);
-    } catch (_) {
-    } finally {
-      setLoading(false);
-    }
-  };
+  // Cached: the last matches render instantly while a fresh copy loads.
+  const { data: matches, loading, refresh } = useCachedData('matches', async () => {
+    const { data } = await getMatches();
+    // Dedupe by user — one card per person (matches come highest-score first).
+    const seen = new Set();
+    return (data.matches || []).filter((m) => {
+      if (!m.matched_user_id || seen.has(m.matched_user_id)) return false;
+      seen.add(m.matched_user_id);
+      return true;
+    });
+  });
+  // Refresh when the screen regains focus so new matches appear.
+  useEffect(() => navigation.addListener('focus', () => refresh()), [navigation, refresh]);
 
   const navigateToDream = (item) =>
     navigation.navigate('DreamResult', {
@@ -171,12 +163,12 @@ export default function MatchesScreen({ navigation }) {
         <ActivityIndicator color={colors.glow} size="large" style={{ flex: 1 }} />
       ) : (
         <FlatList
-          data={matches}
+          data={matches || []}
           keyExtractor={(_, i) => i.toString()}
           contentContainerStyle={styles.list}
           showsVerticalScrollIndicator={false}
           ListHeaderComponent={
-            matches.length > 0 ? (
+            (matches || []).length > 0 ? (
               <View style={styles.sectionHeader}>
                 <Text style={styles.sectionLabel}>STRANGERS WHO DREAMT YOURS</Text>
               </View>

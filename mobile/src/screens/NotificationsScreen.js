@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useEffect } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
   RefreshControl, ActivityIndicator,
@@ -11,6 +11,7 @@ import { colors, fontSize, spacing, borderRadius } from '../utils/theme';
 import Stars from '../components/Stars';
 import { NotifSkeleton } from '../components/Skeleton';
 import haptics from '../utils/haptics';
+import useCachedData from '../hooks/useCachedData';
 
 const ICONS = {
   like:    { name: 'heart',           color: '#ec4899', bg: 'rgba(236,72,153,0.15)' },
@@ -79,23 +80,20 @@ const NotifRow = ({ item, onPress, onAccept, onDecline }) => {
 };
 
 export default function NotificationsScreen({ navigation }) {
-  const [notifs, setNotifs] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-
-  const load = useCallback(async (isRefresh = false) => {
-    try {
+  // Cached: the last notifications render instantly while a fresh copy loads.
+  const { data: notifs, loading, refreshing, refresh, setData } = useCachedData(
+    'notifications',
+    async () => {
       const { data } = await getNotifications();
-      setNotifs(data.notifications || []);
-      // Mark all as read
-      markAllRead().catch(() => {});
-    } catch (_) {}
-    finally { setLoading(false); setRefreshing(false); }
-  }, []);
+      markAllRead().catch(() => {}); // opening the screen marks them read
+      return data.notifications || [];
+    }
+  );
+  // Refresh when the screen regains focus so new notifications appear.
+  useEffect(() => navigation.addListener('focus', () => refresh()), [navigation, refresh]);
 
-  useEffect(() => { load(); }, []);
-
-  const unreadCount = notifs.filter(n => !n.read).length;
+  const list = notifs || [];
+  const unreadCount = list.filter(n => !n.read).length;
 
   const openNotif = (item) => {
     if (item.type === 'match') {
@@ -111,7 +109,7 @@ export default function NotificationsScreen({ navigation }) {
 
   const onAcceptRequest = async (item) => {
     haptics.success();
-    setNotifs(p => p.filter(n => n.id !== item.id));
+    setData(p => (p || []).filter(n => n.id !== item.id));
     try {
       await acceptMessageRequest(item.actor_id);
       navigation.navigate('Chat', { match: { matched_user_id: item.actor_id, matched_username: item.actor_username, matched_symbols: [] } });
@@ -119,7 +117,7 @@ export default function NotificationsScreen({ navigation }) {
   };
   const onDeclineRequest = async (item) => {
     haptics.light();
-    setNotifs(p => p.filter(n => n.id !== item.id));
+    setData(p => (p || []).filter(n => n.id !== item.id));
     try { await declineMessageRequest(item.actor_id); } catch (_) {}
   };
 
@@ -146,7 +144,7 @@ export default function NotificationsScreen({ navigation }) {
         <NotifSkeleton />
       ) : (
         <FlatList
-          data={notifs}
+          data={list}
           keyExtractor={i => i.id}
           renderItem={({ item }) => (
             <NotifRow
@@ -160,7 +158,7 @@ export default function NotificationsScreen({ navigation }) {
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
-              onRefresh={() => { setRefreshing(true); load(true); }}
+              onRefresh={() => refresh(true)}
               tintColor="#8b5cf6"
             />
           }
