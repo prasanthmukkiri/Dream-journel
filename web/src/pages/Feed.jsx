@@ -52,12 +52,16 @@ export default function Feed() {
     setLoadingMore(true);
     try {
       if (sort === 'foryou') {
-        // For You paginates by re-fetching: the server marks shown dreams as seen,
-        // so each call returns the next batch of unseen recommendations.
+        // For You paginates by re-fetching: the server marks shown dreams seen and
+        // returns the next batch, recycling the catalogue once you've seen it all
+        // so the feed never dead-ends. Each page is already distinct from the last,
+        // so append it directly (deduping only within the batch); a dream may
+        // re-surface a full cycle later, which the composite key handles.
         const d = await api.forYou();
         setPosts((p) => {
-          const have = new Set(p.map((x) => x.id));
-          return [...p, ...(d.posts || []).filter((x) => !have.has(x.id))];
+          const seen = new Set();
+          const batch = (d.posts || []).filter((x) => !seen.has(x.id) && seen.add(x.id));
+          return [...p, ...batch];
         });
         setHasMore(!!d.hasMore);
       } else {
@@ -104,7 +108,7 @@ export default function Feed() {
             <div className="foryou-note">✨ Fresh dreams picked for you — keep exploring and this feed learns what you love.</div>
           ) : null}
           <div className="feed-list">
-            {posts.map((p) => <DreamCard key={p.id} post={p} />)}
+            {posts.map((p, i) => <DreamCard key={`${p.id}:${i}`} post={p} />)}
           </div>
           {hasMore ? <div ref={sentinel} className="feed-sentinel">{loadingMore ? <span className="spinner" /> : null}</div> : null}
         </>

@@ -555,6 +555,9 @@ router.post(
             [dream.rows[0].user_id, userId, dreamId, `@${actor.rows[0]?.username} liked your dream "${dream.rows[0].title}"`]
           ).catch(() => {});
         }
+        // A like is a strong "more like this" signal — fold it into the taste
+        // vector so the For You feed steers toward what the viewer enjoys.
+        recomputeTasteVector(userId, pool).catch(() => {});
         res.json({ liked: true });
       }
     } catch (err) {

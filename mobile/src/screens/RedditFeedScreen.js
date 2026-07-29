@@ -63,14 +63,18 @@ export default function RedditFeedScreen({ navigation, route }) {
     setLoadingMore(true);
     try {
       if (sort === 'foryou') {
-        // For You paginates by re-fetching: the server marks shown dreams seen,
-        // so each call returns the next batch of unseen recommendations.
+        // For You paginates by re-fetching: the server marks shown dreams seen
+        // and returns the next batch (recycling the catalogue once you've seen it
+        // all, so the feed never dead-ends). Each page is already distinct from
+        // the last, so we append it directly — deduping only WITHIN the incoming
+        // batch — which lets a dream re-surface a full cycle later (composite
+        // keys handle the repeat) without an empty-append spinner loop.
         const { data } = await getForYouFeed();
         setData((prev) => {
           if (!prev) return prev;
-          const have = new Set(prev.posts.map((p) => p.id));
-          const fresh = (data.posts || []).filter((p) => !have.has(p.id));
-          return { ...prev, posts: [...prev.posts, ...fresh], hasMore: !!data.hasMore };
+          const seen = new Set();
+          const batch = (data.posts || []).filter((p) => !seen.has(p.id) && seen.add(p.id));
+          return { ...prev, posts: [...prev.posts, ...batch], hasMore: !!data.hasMore };
         });
       } else {
         const { data } = await fetchFeed(sort, feed.cursor);
@@ -127,7 +131,7 @@ export default function RedditFeedScreen({ navigation, route }) {
       ) : (
         <FlatList
           data={data}
-          keyExtractor={(p) => p.id}
+          keyExtractor={(p, i) => `${p.id}:${i}`}
           contentContainerStyle={{ paddingTop: 8, paddingBottom: 90, flexGrow: 1 }}
           renderItem={({ item }) => <PostCard post={item} onPress={() => navigation.navigate('PostDetail', { postId: item.id, post: item })} onAuthorPress={(u) => navigation.navigate('UserProfile', { username: u })} onSymbolPress={(sym) => navigation.navigate('Search', { q: sym })} />}
           ListHeaderComponent={sort === 'foryou' && feed?.cold && data.length ? (

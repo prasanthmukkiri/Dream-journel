@@ -1,7 +1,9 @@
 // ─────────────────────────────────────────────────────────────────────────
 //  Taste vector = L2-normalized mean of the embeddings of dreams the user
-//  authored + reacted "dreamt this" to + listened to past the completion
-//  threshold. Stored on users.taste_vector. Recompute on those events.
+//  authored + liked (❤) + reacted "dreamt this" to + listened to past the
+//  completion threshold. Stored on users.taste_vector. Recompute on those
+//  events so the feed keeps steering toward what the viewer actually engages
+//  with — the core "show me more of what I like" signal.
 // ─────────────────────────────────────────────────────────────────────────
 const feedConfig = require('../config/feedConfig');
 const { hasKey, parseVector } = require('./embeddingService');
@@ -17,6 +19,7 @@ async function recomputeTasteVector(userId, pool) {
        FROM dreams d
        WHERE d.embedding IS NOT NULL AND (
          d.user_id = $1
+         OR d.id IN (SELECT dream_id FROM likes WHERE user_id = $1)
          OR d.id IN (SELECT dream_id FROM dreamt_this WHERE user_id = $1)
          OR d.id IN (SELECT dream_id FROM dream_plays WHERE user_id = $1 AND completed = true)
        )

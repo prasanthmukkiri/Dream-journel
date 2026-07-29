@@ -60,11 +60,16 @@ module.exports = {
   coldStart: {
     // No taste vector OR fewer authored dreams than this → cold-start ranking
     minAuthoredDreams: 3,
-    // While cold: drop similarity; rank on trending + recency + interest overlap
+    // While cold we have no taste vector, so we lean on what's popular + fresh,
+    // the viewer's onboarding interests, and — importantly — AI-visual dreams.
+    // `aiVisual` gives image/video dreams a strong lift so a brand-new user's
+    // feed opens rich with AI art (the most striking first impression), then
+    // shifts toward their own taste as they interact. Weights sum to 1.0.
     weights: {
-      trending: 0.5,
-      recency: 0.3,
-      interestOverlap: 0.2,
+      trending: 0.35,
+      recency: 0.20,
+      interestOverlap: 0.15,
+      aiVisual: 0.30,
     },
   },
 

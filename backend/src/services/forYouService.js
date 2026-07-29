@@ -138,10 +138,14 @@ async function coldStart(viewer, userId, pool) {
     const tags = [...(d.symbols || []), ...(d.themes || [])].map(s => String(s).toLowerCase());
     const hits = tags.filter(t => interests.has(t)).length;
     const overlap = interests.size ? Math.min(1, hits / interests.size) : 0;
+    // AI-generated dreams (an image/video exists) are the most striking first
+    // impression, so give them a strong lift for brand-new users.
+    const aiVisual = (d.image_url || d.video_url) ? 1 : 0;
     const score =
       w.trending * socialScore(d.dreamt_count, d.play_count) +
       w.recency * recencyScore(d.created_at) +
-      w.interestOverlap * overlap;
+      w.interestOverlap * overlap +
+      (w.aiVisual || 0) * aiVisual;
     return { ...d, _score: score };
   }).sort((a, b) => b._score - a._score);
 
@@ -229,14 +233,30 @@ async function backfill(userId, pool, excludeIds, blockedIds, limit) {
 // ── Entry point ─────────────────────────────────────────────────────────────
 async function buildForYouPage(userId, pool) {
   const viewer = await loadViewer(userId, pool);
-  const cold = !viewer.taste || viewer.authored < feedConfig.coldStart.minAuthoredDreams;
-
-  let ranked = cold ? await coldStart(viewer, userId, pool) : await warm(viewer, userId, pool);
-
-  // Exclude blocked users (either direction)
   const blockedIds = await getBlockedIds(userId, pool);
   const blocked = new Set(blockedIds);
-  if (blocked.size) ranked = ranked.filter(d => !blocked.has(d.user_id));
+
+  // Build the ranked pool of UNSEEN candidates (cold-start or warm/personalized).
+  const build = async () => {
+    const cold = !viewer.taste || viewer.authored < feedConfig.coldStart.minAuthoredDreams;
+    let ranked = cold ? await coldStart(viewer, userId, pool) : await warm(viewer, userId, pool);
+    if (blocked.size) ranked = ranked.filter(d => !blocked.has(d.user_id));
+    return { ranked, cold };
+  };
+
+  let { ranked, cold } = await build();
+
+  // ── Infinite feed ──────────────────────────────────────────────────────────
+  // The old behaviour dead-ended the moment the unseen pool ran dry (it showed
+  // one backfill page then set hasMore=false, so the feed "just stopped" after a
+  // few dreams). Instead, when the viewer has seen everything, RECYCLE the deck —
+  // clear their impressions and rebuild — so the feed keeps flowing forever,
+  // re-ranked each pass (Reels-style: exhausting fresh content loops you back
+  // through the catalogue rather than hitting a wall).
+  if (ranked.length === 0) {
+    await pool.query('DELETE FROM dream_impressions WHERE user_id = $1', [userId]);
+    ({ ranked, cold } = await build());
+  }
 
   const pageSize = feedConfig.forYou.pageSize;
   const page = ranked.slice(0, pageSize);
@@ -249,17 +269,29 @@ async function buildForYouPage(userId, pool) {
   // the Hot/New/Top feed (anonymity rules, media, votes, mood, symbols).
   let posts = page.map(shapePost);
 
-  // Top up an exhausted feed with recent public dreams. Re-showing familiar
-  // dreams is a far better experience than dead-ending to an empty state.
-  let backfilled = false;
+  // If this cycle's tail is short, top up the page with recent public dreams so
+  // every page arrives full.
   if (posts.length < pageSize) {
     const fill = await backfill(userId, pool, ids, blockedIds, pageSize - posts.length);
-    if (fill.length) { posts = posts.concat(fill); backfilled = true; }
+    if (fill.length) posts = posts.concat(fill);
   }
 
-  // Stop infinite scroll once we're re-showing backfill (nothing genuinely new
-  // to page into); otherwise page while the ranked pool has more.
-  return { posts, hasMore: !backfilled && ranked.length > pageSize, cold };
+  // Keep paging as long as the catalogue can sustain a feed: more unseen this
+  // cycle → obviously more; otherwise it's still "more" whenever the public pool
+  // is bigger than a page (the next call recycles and continues). Only a genuinely
+  // tiny catalogue (≤ one page) ends the scroll.
+  let hasMore = ranked.length > pageSize;
+  if (!hasMore) {
+    const { rows } = await pool.query(
+      `SELECT COUNT(*)::int AS n FROM dreams d
+        WHERE d.is_public = true AND d.user_id <> $1
+          AND ($2::uuid[] = '{}' OR d.user_id <> ALL($2::uuid[]))`,
+      [userId, blockedIds]
+    );
+    hasMore = (rows[0]?.n || 0) > pageSize;
+  }
+
+  return { posts, hasMore, cold };
 }
 
 module.exports = { buildForYouPage };
