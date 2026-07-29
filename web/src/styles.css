@@ -1206,3 +1206,22 @@ button.rc-act:hover { border-color: var(--border-bright); color: #fff; }
 .state > div:first-child { color: var(--muted); display: flex; justify-content: center; }
 .top-badge { display: inline-flex; align-items: center; gap: 6px; }
 .top-stats span { display: inline-flex; align-items: center; gap: 4px; }
+
+/* ── Maintenance overlay ─────────────────────────────────────────────── */
+.maint-overlay {
+  position: fixed; inset: 0; z-index: 9999;
+  display: flex; align-items: center; justify-content: center; padding: 24px;
+  background: radial-gradient(circle at 50% 30%, #1a0733 0%, #0a0015 70%);
+  backdrop-filter: blur(2px);
+}
+.maint-card {
+  width: 100%; max-width: 420px; text-align: center;
+  background: rgba(20, 12, 40, 0.72); border: 1px solid rgba(139, 92, 246, 0.28);
+  border-radius: 22px; padding: 40px 28px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+}
+.maint-icon { font-size: 52px; line-height: 1; margin-bottom: 14px; }
+.maint-title { font-size: 24px; font-weight: 800; margin: 0 0 10px; color: #fff; }
+.maint-msg { color: var(--subtitle); font-size: 15px; line-height: 1.6; margin: 0 0 22px; }
+.maint-foot { color: var(--muted); font-size: 12px; margin: 16px 0 0; }
+.maint-card .btn { width: 100%; }

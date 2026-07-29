@@ -59,6 +59,12 @@ async function request(path, { method = 'GET', body, auth = true, _retry = false
   }
 
   const data = await res.json().catch(() => ({}));
+  // App-wide maintenance: while an admin has maintenance / app-off on, every
+  // content route returns 503 { maintenance:true }. Broadcast it so a single
+  // top-level screen can show the message instead of every page erroring out.
+  if (res.status === 503 && data.maintenance && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('hallune:maintenance', { detail: data.error || '' }));
+  }
   if (!res.ok) {
     const err = new Error(data.error || `Request failed (${res.status})`);
     err.status = res.status;

@@ -33,6 +33,7 @@ import Feedback from './pages/Feedback.jsx';
 import About from './pages/About.jsx';
 import Placeholder from './pages/Placeholder.jsx';
 import AdminApp from './admin/AdminApp.jsx';
+import MaintenanceScreen from './components/MaintenanceScreen.jsx';
 
 function Protected({ children }) {
   const { user, ready } = useAuth();
@@ -45,6 +46,7 @@ export default function App() {
   return (
     <AuthProvider>
       <div className="nebula" />
+      <MaintenanceScreen />
       <Routes>
         {/* Admin control center — its own auth, separate from the consumer app */}
         <Route path="/admin/*" element={<AdminApp />} />

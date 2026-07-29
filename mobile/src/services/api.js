@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { Platform } from 'react-native';
+import { Platform, DeviceEventEmitter } from 'react-native';
 import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getToken, setToken, clearToken } from '../utils/tokenStore';
@@ -97,9 +97,19 @@ api.interceptors.response.use(
       }
     }
 
+    // App-wide maintenance: while an admin has maintenance / app-off on, every
+    // content route returns 503 { maintenance:true }. Surface it once, globally,
+    // so a single overlay shows the message instead of every screen erroring.
+    if (error.response?.status === 503 && error.response.data?.maintenance) {
+      DeviceEventEmitter.emit('maintenance', error.response.data?.error || '');
+    }
+
     return Promise.reject(error);
   }
 );
+
+// Ungated maintenance probe — used by the maintenance overlay to auto-recover.
+export const getStatus = () => api.get('/api/status');
 
 // Auth — phone OTP
 export const sendOTP = (phone) =>

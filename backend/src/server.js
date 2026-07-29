@@ -150,6 +150,23 @@ app.get('/health', async (req, res) => {
   res.json(out);
 });
 
+// Lightweight, UNGATED maintenance probe. The apps hit this to show a proper
+// "under maintenance" screen (and to auto-recover when it lifts) instead of just
+// getting a bare 503 on every content call. Deliberately NOT behind
+// maintenanceGate — otherwise it'd be blocked exactly when it's needed.
+app.get('/api/status', async (req, res) => {
+  try {
+    const { getSettings } = require('./services/appSettings');
+    const s = await getSettings();
+    res.json({
+      maintenance: !!(s.maintenance_mode || s.app_enabled === false),
+      message: s.maintenance_message || 'Hallune is undergoing maintenance. Please check back soon.',
+    });
+  } catch (_) {
+    res.json({ maintenance: false }); // fail-open: never trap users in a maintenance screen
+  }
+});
+
 // Admin + auth are never gated by maintenance mode (staff must be able to log
 // in and toggle it back; users must be able to authenticate).
 app.use('/api/auth', authRoutes);

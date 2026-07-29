@@ -7,6 +7,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import AppNavigator from './src/navigation/AppNavigator';
 import WebFrame from './src/components/WebFrame';
 import AlertHost from './src/components/AlertHost';
+import MaintenanceScreen from './src/components/MaintenanceScreen';
 import { initSentry, captureError } from './src/config/sentry';
 import { installAlertBridge } from './src/utils/alertBridge';
 
@@ -61,6 +62,7 @@ export default function App() {
           <WebFrame>
             <AppNavigator />
             <AlertHost />
+            <MaintenanceScreen />
           </WebFrame>
         </ErrorBoundary>
       </SafeAreaProvider>
