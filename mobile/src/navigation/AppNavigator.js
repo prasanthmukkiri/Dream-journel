@@ -47,6 +47,7 @@ import CoinStoreScreen from '../screens/CoinStoreScreen';
 import TransactionHistoryScreen from '../screens/TransactionHistoryScreen';
 import EditProfileScreen from '../screens/EditProfileScreen';
 import SettingsScreen from '../screens/SettingsScreen';
+import AccountSecurityScreen from '../screens/AccountSecurityScreen';
 import UserProfileScreen from '../screens/UserProfileScreen';
 import ConnectionsScreen from '../screens/ConnectionsScreen';
 import AdminHomeScreen from '../screens/admin/AdminHomeScreen';
@@ -261,6 +262,7 @@ export default function AppNavigator() {
         <Stack.Screen name="TransactionHistory" component={TransactionHistoryScreen} options={{ headerShown: false }} />
         <Stack.Screen name="EditProfile"       component={EditProfileScreen}       options={{ headerShown: false }} />
         <Stack.Screen name="Settings"          component={SettingsScreen}          options={{ headerShown: false }} />
+        <Stack.Screen name="AccountSecurity"   component={AccountSecurityScreen}    options={{ headerShown: false }} />
         <Stack.Screen name="UserProfile"       component={UserProfileScreen}       options={{ headerShown: false }} />
         <Stack.Screen name="Connections"       component={ConnectionsScreen}       options={{ headerShown: false }} />
         <Stack.Screen name="AdminHome"          component={AdminHomeScreen}         options={{ headerShown: false, gestureEnabled: false }} />

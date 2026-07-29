@@ -273,6 +273,14 @@ export const uploadAvatar = (imageBase64) =>
 export const deleteAccount = () =>
   api.delete('/api/users/account');
 
+// Account & security
+export const changePassword = (currentPassword, newPassword) =>
+  api.put('/api/users/password', { currentPassword, newPassword });
+export const requestEmailChange = (newEmail, currentPassword) =>
+  api.post('/api/users/email/request', { newEmail, currentPassword });
+export const confirmEmailChange = (newEmail, otp) =>
+  api.post('/api/users/email/confirm', { newEmail, otp });
+
 // Notifications
 export const getNotifications = () =>
   api.get('/api/notifications');

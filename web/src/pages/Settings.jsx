@@ -107,7 +107,7 @@ export default function Settings() {
 
       <div className="set-section">ACCOUNT</div>
       <div className="set-card">
-        <Row icon={<Lock size={16} />} label="Change Password" sub="Reset via an emailed code" onClick={() => navigate('/forgot-password')} />
+        <Row icon={<Lock size={16} />} label="Password & Email" sub="Change your password or account email" onClick={() => navigate('/settings/security')} />
         <Row icon={<Bell size={16} />} label="Notifications" sub="Push alerts for follows, matches & messages" right={<Toggle on={!!prefs.push_enabled} onChange={(v) => setPref('push_enabled', v)} />} />
         <Row icon={<BarChart3 size={16} />} label="My Dream Report" sub="Sleep patterns & analytics" onClick={() => soon('Dream Report')} />
       </div>

@@ -25,6 +25,7 @@ import FollowList from './pages/FollowList.jsx';
 import Profile from './pages/Profile.jsx';
 import EditProfile from './pages/EditProfile.jsx';
 import Settings from './pages/Settings.jsx';
+import AccountSecurity from './pages/AccountSecurity.jsx';
 import PersonalInfo from './pages/PersonalInfo.jsx';
 import Help from './pages/Help.jsx';
 import Support from './pages/Support.jsx';
@@ -80,6 +81,7 @@ export default function App() {
                   <Route path="/profile" element={<Profile />} />
                   <Route path="/profile/edit" element={<EditProfile />} />
                   <Route path="/settings" element={<Settings />} />
+                  <Route path="/settings/security" element={<AccountSecurity />} />
                   <Route path="/settings/personal" element={<PersonalInfo />} />
                   <Route path="/help" element={<Help />} />
                   <Route path="/support" element={<Support />} />

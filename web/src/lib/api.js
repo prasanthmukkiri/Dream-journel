@@ -92,6 +92,10 @@ export const api = {
   logout: () => request('/api/auth/logout', { method: 'POST', auth: false }),
   me: () => request('/api/users/me'),
   saveOnboarding: (interests) => request('/api/users/onboarding', { method: 'PUT', body: { interests } }),
+  // Account & security
+  changePassword: (currentPassword, newPassword) => request('/api/users/password', { method: 'PUT', body: { currentPassword, newPassword } }),
+  requestEmailChange: (newEmail, currentPassword) => request('/api/users/email/request', { method: 'POST', body: { newEmail, currentPassword } }),
+  confirmEmailChange: (newEmail, otp) => request('/api/users/email/confirm', { method: 'POST', body: { newEmail, otp } }),
   // Feed
   feed: (sort = 'hot', cursor = 0) => request(`/api/posts?sort=${sort}&cursor=${cursor ?? 0}`),
   post: (id) => request(`/api/posts/${id}`),

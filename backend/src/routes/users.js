@@ -11,6 +11,10 @@ const { optimize, thumb } = require('../utils/cloudinaryUrl');
 // Add feed/grid-optimized Cloudinary variants to a raw dream row.
 const withThumbs = (d) => ({ ...d, image_url: optimize(d.image_url), thumb_url: thumb(d.image_url, 600) });
 const cloudinary = require('cloudinary').v2;
+const bcrypt = require('bcrypt');
+const { generateOTP, storeOTP, verifyOTP } = require('../services/otpService');
+const { sendOTPEmail } = require('../services/emailService');
+const DEV_MODE = process.env.NODE_ENV === 'development';
 cloudinary.config({
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
   api_key: process.env.CLOUDINARY_API_KEY,
@@ -42,7 +46,8 @@ router.get('/me', authenticateToken, async (req, res, next) => {
   try {
     const { rows } = await pool.query(
       `SELECT id, username, email, full_name, avatar_url, dob, sex, country, height_cm, weight_kg,
-              account_status, dream_streak
+              account_status, dream_streak,
+              (password_hash IS NOT NULL) AS has_password
        FROM users WHERE id = $1`,
       [req.user.id]
     );
@@ -99,6 +104,82 @@ router.put('/settings', authenticateToken, async (req, res, next) => {
     res.json({ settings: rows[0] });
   } catch (err) { next(err); }
 });
+
+// ── Account & Security ──────────────────────────────────────────────────────
+
+// Change (or first-time set) password. Accounts that already have a password
+// must prove they know the current one; Google-only accounts can set one freely.
+router.put('/password', authenticateToken,
+  [body('newPassword').isLength({ min: 8 }).withMessage('New password must be at least 8 characters')],
+  async (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg });
+    try {
+      const { currentPassword = '', newPassword } = req.body;
+      const u = (await pool.query('SELECT password_hash FROM users WHERE id = $1', [req.user.id])).rows[0];
+      if (!u) return res.status(404).json({ error: 'User not found' });
+      if (u.password_hash) {
+        const ok = await bcrypt.compare(currentPassword, u.password_hash);
+        if (!ok) return res.status(401).json({ error: 'Current password is incorrect' });
+        if (currentPassword === newPassword) return res.status(400).json({ error: 'New password must be different from the current one' });
+      }
+      const hash = await bcrypt.hash(newPassword, 12);
+      await pool.query('UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2', [hash, req.user.id]);
+      res.json({ message: u.password_hash ? 'Password changed.' : 'Password set.', hadPassword: !!u.password_hash });
+    } catch (err) { next(err); }
+  }
+);
+
+// Change email — step 1: verify identity, then send a code to the NEW address so
+// we know the user actually controls it before switching.
+router.post('/email/request', authenticateToken,
+  [body('newEmail').isEmail().normalizeEmail()],
+  async (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ error: 'Enter a valid email address' });
+    try {
+      const newEmail = req.body.newEmail;
+      const me = (await pool.query('SELECT email, password_hash FROM users WHERE id = $1', [req.user.id])).rows[0];
+      if (!me) return res.status(404).json({ error: 'User not found' });
+      if (me.email && me.email.toLowerCase() === newEmail.toLowerCase()) return res.status(400).json({ error: 'That is already your email' });
+      if (me.password_hash) {
+        const ok = await bcrypt.compare(req.body.currentPassword || '', me.password_hash);
+        if (!ok) return res.status(401).json({ error: 'Current password is incorrect' });
+      }
+      const taken = await pool.query('SELECT 1 FROM users WHERE LOWER(email) = LOWER($1) AND id <> $2', [newEmail, req.user.id]);
+      if (taken.rows.length) return res.status(409).json({ error: 'That email is already in use' });
+
+      const otp = generateOTP();
+      await storeOTP(`changeemail:${req.user.id}:${newEmail}`, otp);
+      const delivery = await sendOTPEmail(newEmail, otp, 'verify');
+      if (!DEV_MODE && !delivery.sent) return res.status(503).json({ error: 'Could not send the verification email. Please try again later.' });
+      const resp = { message: 'A 6-digit code was sent to your new email.' };
+      if (DEV_MODE) resp.devOtp = otp; // dev-only convenience
+      res.json(resp);
+    } catch (err) { next(err); }
+  }
+);
+
+// Change email — step 2: confirm the code and switch the address.
+router.post('/email/confirm', authenticateToken,
+  [body('newEmail').isEmail().normalizeEmail(), body('otp').trim().isLength({ min: 6, max: 6 }).isNumeric()],
+  async (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ error: 'Enter the 6-digit code' });
+    try {
+      const { newEmail, otp } = req.body;
+      const valid = await verifyOTP(`changeemail:${req.user.id}:${newEmail}`, otp);
+      if (!valid) return res.status(400).json({ error: 'Invalid or expired code' });
+      const taken = await pool.query('SELECT 1 FROM users WHERE LOWER(email) = LOWER($1) AND id <> $2', [newEmail, req.user.id]);
+      if (taken.rows.length) return res.status(409).json({ error: 'That email is already in use' });
+      const { rows } = await pool.query(
+        'UPDATE users SET email = $1, email_verified = true, updated_at = NOW() WHERE id = $2 RETURNING email',
+        [newEmail, req.user.id]
+      );
+      res.json({ message: 'Email updated.', email: rows[0].email });
+    } catch (err) { next(err); }
+  }
+);
 
 router.get('/profile/:username', async (req, res, next) => {
   try {

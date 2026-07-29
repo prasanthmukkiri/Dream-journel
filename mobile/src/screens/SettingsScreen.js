@@ -153,9 +153,9 @@ export default function SettingsScreen({ navigation }) {
         <View style={s.card}>
           <Row
             icon="lock-closed-outline"
-            label="Change Password"
-            sub="Reset via an emailed code"
-            onPress={() => navigation.navigate('ForgotPassword')}
+            label="Password & Email"
+            sub="Change your password or account email"
+            onPress={() => navigation.navigate('AccountSecurity')}
           />
           <Row
             icon="notifications-outline"
