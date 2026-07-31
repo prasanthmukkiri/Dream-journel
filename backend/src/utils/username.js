@@ -40,10 +40,10 @@ function isReservedUsername(name) {
 }
 
 // ── Format rules (shared with web + mobile clients) ───────────────────────────
-// A handle is 3–20 chars of [a-z 0-9 _] and must contain at least one letter, so
+// A handle is 5–20 chars of [a-z 0-9 _] and must contain at least one letter, so
 // it can never be all-digits ("123456") or all-symbols ("____"). Kept in sync
 // with web/src/lib/username.js and mobile/src/utils/username.js.
-const USERNAME_MIN = 3;
+const USERNAME_MIN = 5;
 const USERNAME_MAX = 20;
 
 /** Lowercase, strip disallowed characters, and cap length — for live input. */

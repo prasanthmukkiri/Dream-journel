@@ -1,8 +1,8 @@
 // Username format rules — kept in sync with the backend (backend/src/utils/username.js)
-// and mobile (mobile/src/utils/username.js). A handle is 3–20 chars of
+// and mobile (mobile/src/utils/username.js). A handle is 5–20 chars of
 // [a-z 0-9 _] and must contain at least one letter, so it can never be all
 // numbers ("123456") or all symbols ("____").
-export const USERNAME_MIN = 3;
+export const USERNAME_MIN = 5;
 export const USERNAME_MAX = 20;
 
 /** Lowercase, strip disallowed characters, and cap length — for live input. */
@@ -21,4 +21,4 @@ export function validateUsername(raw) {
 }
 
 /** Short helper line shown under the username field. */
-export const USERNAME_HINT = '3–20 characters · letters, numbers & underscores · must include a letter';
+export const USERNAME_HINT = '5–20 characters · letters, numbers & underscores · must include a letter';

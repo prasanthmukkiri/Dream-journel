@@ -183,7 +183,7 @@ export default function RegisterScreen({ navigation }) {
     setUsername(clean);
     setErrors(e => ({ ...e, username: null }));
     if (usernameTimer.current) clearTimeout(usernameTimer.current);
-    // Don't ping the server until the handle is well-formed (3–20, has a letter, etc.)
+    // Don't ping the server until the handle is well-formed (5–20, has a letter, etc.)
     if (validateUsername(clean)) { setUsernameStatus('idle'); return; }
     setUsernameStatus('checking');
     usernameTimer.current = setTimeout(async () => {

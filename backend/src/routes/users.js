@@ -271,7 +271,7 @@ router.put(
       .optional()
       .trim()
       .isLength({ min: 3, max: 50 })
-      .withMessage('Username must be 3–20 characters'),
+      .withMessage('Username must be 5–20 characters'),
     body('language')
       .optional()
       .trim()
@@ -317,7 +317,7 @@ router.put(
           // No actual change — don't touch it (avoids resetting the cooldown)
           delete updates.username;
         } else {
-          // 0) Enforce the format rules (3–20, letters+numbers+_, must include a
+          // 0) Enforce the format rules (5–20, letters+numbers+_, must include a
           //    letter) only on an actual change, so legacy handles aren't blocked.
           const fmtErr = validateUsername(requested);
           if (fmtErr) return res.status(400).json({ error: fmtErr });

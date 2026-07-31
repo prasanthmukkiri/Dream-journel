@@ -137,7 +137,7 @@ const ARTICLES = [
     title: 'Username rules and changing your username',
     question_variants: ['change my username', 'username rules', 'what usernames are allowed', 'username taken'],
     keywords: ['username', 'handle', 'name', 'change'],
-    answer: "Usernames use lowercase letters, numbers, and underscores, and must be at least 3 characters. Some reserved and look-alike names are blocked to prevent impersonation. You can update your profile details in Settings → Personal Information.",
+    answer: "Usernames are 5–20 characters and can use lowercase letters, numbers, and underscores. They must include at least one letter, so a username can't be all numbers or all symbols. Some reserved and look-alike names are blocked to prevent impersonation. You can change your username from Edit Profile (once every 30 days).",
     action_label: 'Open Settings', action_route: 'settings',
   },
   {
