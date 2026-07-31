@@ -1,27 +1,33 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
-  ActivityIndicator, Animated, Dimensions,
+  ActivityIndicator, Animated, Dimensions, RefreshControl,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import Stars from '../components/Stars';
 import { colors, fontSize, spacing, borderRadius } from '../utils/theme';
+import { getTrending } from '../services/api';
+import useCachedData from '../hooks/useCachedData';
+
+// Real trending has no icon/colour, so derive them from the symbol name.
+const TREND_EMOJI = {
+  falling: '🕳️', flying: '🦅', fly: '🦅', water: '🌊', ocean: '🌊', sea: '🌊', wave: '🌊',
+  teeth: '🦷', chase: '👁️', chased: '👁️', running: '🏃', death: '🌑', dead: '💀', school: '📚',
+  exam: '📚', late: '⏰', paralysis: '🔮', ex: '💔', snake: '🐍', fire: '🔥', house: '🏠',
+  home: '🏠', car: '🚗', money: '💰', baby: '👶', flood: '🌊', storm: '⛈️', moon: '🌙',
+  stars: '🌟', star: '🌟', mirror: '🪞', door: '🚪', stairs: '🪜', staircase: '🪜', maze: '🌀',
+  forest: '🌲', mountain: '⛰️', bridge: '🌉', train: '🚆', flight: '🛫', ghost: '👻',
+};
+const TREND_PALETTE = ['#22d3ee', '#8b5cf6', '#ec4899', '#f97316', '#22d3ee', '#a78bfa', '#34d399', '#f87171', '#fbbf24', '#c084fc'];
+const trendIcon = (theme) => {
+  const k = String(theme || '').toLowerCase().trim();
+  if (TREND_EMOJI[k]) return TREND_EMOJI[k];
+  for (const root of Object.keys(TREND_EMOJI)) if (k.includes(root)) return TREND_EMOJI[root];
+  return '💭';
+};
 
 const { width } = Dimensions.get('window');
-
-const MOCK_TRENDING = [
-  { rank: 1,  theme: 'falling',        count: 48200, pct: 98, color: '#22d3ee', icon: '🌊', delta: '+12%' },
-  { rank: 2,  theme: 'flying',         count: 41000, pct: 84, color: '#8b5cf6', icon: '🦅', delta: '+8%' },
-  { rank: 3,  theme: 'being chased',   count: 37500, pct: 76, color: '#ec4899', icon: '👁️', delta: '+3%' },
-  { rank: 4,  theme: 'teeth falling',  count: 29800, pct: 61, color: '#f97316', icon: '🦷', delta: '-2%' },
-  { rank: 5,  theme: 'water / ocean',  count: 27200, pct: 55, color: '#22d3ee', icon: '🌊', delta: '+18%' },
-  { rank: 6,  theme: 'ex-partner',     count: 24600, pct: 50, color: '#a78bfa', icon: '💔', delta: '+5%' },
-  { rank: 7,  theme: 'school / exams', count: 21300, pct: 43, color: '#34d399', icon: '📚', delta: 'new' },
-  { rank: 8,  theme: 'death',          count: 18900, pct: 38, color: '#f87171', icon: '🌑', delta: '-1%' },
-  { rank: 9,  theme: 'being late',     count: 16200, pct: 33, color: '#fbbf24', icon: '⏰', delta: '+7%' },
-  { rank: 10, theme: 'paralysis',      count: 13700, pct: 28, color: '#ec4899', icon: '🔮', delta: '+4%' },
-];
 
 const BAR_MAX = width - 100 - spacing.lg * 2;
 const MEDALS = ['🥇', '🥈', '🥉'];
@@ -40,7 +46,7 @@ const RankItem = ({ item, index }) => {
 
   const isTop3 = item.rank <= 3;
   const isNew = item.delta === 'new';
-  const isUp = item.delta.startsWith('+');
+  const isUp = !!item.delta && item.delta.startsWith('+');
 
   return (
     <View style={[row.container, isTop3 && row.containerTop]}>
@@ -67,11 +73,13 @@ const RankItem = ({ item, index }) => {
       <View style={row.body}>
         <View style={row.topLine}>
           <Text style={[row.theme, isTop3 && row.themeTop]}>{item.theme}</Text>
-          <View style={[row.delta, isNew && row.deltaNew, isUp && row.deltaUp]}>
-            <Text style={[row.deltaText, isNew && row.deltaNewText, isUp && row.deltaUpText]}>
-              {item.delta}
-            </Text>
-          </View>
+          {item.delta ? (
+            <View style={[row.delta, isNew && row.deltaNew, isUp && row.deltaUp]}>
+              <Text style={[row.deltaText, isNew && row.deltaNewText, isUp && row.deltaUpText]}>
+                {item.delta}
+              </Text>
+            </View>
+          ) : null}
         </View>
         <View style={row.barBg}>
           <Animated.View style={[row.barFill, { width: barWidth }]}>
@@ -82,7 +90,7 @@ const RankItem = ({ item, index }) => {
             />
           </Animated.View>
         </View>
-        <Text style={row.count}>{(item.count / 1000).toFixed(1)}k dreamers tonight</Text>
+        <Text style={row.count}>{item.count >= 1000 ? `${(item.count / 1000).toFixed(1)}k` : item.count} dreamer{item.count === 1 ? '' : 's'} · 24h</Text>
       </View>
     </View>
   );
@@ -127,47 +135,75 @@ const row = StyleSheet.create({
 });
 
 export default function TrendingScreen({ navigation }) {
-  const [data] = useState(MOCK_TRENDING);
-  const [topDream] = useState('falling');
+  // Real trending: top dream symbols in the last 24h. Cached for instant render.
+  const { data: feed, loading, refreshing, refresh } = useCachedData('trending', async () => {
+    const { data } = await getTrending();
+    return {
+      items: (data.trending || []).map((t, i) => ({
+        ...t,
+        icon: trendIcon(t.theme),
+        color: TREND_PALETTE[i % TREND_PALETTE.length],
+      })),
+      topDream: data.topDream || null,
+      totalDreams: data.totalDreams || 0,
+    };
+  });
+  const items = feed?.items || [];
+  const topDream = feed?.topDream;
+  const topItem = items[0];
 
   const ListHeader = () => (
     <View style={s.header}>
       <Text style={s.headline}>
         Tonight, the world{'\n'}
-        <Text style={s.headlineItalic}>dreamt of {topDream}.</Text>
+        <Text style={s.headlineItalic}>dreamt of {topDream || '…'}.</Text>
       </Text>
-      <Text style={s.sub}>Top 10 most common dreams in the last 24 hours</Text>
+      <Text style={s.sub}>Top 10 most common dream symbols in the last 24 hours</Text>
 
-      <View style={s.topCard}>
-        <LinearGradient
-          colors={['rgba(34,211,238,0.15)', 'rgba(139,92,246,0.1)']}
-          start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
-          style={s.topCardInner}
-        >
-          <Text style={s.topEmoji}>🌊</Text>
-          <View>
-            <Text style={s.topLabel}>MOST DREAMT TONIGHT</Text>
-            <Text style={s.topTheme}>{topDream}</Text>
-            <Text style={s.topCount}>48,200 dreamers · last 24 hrs</Text>
-          </View>
-        </LinearGradient>
-      </View>
+      {topItem ? (
+        <View style={s.topCard}>
+          <LinearGradient
+            colors={['rgba(34,211,238,0.15)', 'rgba(139,92,246,0.1)']}
+            start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
+            style={s.topCardInner}
+          >
+            <Text style={s.topEmoji}>{topItem.icon}</Text>
+            <View>
+              <Text style={s.topLabel}>MOST DREAMT TONIGHT</Text>
+              <Text style={s.topTheme}>{topItem.theme}</Text>
+              <Text style={s.topCount}>{topItem.count.toLocaleString()} dreamer{topItem.count === 1 ? '' : 's'} · last 24 hrs</Text>
+            </View>
+          </LinearGradient>
+        </View>
+      ) : null}
 
-      <Text style={s.sectionLabel}>ALL RANKINGS</Text>
+      {items.length ? <Text style={s.sectionLabel}>ALL RANKINGS</Text> : null}
     </View>
   );
 
   return (
     <View style={s.container}>
       <Stars />
-      <FlatList
-        data={data}
-        keyExtractor={i => i.rank.toString()}
-        renderItem={({ item, index }) => <RankItem item={item} index={index} />}
-        ListHeaderComponent={ListHeader}
-        contentContainerStyle={s.list}
-        showsVerticalScrollIndicator={false}
-      />
+      {loading && !items.length ? (
+        <View style={s.center}><ActivityIndicator color={colors.glow} size="large" /></View>
+      ) : (
+        <FlatList
+          data={items}
+          keyExtractor={i => i.rank.toString()}
+          renderItem={({ item, index }) => <RankItem item={item} index={index} />}
+          ListHeaderComponent={ListHeader}
+          contentContainerStyle={s.list}
+          showsVerticalScrollIndicator={false}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => refresh(true)} tintColor="#22d3ee" />}
+          ListEmptyComponent={
+            <View style={s.center}>
+              <Text style={{ fontSize: 40 }}>🌙</Text>
+              <Text style={s.emptyTxt}>No public dreams in the last 24 hours yet.</Text>
+              <Text style={s.emptyDim}>Trends appear once the community starts dreaming.</Text>
+            </View>
+          }
+        />
+      )}
     </View>
   );
 }
@@ -190,4 +226,7 @@ const s = StyleSheet.create({
   topTheme: { fontSize: 26, fontWeight: '800', color: colors.text, textTransform: 'capitalize' },
   topCount: { color: colors.subtitle, fontSize: fontSize.sm, marginTop: 3 },
   sectionLabel: { fontSize: 11, fontWeight: '700', color: colors.subtitle, letterSpacing: 1.5, opacity: 0.7, marginBottom: spacing.sm },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 6, paddingTop: 120 },
+  emptyTxt: { color: colors.text, fontSize: 15, fontWeight: '700', marginTop: 8, textAlign: 'center' },
+  emptyDim: { color: colors.subtitle, fontSize: 13, textAlign: 'center', paddingHorizontal: 40, marginTop: 2 },
 });

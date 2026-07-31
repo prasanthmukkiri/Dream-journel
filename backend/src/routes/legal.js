@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 
 const LAST_UPDATED = 'July 12, 2026';
-const CONTACT = process.env.PRIVACY_CONTACT || 'privacy@echodream.app';
+const CONTACT = process.env.PRIVACY_CONTACT || 'support@pravshi.com';
 const APP_NAME = 'Hallune';
 
 // ── Privacy Policy content (single source of truth) ─────────────────────────
