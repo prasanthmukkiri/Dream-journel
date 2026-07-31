@@ -8,6 +8,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { updateProfile, checkUsername, uploadAvatar } from '../services/api';
+import { sanitizeUsername, validateUsername, USERNAME_MAX, USERNAME_HINT } from '../utils/username';
 import Stars from '../components/Stars';
 import { colors, fontSize, spacing, borderRadius } from '../utils/theme';
 
@@ -51,12 +52,12 @@ export default function EditProfileScreen({ navigation }) {
   }, []);
 
   const handleUsernameChange = (val) => {
-    const clean = val.toLowerCase().replace(/[^a-z0-9_]/g, '');
+    const clean = sanitizeUsername(val);
     setUsername(clean);
     setErrors(e => ({ ...e, username: null }));
     if (usernameTimer.current) clearTimeout(usernameTimer.current);
     if (clean === originalUsername) { setUsernameStatus('idle'); return; }
-    if (clean.length < 3) { setUsernameStatus('idle'); return; }
+    if (validateUsername(clean)) { setUsernameStatus('idle'); return; }
     setUsernameStatus('checking');
     usernameTimer.current = setTimeout(async () => {
       try {
@@ -115,8 +116,9 @@ export default function EditProfileScreen({ navigation }) {
 
   const handleSave = async () => {
     const e = {};
-    if (!username.trim() || username.trim().length < 3) e.username = 'Min 3 characters';
-    if (usernameStatus === 'taken') e.username = 'Username already taken';
+    const unameErr = validateUsername(username);
+    if (unameErr) e.username = unameErr;
+    else if (usernameStatus === 'taken') e.username = 'Username already taken';
     if (Object.keys(e).length) { setErrors(e); return; }
 
     const validLinks = links.filter(l => l.url.trim());
@@ -209,13 +211,15 @@ export default function EditProfileScreen({ navigation }) {
               placeholder="your_username"
               placeholderTextColor="rgba(255,255,255,0.22)"
               autoCapitalize="none"
-              maxLength={50}
+              maxLength={USERNAME_MAX}
             />
             {usernameStatus === 'checking' && <ActivityIndicator size="small" color={colors.subtitle} />}
             {usernameStatus === 'available' && <Ionicons name="checkmark-circle" size={18} color="#22c55e" />}
             {usernameStatus === 'taken' && <Ionicons name="close-circle" size={18} color="#f87171" />}
           </View>
-          {errors.username ? <Text style={s.errTxt}>{errors.username}</Text> : null}
+          {errors.username
+            ? <Text style={s.errTxt}>{errors.username}</Text>
+            : <Text style={s.fieldHint}>{USERNAME_HINT}</Text>}
         </View>
 
         {/* Bio */}
@@ -336,6 +340,7 @@ const s = StyleSheet.create({
   input: { flex: 1, color: '#fff', fontSize: 15 },
   pfx: { marginRight: 10 },
   errTxt: { color: '#f87171', fontSize: 11, marginTop: 5 },
+  fieldHint: { color: 'rgba(255,255,255,0.35)', fontSize: 10.5, marginTop: 5, lineHeight: 15 },
   submitErr: { color: '#f87171', fontSize: 13, textAlign: 'center', marginBottom: 16 },
 
   addLinkBtn: { flexDirection: 'row', alignItems: 'center', gap: 5 },

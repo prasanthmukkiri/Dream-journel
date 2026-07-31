@@ -138,7 +138,7 @@ export default function SettingsScreen({ navigation }) {
           <Row
             icon="person-outline"
             label="Personal Information"
-            sub="Height, weight, sex, country & more"
+            sub="Date of birth, sex & country"
             col="#8b5cf6"
             onPress={() => navigation.navigate('CompleteProfile', { required: false })}
           />

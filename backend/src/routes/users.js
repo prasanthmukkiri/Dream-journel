@@ -4,7 +4,7 @@ const { body, param, validationResult } = require('express-validator');
 const pool = require('../config/database');
 const redis = require('../config/redis');
 const { authenticateToken } = require('../middleware/auth');
-const { canonicalUsername, isReservedUsername, usernameChangeBlock } = require('../utils/username');
+const { canonicalUsername, isReservedUsername, usernameChangeBlock, validateUsername } = require('../utils/username');
 const { purgeUser } = require('../services/purgeService');
 const { optimize, thumb } = require('../utils/cloudinaryUrl');
 
@@ -45,7 +45,7 @@ router.get('/search', async (req, res, next) => {
 router.get('/me', authenticateToken, async (req, res, next) => {
   try {
     const { rows } = await pool.query(
-      `SELECT id, username, email, full_name, avatar_url, dob, sex, country, height_cm, weight_kg,
+      `SELECT id, username, email, full_name, avatar_url, dob, sex, country,
               account_status, dream_streak,
               (password_hash IS NOT NULL) AS has_password
        FROM users WHERE id = $1`,
@@ -265,13 +265,13 @@ router.put(
   '/profile',
   authenticateToken,
   [
+    // Loose bound only — the real format rules are enforced below, and ONLY when
+    // the handle actually changes, so legacy accounts can still edit other fields.
     body('username')
       .optional()
       .trim()
-      .escape()
       .isLength({ min: 3, max: 50 })
-      .isAlphanumeric('en-US', { ignore: '_' })
-      .withMessage('Username must be 3-50 alphanumeric characters or underscores'),
+      .withMessage('Username must be 3–20 characters'),
     body('language')
       .optional()
       .trim()
@@ -300,8 +300,6 @@ router.put(
       if (req.body.dob       != null) updates.dob        = req.body.dob;
       if (req.body.country   != null) updates.country    = req.body.country;
       if (req.body.sex       != null) updates.sex        = req.body.sex;
-      if (req.body.heightCm  != null) updates.height_cm  = req.body.heightCm;
-      if (req.body.weightKg  != null) updates.weight_kg  = req.body.weightKg;
 
       if (Object.keys(updates).length === 0) {
         return res.status(400).json({ error: 'No fields to update' });
@@ -319,6 +317,10 @@ router.put(
           // No actual change — don't touch it (avoids resetting the cooldown)
           delete updates.username;
         } else {
+          // 0) Enforce the format rules (3–20, letters+numbers+_, must include a
+          //    letter) only on an actual change, so legacy handles aren't blocked.
+          const fmtErr = validateUsername(requested);
+          if (fmtErr) return res.status(400).json({ error: fmtErr });
           // 3) Reserved / famous names are off-limits
           if (isReservedUsername(requested)) {
             return res.status(403).json({ error: 'This username is reserved and cannot be used' });
@@ -348,7 +350,7 @@ router.put(
       // The username may have been dropped as a no-op above; if nothing's left, return current profile.
       if (Object.keys(updates).length === 0) {
         const { rows } = await pool.query(
-          'SELECT id, username, full_name, avatar_url, bio, links, language, dream_streak, dob, country, sex, height_cm, weight_kg FROM users WHERE id = $1',
+          'SELECT id, username, full_name, avatar_url, bio, links, language, dream_streak, dob, country, sex FROM users WHERE id = $1',
           [req.user.id]
         );
         return res.json({ user: rows[0] });
@@ -359,7 +361,7 @@ router.put(
       const setClause = fields.map((f, i) => `${f} = $${i + 1}`).join(', ');
 
       const { rows } = await pool.query(
-        `UPDATE users SET ${setClause}, updated_at = NOW() WHERE id = $${fields.length + 1} RETURNING id, username, full_name, avatar_url, bio, links, language, dream_streak, dob, country, sex, height_cm, weight_kg`,
+        `UPDATE users SET ${setClause}, updated_at = NOW() WHERE id = $${fields.length + 1} RETURNING id, username, full_name, avatar_url, bio, links, language, dream_streak, dob, country, sex`,
         [...values, req.user.id]
       );
 

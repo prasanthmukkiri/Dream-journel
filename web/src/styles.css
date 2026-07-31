@@ -205,6 +205,7 @@ button { font-family: inherit; cursor: pointer; }
 .input-err { border-color: rgba(248,113,113,.55) !important; }
 .field-err { color: #fca5a5; font-size: 12px; margin-top: 5px; }
 .field-ok { color: #4ade80; font-size: 12px; margin-top: 5px; }
+.field-hint { color: rgba(255,255,255,.4); font-size: 11.5px; margin-top: 5px; }
 
 /* input + inline action (Send OTP / Verify / Show) */
 .input-row { display: flex; align-items: stretch; gap: 8px; }

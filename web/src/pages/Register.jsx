@@ -3,6 +3,7 @@ import { useNavigate, Navigate, Link } from 'react-router-dom';
 import { useAuth } from '../auth.jsx';
 import { api } from '../lib/api';
 import { COUNTRIES } from '../lib/countries';
+import { sanitizeUsername, validateUsername, USERNAME_MAX, USERNAME_HINT } from '../lib/username';
 import GoogleButton from '../components/GoogleButton.jsx';
 
 const SEX_OPTIONS = ['Male', 'Female', 'Non-binary', 'Prefer not to say'];
@@ -32,10 +33,6 @@ export default function Register() {
   const [dob, setDob] = useState('');
   const [country, setCountry] = useState('');
   const [sex, setSex] = useState('');
-  const [height, setHeight] = useState('');
-  const [heightUnit, setHeightUnit] = useState('cm');
-  const [weight, setWeight] = useState('');
-  const [weightUnit, setWeightUnit] = useState('kg');
 
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState({});
@@ -44,11 +41,12 @@ export default function Register() {
 
   // ── Username availability (debounced, mirrors mobile) ──────────────────────
   const handleUsernameChange = (val) => {
-    const clean = val.toLowerCase().replace(/[^a-z0-9_]/g, '');
+    const clean = sanitizeUsername(val);
     setUsername(clean);
     setErrors((e) => ({ ...e, username: null }));
     if (usernameTimer.current) clearTimeout(usernameTimer.current);
-    if (clean.length < 3) { setUsernameStatus('idle'); return; }
+    // Don't ping the server until the handle is well-formed (3–20, has a letter, etc.)
+    if (validateUsername(clean)) { setUsernameStatus('idle'); return; }
     setUsernameStatus('checking');
     usernameTimer.current = setTimeout(async () => {
       try {
@@ -100,19 +98,16 @@ export default function Register() {
   const handleRegister = async (e) => {
     e.preventDefault();
     const errs = {};
-    if (username.trim().length < 3) errs.username = 'Required';
-    if (usernameStatus === 'taken') errs.username = 'Username already taken';
+    const unameErr = validateUsername(username);
+    if (unameErr) errs.username = unameErr;
+    else if (usernameStatus === 'taken') errs.username = 'Username already taken';
     if (!dob) errs.dob = 'Required';
     if (!country) errs.country = 'Required';
     if (!sex) errs.sex = 'Required';
-    if (!height) errs.height = 'Required';
-    if (!weight) errs.weight = 'Required';
     if (Object.keys(errs).length) { setErrors(errs); return; }
 
     setLoading(true);
     try {
-      const heightCm = heightUnit === 'cm' ? parseFloat(height) : parseFloat(height) * 30.48;
-      const weightKg = weightUnit === 'kg' ? parseFloat(weight) : parseFloat(weight) * 0.453592;
       await register({
         fullName: fullName.trim(),
         email: email.trim().toLowerCase(),
@@ -122,8 +117,6 @@ export default function Register() {
         dob, // input[type=date] already gives YYYY-MM-DD
         country,
         sex,
-        heightCm,
-        weightKg,
       });
       navigate('/onboarding'); // new account → pick interests to seed the feed
     } catch (err) {
@@ -247,13 +240,13 @@ export default function Register() {
               <label className="label">Username</label>
               <div className={'input-row uname' + (usernameStatus === 'available' ? ' ok' : '') + (errors.username ? ' bad' : '')}>
                 <span className="at">@</span>
-                <input className="input bare" autoComplete="off" placeholder="choose_a_username" value={username} onChange={(e) => handleUsernameChange(e.target.value)} />
+                <input className="input bare" autoComplete="off" maxLength={USERNAME_MAX} placeholder="choose_a_username" value={username} onChange={(e) => handleUsernameChange(e.target.value)} />
                 {usernameStatus === 'checking' ? <span className="uname-status dim">…</span> : null}
                 {usernameStatus === 'available' ? <span className="uname-status good">✓</span> : null}
                 {usernameStatus === 'taken' ? <span className="uname-status bad">✕</span> : null}
               </div>
               {usernameStatus === 'available' ? <div className="field-ok">Username available</div> : null}
-              {errors.username ? <div className="field-err">{errors.username}</div> : null}
+              {errors.username ? <div className="field-err">{errors.username}</div> : <div className="field-hint">{USERNAME_HINT}</div>}
 
               <label className="label">Date of birth</label>
               <input className={'input' + (errors.dob ? ' input-err' : '')} type="date" value={dob} max={new Date().toISOString().slice(0, 10)} min="1920-01-01" onChange={(e) => setDob(e.target.value)} />
@@ -275,33 +268,6 @@ export default function Register() {
                 ))}
               </div>
               {errors.sex ? <div className="field-err">{errors.sex}</div> : null}
-
-              <div className="hw-row">
-                <div className="hw-col">
-                  <label className="label">Height</label>
-                  <div className="input-row">
-                    <input className={'input' + (errors.height ? ' input-err' : '')} inputMode="decimal" placeholder="e.g. 170" value={height} onChange={(e) => setHeight(e.target.value.replace(/[^\d.]/g, ''))} />
-                    <div className="unit-toggle">
-                      {['cm', 'ft'].map((u) => (
-                        <button type="button" key={u} className={'unit' + (heightUnit === u ? ' unit-on' : '')} onClick={() => setHeightUnit(u)}>{u}</button>
-                      ))}
-                    </div>
-                  </div>
-                  {errors.height ? <div className="field-err">{errors.height}</div> : null}
-                </div>
-                <div className="hw-col">
-                  <label className="label">Weight</label>
-                  <div className="input-row">
-                    <input className={'input' + (errors.weight ? ' input-err' : '')} inputMode="decimal" placeholder="e.g. 65" value={weight} onChange={(e) => setWeight(e.target.value.replace(/[^\d.]/g, ''))} />
-                    <div className="unit-toggle">
-                      {['kg', 'lb'].map((u) => (
-                        <button type="button" key={u} className={'unit' + (weightUnit === u ? ' unit-on' : '')} onClick={() => setWeightUnit(u)}>{u}</button>
-                      ))}
-                    </div>
-                  </div>
-                  {errors.weight ? <div className="field-err">{errors.weight}</div> : null}
-                </div>
-              </div>
 
               {errors.submit ? <div className="auth-err">{errors.submit}</div> : null}
 

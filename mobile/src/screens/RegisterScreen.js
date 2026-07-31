@@ -12,6 +12,7 @@ import Stars from '../components/Stars';
 import { GoogleSignin, statusCodes, isGoogleAvailable } from '../services/googleAuth';
 import { sendEmailOTP, verifyEmailOTP, register, loginGoogle, checkUsername } from '../services/api';
 import { setToken } from '../utils/tokenStore';
+import { sanitizeUsername, validateUsername, USERNAME_MAX, USERNAME_HINT } from '../utils/username';
 import { colors, fontSize, spacing } from '../utils/theme';
 
 const { width } = Dimensions.get('window');
@@ -169,10 +170,6 @@ export default function RegisterScreen({ navigation }) {
   const [showDob, setShowDob] = useState(false);
   const [country, setCountry] = useState('');
   const [sex, setSex] = useState('');
-  const [height, setHeight] = useState('');
-  const [heightUnit, setHeightUnit] = useState('cm');
-  const [weight, setWeight] = useState('');
-  const [weightUnit, setWeightUnit] = useState('kg');
 
   // UI
   const [loading, setLoading] = useState(false);
@@ -182,11 +179,12 @@ export default function RegisterScreen({ navigation }) {
 
   // ── Username availability ────────────────────────────────────────────────────
   const handleUsernameChange = (val) => {
-    const clean = val.toLowerCase().replace(/[^a-z0-9_]/g, '');
+    const clean = sanitizeUsername(val);
     setUsername(clean);
     setErrors(e => ({ ...e, username: null }));
     if (usernameTimer.current) clearTimeout(usernameTimer.current);
-    if (clean.length < 3) { setUsernameStatus('idle'); return; }
+    // Don't ping the server until the handle is well-formed (3–20, has a letter, etc.)
+    if (validateUsername(clean)) { setUsernameStatus('idle'); return; }
     setUsernameStatus('checking');
     usernameTimer.current = setTimeout(async () => {
       try {
@@ -236,18 +234,16 @@ export default function RegisterScreen({ navigation }) {
   // ── Final Submit ─────────────────────────────────────────────────────────────
   const handleRegister = async () => {
     const errs = {};
-    if (!username.trim()) errs.username = 'Required';
+    const unameErr = validateUsername(username);
+    if (unameErr) errs.username = unameErr;
+    else if (usernameStatus === 'taken') errs.username = 'Username already taken';
     if (!dob) errs.dob = 'Required';
     if (!country) errs.country = 'Required';
     if (!sex) errs.sex = 'Required';
-    if (!height) errs.height = 'Required';
-    if (!weight) errs.weight = 'Required';
     if (Object.keys(errs).length) { setErrors(errs); return; }
 
     setLoading(true);
     try {
-      const heightCm = heightUnit === 'cm' ? parseFloat(height) : parseFloat(height) * 30.48;
-      const weightKg = weightUnit === 'kg' ? parseFloat(weight) : parseFloat(weight) * 0.453592;
       const { data } = await register({
         fullName: fullName.trim(),
         email: email.trim().toLowerCase(),
@@ -257,8 +253,6 @@ export default function RegisterScreen({ navigation }) {
         dob: dob?.toISOString().split('T')[0],
         country,
         sex,
-        heightCm,
-        weightKg,
       });
       await setToken(data.accessToken); await AsyncStorage.setItem('user', JSON.stringify(data.user));
       navigation.replace('Interests'); // new account → pick interests to seed the feed
@@ -424,14 +418,16 @@ export default function RegisterScreen({ navigation }) {
               <View style={[fl.box, errors.username && fl.boxErr, usernameStatus === 'available' && { borderColor: '#22c55e' }]}>
                 <Text style={s.atSign}>@</Text>
                 <TextInput style={fl.input} value={username} onChangeText={handleUsernameChange}
-                  placeholder="choose_a_username" autoCapitalize="none"
+                  placeholder="choose_a_username" autoCapitalize="none" maxLength={USERNAME_MAX}
                   placeholderTextColor="rgba(255,255,255,0.2)" selectionColor="#8b5cf6" />
                 {usernameStatus === 'checking' && <ActivityIndicator size="small" color={colors.subtitle} />}
                 {usernameStatus === 'available' && <Ionicons name="checkmark-circle" size={20} color="#22c55e" />}
                 {usernameStatus === 'taken' && <Ionicons name="close-circle" size={20} color="#f87171" />}
               </View>
               {usernameStatus === 'available' && <Text style={{ color: '#22c55e', fontSize: 10, marginTop: 4 }}>Username available</Text>}
-              {errors.username ? <Text style={fl.errTxt}>{errors.username}</Text> : null}
+              {errors.username
+                ? <Text style={fl.errTxt}>{errors.username}</Text>
+                : <Text style={s.fieldHint}>{USERNAME_HINT}</Text>}
             </View>
 
             {/* DOB */}
@@ -465,45 +461,6 @@ export default function RegisterScreen({ navigation }) {
               <Text style={fl.label}>SEX</Text>
               <Pills options={['Male', 'Female', 'Non-binary', 'Prefer not to say']} value={sex} onChange={setSex} />
               {errors.sex ? <Text style={[fl.errTxt, { marginTop: -8 }]}>{errors.sex}</Text> : null}
-            </View>
-
-            {/* Height + Weight row */}
-            <View style={s.hwRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={fl.label}>HEIGHT</Text>
-                <View style={[fl.box, errors.height && fl.boxErr]}>
-                  <TextInput style={fl.input} value={height} onChangeText={setHeight}
-                    placeholder="e.g. 170" keyboardType="numeric"
-                    placeholderTextColor="rgba(255,255,255,0.2)" selectionColor="#8b5cf6" />
-                  <View style={s.unitToggle}>
-                    {['cm', 'ft'].map(u => (
-                      <TouchableOpacity key={u} onPress={() => setHeightUnit(u)} style={[s.unitBtn, heightUnit === u && s.unitBtnOn]}>
-                        <Text style={[s.unitTxt, heightUnit === u && s.unitTxtOn]}>{u}</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                </View>
-                {errors.height ? <Text style={fl.errTxt}>{errors.height}</Text> : null}
-              </View>
-
-              <View style={{ width: 12 }} />
-
-              <View style={{ flex: 1 }}>
-                <Text style={fl.label}>WEIGHT</Text>
-                <View style={[fl.box, errors.weight && fl.boxErr]}>
-                  <TextInput style={fl.input} value={weight} onChangeText={setWeight}
-                    placeholder="e.g. 65" keyboardType="numeric"
-                    placeholderTextColor="rgba(255,255,255,0.2)" selectionColor="#8b5cf6" />
-                  <View style={s.unitToggle}>
-                    {['kg', 'lb'].map(u => (
-                      <TouchableOpacity key={u} onPress={() => setWeightUnit(u)} style={[s.unitBtn, weightUnit === u && s.unitBtnOn]}>
-                        <Text style={[s.unitTxt, weightUnit === u && s.unitTxtOn]}>{u}</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                </View>
-                {errors.weight ? <Text style={fl.errTxt}>{errors.weight}</Text> : null}
-              </View>
             </View>
 
             {errors.submit ? <Text style={[fl.errTxt, { textAlign: 'center', marginBottom: 12 }]}>{errors.submit}</Text> : null}
@@ -579,12 +536,7 @@ const s = StyleSheet.create({
   codeTxt: { color: '#fff', fontSize: 14, fontWeight: '700' },
   codeSep: { width: 1, height: 22, backgroundColor: 'rgba(255,255,255,0.12)', marginRight: 10 },
   atSign: { color: colors.accent, fontSize: 17, fontWeight: '800', marginRight: 2 },
-  hwRow: { flexDirection: 'row', marginBottom: 4 },
-  unitToggle: { flexDirection: 'row', gap: 2 },
-  unitBtn: { paddingHorizontal: 7, paddingVertical: 4, borderRadius: 6 },
-  unitBtnOn: { backgroundColor: 'rgba(139,92,246,0.4)' },
-  unitTxt: { color: colors.subtitle, fontSize: 11, fontWeight: '700' },
-  unitTxtOn: { color: '#fff' },
+  fieldHint: { color: 'rgba(255,255,255,0.35)', fontSize: 10.5, marginTop: 5, lineHeight: 15 },
   btn: { borderRadius: 50, overflow: 'hidden', marginTop: 8 },
   btnGrad: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 16 },
   btnTxt: { color: '#fff', fontSize: 16, fontWeight: '800' },

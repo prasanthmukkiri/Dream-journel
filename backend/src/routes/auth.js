@@ -15,7 +15,7 @@ const pool = isDevDB ? require('../config/devDatabase') : require('../config/dat
 const redis = DEV_MODE ? require('../config/devRedis') : require('../config/redis');
 const { generateOTP, storeOTP, verifyOTP, sendOTPViaSMS, markEmailVerified, consumeEmailVerified } = require('../services/otpService');
 const { sendOTPEmail } = require('../services/emailService');
-const { canonicalUsername, isReservedUsername } = require('../utils/username');
+const { canonicalUsername, isReservedUsername, validateUsername } = require('../utils/username');
 const { authLimiter } = require('../middleware/rateLimiter');
 const { grantSignupBonus } = require('../services/coinService');
 const logger = require('../config/logger');
@@ -180,8 +180,9 @@ router.post('/logout', async (req, res, next) => {
 router.get('/check-username/:username', async (req, res, next) => {
   try {
     const { username } = req.params;
-    if (!/^[a-z0-9_]{3,30}$/.test(username)) {
-      return res.json({ available: false, reason: 'Lowercase letters, numbers, underscores only (3–30 chars)' });
+    const fmtErr = validateUsername(username);
+    if (fmtErr) {
+      return res.json({ available: false, reason: fmtErr });
     }
     if (isReservedUsername(username)) {
       return res.json({ available: false, reason: 'This username is reserved' });
@@ -234,7 +235,7 @@ router.post('/google', authLimiter,
         const accessToken = jwt.sign({ id: user.id, username: user.username }, process.env.JWT_ACCESS_SECRET, { expiresIn: '1h' });
         const refreshTok  = await refreshStore.issueRefresh(redis, user.id);
         res.cookie('refreshToken', refreshTok, refreshCookieOpts());
-        return res.json({ accessToken, user: { id: user.id, username: user.username, email: user.email, full_name: user.full_name, avatar_url: user.avatar_url, dob: user.dob, sex: user.sex, country: user.country, height_cm: user.height_cm, weight_kg: user.weight_kg } });
+        return res.json({ accessToken, user: { id: user.id, username: user.username, email: user.email, full_name: user.full_name, avatar_url: user.avatar_url, dob: user.dob, sex: user.sex, country: user.country } });
       }
 
       // REGISTER mode: create new account (email must not already exist)
@@ -244,7 +245,7 @@ router.post('/google', authLimiter,
         const accessToken = jwt.sign({ id: user.id, username: user.username }, process.env.JWT_ACCESS_SECRET, { expiresIn: '1h' });
         const refreshTok  = await refreshStore.issueRefresh(redis, user.id);
         res.cookie('refreshToken', refreshTok, refreshCookieOpts());
-        return res.json({ accessToken, user: { id: user.id, username: user.username, email: user.email, full_name: user.full_name, avatar_url: user.avatar_url, dob: user.dob, sex: user.sex, country: user.country, height_cm: user.height_cm, weight_kg: user.weight_kg }, alreadyExists: true });
+        return res.json({ accessToken, user: { id: user.id, username: user.username, email: user.email, full_name: user.full_name, avatar_url: user.avatar_url, dob: user.dob, sex: user.sex, country: user.country }, alreadyExists: true });
       }
 
       // Brand new Google user — create with temp username, will be set in CompleteProfile
@@ -266,7 +267,7 @@ router.post('/google', authLimiter,
       const accessToken = jwt.sign({ id: user.id, username: user.username }, process.env.JWT_ACCESS_SECRET, { expiresIn: '1h' });
       const refreshTok  = await refreshStore.issueRefresh(redis, user.id);
       res.cookie('refreshToken', refreshTok, refreshCookieOpts());
-      res.json({ accessToken, user: { id: user.id, username: user.username, email: user.email, full_name: user.full_name, avatar_url: user.avatar_url, dob: null, sex: null, country: null, height_cm: null, weight_kg: null } });
+      res.json({ accessToken, user: { id: user.id, username: user.username, email: user.email, full_name: user.full_name, avatar_url: user.avatar_url, dob: null, sex: null, country: null } });
     } catch (err) {
       if (err.message?.includes('Token used too late') || err.message?.includes('Invalid token')) {
         return res.status(401).json({ error: 'Google token invalid or expired' });
@@ -317,12 +318,16 @@ router.post('/register', authLimiter, [
   body('email').isEmail().normalizeEmail(),
   body('password').isLength({ min: 8 }).withMessage('Password must be at least 8 characters'),
   body('fullName').trim().isLength({ min: 2 }).escape(),
-  body('username').trim().isLength({ min: 3 }).matches(/^[a-z0-9_]+$/).withMessage('Username: lowercase letters, numbers, underscores only'),
+  body('username').trim().custom((v) => {
+    const err = validateUsername(v);
+    if (err) throw new Error(err);
+    return true;
+  }),
 ], async (req, res, next) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg });
   try {
-    const { email, password, fullName, username, phone, dob, country, sex, heightCm, weightKg } = req.body;
+    const { email, password, fullName, username, phone, dob, country, sex } = req.body;
 
     // Require a verified email (set by /verify-email-otp). Prevents fake-email signups.
     const emailVerified = await consumeEmailVerified(email);
@@ -348,9 +353,9 @@ router.post('/register', authLimiter, [
     const userId = uuidv4();
 
     const { rows } = await pool.query(
-      `INSERT INTO users (id, email, password_hash, full_name, username, username_canonical, phone, dob, country, sex, height_cm, weight_kg, email_verified)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,true) RETURNING *`,
-      [userId, email, passwordHash, fullName, username, canon, phone || null, dob || null, country || null, sex || null, heightCm || null, weightKg || null]
+      `INSERT INTO users (id, email, password_hash, full_name, username, username_canonical, phone, dob, country, sex, email_verified)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,true) RETURNING *`,
+      [userId, email, passwordHash, fullName, username, canon, phone || null, dob || null, country || null, sex || null]
     );
     const user = rows[0];
     await grantSignupBonus(user.id); // one-time welcome coins (new account only)

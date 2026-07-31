@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../auth.jsx';
+import { sanitizeUsername, validateUsername, USERNAME_MAX, USERNAME_HINT } from '../lib/username';
 
 const LINK_LABELS = ['Instagram', 'Twitter', 'YouTube', 'Website', 'TikTok', 'LinkedIn', 'Other'];
 const LINK_ICON = { instagram: '📸', twitter: '🐦', youtube: '▶️', website: '🌐', tiktok: '🎵', linkedin: '💼', other: '🔗' };
@@ -42,12 +43,12 @@ export default function EditProfile() {
   }, []);
 
   const handleUsernameChange = (val) => {
-    const clean = val.toLowerCase().replace(/[^a-z0-9_]/g, '');
+    const clean = sanitizeUsername(val);
     setUsername(clean);
     setErrors((e) => ({ ...e, username: null }));
     if (usernameTimer.current) clearTimeout(usernameTimer.current);
     if (clean === originalUsername) { setUsernameStatus('idle'); return; }
-    if (clean.length < 3) { setUsernameStatus('idle'); return; }
+    if (validateUsername(clean)) { setUsernameStatus('idle'); return; }
     setUsernameStatus('checking');
     usernameTimer.current = setTimeout(async () => {
       try {
@@ -86,8 +87,9 @@ export default function EditProfile() {
 
   const handleSave = async () => {
     const e = {};
-    if (username.trim().length < 3) e.username = 'Min 3 characters';
-    if (usernameStatus === 'taken') e.username = 'Username already taken';
+    const unameErr = validateUsername(username);
+    if (unameErr) e.username = unameErr;
+    else if (usernameStatus === 'taken') e.username = 'Username already taken';
     if (Object.keys(e).length) { setErrors(e); return; }
 
     const validLinks = links.filter((l) => l.url.trim());
@@ -132,12 +134,12 @@ export default function EditProfile() {
         <label className="label">Username</label>
         <div className={'input-row uname' + (usernameStatus === 'available' ? ' ok' : '') + (errors.username ? ' bad' : '')}>
           <span className="at">@</span>
-          <input className="input bare" value={username} maxLength={50} placeholder="your_username" onChange={(e) => handleUsernameChange(e.target.value)} />
+          <input className="input bare" value={username} maxLength={USERNAME_MAX} placeholder="your_username" onChange={(e) => handleUsernameChange(e.target.value)} />
           {usernameStatus === 'checking' ? <span className="uname-status dim">…</span> : null}
           {usernameStatus === 'available' ? <span className="uname-status good">✓</span> : null}
           {usernameStatus === 'taken' ? <span className="uname-status bad">✕</span> : null}
         </div>
-        {errors.username ? <div className="field-err">{errors.username}</div> : null}
+        {errors.username ? <div className="field-err">{errors.username}</div> : <div className="field-hint">{USERNAME_HINT}</div>}
 
         <div className="label-row">
           <label className="label" style={{ margin: 0 }}>Bio</label>

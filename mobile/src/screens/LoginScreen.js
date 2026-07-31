@@ -72,7 +72,7 @@ export default function LoginScreen({ navigation }) {
       await setToken(data.accessToken);
       await AsyncStorage.setItem('user', JSON.stringify(data.user));
       const u = data.user;
-      const incomplete = !u.dob || !u.sex || !u.country || !u.height_cm || !u.weight_kg;
+      const incomplete = !u.dob || !u.sex || !u.country;
       navigation.replace(incomplete ? 'CompleteProfile' : 'MainTabs', incomplete ? { required: true } : undefined);
     } catch (e) {
       if (e.code === statusCodes.SIGN_IN_CANCELLED) {

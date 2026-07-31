@@ -39,6 +39,28 @@ function isReservedUsername(name) {
   return RESERVED_CANONICAL.has(canonicalUsername(name));
 }
 
+// ── Format rules (shared with web + mobile clients) ───────────────────────────
+// A handle is 3–20 chars of [a-z 0-9 _] and must contain at least one letter, so
+// it can never be all-digits ("123456") or all-symbols ("____"). Kept in sync
+// with web/src/lib/username.js and mobile/src/utils/username.js.
+const USERNAME_MIN = 3;
+const USERNAME_MAX = 20;
+
+/** Lowercase, strip disallowed characters, and cap length — for live input. */
+function sanitizeUsername(raw) {
+  return String(raw || '').toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, USERNAME_MAX);
+}
+
+/** Return a human-readable reason if invalid, or null if the handle is well-formed. */
+function validateUsername(raw) {
+  const u = String(raw || '').trim();
+  if (u.length < USERNAME_MIN) return `Username must be at least ${USERNAME_MIN} characters`;
+  if (u.length > USERNAME_MAX) return `Username must be ${USERNAME_MAX} characters or fewer`;
+  if (!/^[a-z0-9_]+$/.test(u)) return 'Use lowercase letters, numbers and underscores only';
+  if (!/[a-z]/.test(u)) return 'Username must include at least one letter';
+  return null;
+}
+
 const CHANGE_INTERVAL_DAYS = 30;
 
 /**
@@ -55,4 +77,7 @@ function usernameChangeBlock(lastChangedAt) {
   return { allowedAt, daysLeft };
 }
 
-module.exports = { canonicalUsername, isReservedUsername, usernameChangeBlock, CHANGE_INTERVAL_DAYS };
+module.exports = {
+  canonicalUsername, isReservedUsername, usernameChangeBlock, CHANGE_INTERVAL_DAYS,
+  sanitizeUsername, validateUsername, USERNAME_MIN, USERNAME_MAX,
+};

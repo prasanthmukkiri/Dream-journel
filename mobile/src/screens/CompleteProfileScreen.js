@@ -9,6 +9,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import Stars from '../components/Stars';
 import { updateProfile, checkUsername } from '../services/api';
+import { sanitizeUsername, validateUsername, USERNAME_MAX, USERNAME_HINT } from '../utils/username';
 import { colors, fontSize, spacing } from '../utils/theme';
 
 const COUNTRIES = [
@@ -65,10 +66,6 @@ export default function CompleteProfileScreen({ navigation, route }) {
   const [showDob, setShowDob] = useState(false);
   const [country, setCountry] = useState('');
   const [sex, setSex] = useState('');
-  const [heightVal, setHeightVal] = useState('');
-  const [heightUnit, setHeightUnit] = useState('cm');
-  const [weightVal, setWeightVal] = useState('');
-  const [weightUnit, setWeightUnit] = useState('kg');
   const [showCountry, setShowCountry] = useState(false);
   const [countrySearch, setCountrySearch] = useState('');
   const [loading, setLoading] = useState(false);
@@ -83,17 +80,15 @@ export default function CompleteProfileScreen({ navigation, route }) {
       if (u.dob) setDob(new Date(u.dob));
       if (u.country) setCountry(u.country);
       if (u.sex) setSex(u.sex);
-      if (u.height_cm) setHeightVal(String(u.height_cm));
-      if (u.weight_kg) setWeightVal(String(u.weight_kg));
     })();
   }, []);
 
   const handleUsernameChange = (val) => {
-    const clean = val.toLowerCase().replace(/[^a-z0-9_]/g, '');
+    const clean = sanitizeUsername(val);
     setUsername(clean);
     setErrors(e => ({ ...e, username: null }));
     if (usernameTimer.current) clearTimeout(usernameTimer.current);
-    if (clean.length < 3) { setUsernameStatus('idle'); return; }
+    if (validateUsername(clean)) { setUsernameStatus('idle'); return; }
     setUsernameStatus('checking');
     usernameTimer.current = setTimeout(async () => {
       try {
@@ -108,32 +103,14 @@ export default function CompleteProfileScreen({ navigation, route }) {
     c.name.toLowerCase().includes(countrySearch.toLowerCase())
   );
 
-  const toCm = (val, unit) => {
-    if (!val) return null;
-    const n = parseFloat(val);
-    if (isNaN(n)) return null;
-    if (unit === 'cm') return Math.round(n);
-    const [ft, in_] = val.split("'");
-    const feet = parseFloat(ft) || 0;
-    const inches = parseFloat(in_) || 0;
-    return Math.round(feet * 30.48 + inches * 2.54);
-  };
-  const toKg = (val, unit) => {
-    if (!val) return null;
-    const n = parseFloat(val);
-    if (isNaN(n)) return null;
-    return unit === 'kg' ? Math.round(n) : Math.round(n * 0.453592);
-  };
-
   const validate = () => {
     const e = {};
-    if (!username.trim() || username.trim().length < 3) e.username = 'Min 3 characters';
-    if (!/^[a-z0-9_]+$/.test(username.trim())) e.username = 'Lowercase letters, numbers, underscores only';
+    const unameErr = validateUsername(username);
+    if (unameErr) e.username = unameErr;
+    else if (usernameStatus === 'taken') e.username = 'Username already taken';
     if (!dob) e.dob = 'Required';
     if (!country) e.country = 'Required';
     if (!sex) e.sex = 'Required';
-    if (!heightVal) e.height = 'Required';
-    if (!weightVal) e.weight = 'Required';
     return e;
   };
 
@@ -147,8 +124,6 @@ export default function CompleteProfileScreen({ navigation, route }) {
         dob: dob.toISOString().split('T')[0],
         country,
         sex,
-        heightCm: toCm(heightVal, heightUnit),
-        weightKg: toKg(weightVal, weightUnit),
       };
       await updateProfile(payload);
       const stored = JSON.parse(await AsyncStorage.getItem('user') || '{}');
@@ -199,13 +174,16 @@ export default function CompleteProfileScreen({ navigation, route }) {
                 placeholder="your_username"
                 placeholderTextColor="rgba(255,255,255,0.22)"
                 autoCapitalize="none"
+                maxLength={USERNAME_MAX}
               />
               {usernameStatus === 'checking' && <ActivityIndicator size="small" color={colors.subtitle} />}
               {usernameStatus === 'available' && <Ionicons name="checkmark-circle" size={20} color="#22c55e" />}
               {usernameStatus === 'taken' && <Ionicons name="close-circle" size={20} color="#f87171" />}
             </View>
             {usernameStatus === 'available' && <Text style={{ color: '#22c55e', fontSize: 11, marginTop: 4 }}>Username available</Text>}
-            {errors.username ? <Text style={f.err}>{errors.username}</Text> : null}
+            {errors.username
+              ? <Text style={f.err}>{errors.username}</Text>
+              : <Text style={s.fieldHint}>{USERNAME_HINT}</Text>}
           </View>
 
           {/* DOB */}
@@ -249,58 +227,6 @@ export default function CompleteProfileScreen({ navigation, route }) {
               ))}
             </View>
             {errors.sex ? <Text style={f.err}>{errors.sex}</Text> : null}
-          </View>
-
-          {/* Height */}
-          <View style={{ marginBottom: 16 }}>
-            <View style={s.labelRow}>
-              <Text style={f.label}>HEIGHT</Text>
-              <View style={s.unitToggle}>
-                {['cm', 'ft'].map(u => (
-                  <TouchableOpacity key={u} style={[s.unit, heightUnit === u && s.unitActive]} onPress={() => setHeightUnit(u)}>
-                    <Text style={[s.unitTxt, heightUnit === u && s.unitTxtActive]}>{u}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-            <View style={[f.box, errors.height && f.boxErr]}>
-              <Ionicons name="body-outline" size={16} color={colors.subtitle} style={f.pfx} />
-              <TextInput
-                style={f2.input}
-                value={heightVal}
-                onChangeText={v => { setHeightVal(v); setErrors(e => ({ ...e, height: null })); }}
-                placeholder={heightUnit === 'cm' ? "e.g. 170" : "e.g. 5'7\""}
-                placeholderTextColor="rgba(255,255,255,0.22)"
-                keyboardType="decimal-pad"
-              />
-            </View>
-            {errors.height ? <Text style={f.err}>{errors.height}</Text> : null}
-          </View>
-
-          {/* Weight */}
-          <View style={{ marginBottom: 16 }}>
-            <View style={s.labelRow}>
-              <Text style={f.label}>WEIGHT</Text>
-              <View style={s.unitToggle}>
-                {['kg', 'lb'].map(u => (
-                  <TouchableOpacity key={u} style={[s.unit, weightUnit === u && s.unitActive]} onPress={() => setWeightUnit(u)}>
-                    <Text style={[s.unitTxt, weightUnit === u && s.unitTxtActive]}>{u}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-            <View style={[f.box, errors.weight && f.boxErr]}>
-              <Ionicons name="fitness-outline" size={16} color={colors.subtitle} style={f.pfx} />
-              <TextInput
-                style={f2.input}
-                value={weightVal}
-                onChangeText={v => { setWeightVal(v); setErrors(e => ({ ...e, weight: null })); }}
-                placeholder={weightUnit === 'kg' ? "e.g. 65" : "e.g. 143"}
-                placeholderTextColor="rgba(255,255,255,0.22)"
-                keyboardType="decimal-pad"
-              />
-            </View>
-            {errors.weight ? <Text style={f.err}>{errors.weight}</Text> : null}
           </View>
 
           {errors.submit ? <Text style={s.submitErr}>{errors.submit}</Text> : null}
@@ -398,12 +324,7 @@ const s = StyleSheet.create({
   pillActive: { backgroundColor: 'rgba(139,92,246,0.25)', borderColor: '#8b5cf6' },
   pillTxt: { color: 'rgba(255,255,255,0.5)', fontSize: 13, fontWeight: '600' },
   pillTxtActive: { color: '#fff' },
-  labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 7 },
-  unitToggle: { flexDirection: 'row', backgroundColor: 'rgba(255,255,255,0.06)', borderRadius: 20, overflow: 'hidden' },
-  unit: { paddingHorizontal: 14, paddingVertical: 5 },
-  unitActive: { backgroundColor: '#7c3aed' },
-  unitTxt: { color: 'rgba(255,255,255,0.4)', fontSize: 12, fontWeight: '700' },
-  unitTxtActive: { color: '#fff' },
+  fieldHint: { color: 'rgba(255,255,255,0.35)', fontSize: 10.5, marginTop: 5, lineHeight: 15 },
   submitErr: { color: '#f87171', fontSize: 13, textAlign: 'center', marginBottom: 12 },
   btn: { borderRadius: 50, overflow: 'hidden', marginTop: 8 },
   btnGrad: { alignItems: 'center', justifyContent: 'center', paddingVertical: 16 },

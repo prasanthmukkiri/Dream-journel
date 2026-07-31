@@ -101,7 +101,7 @@ export default function Settings() {
 
       <div className="set-section">PERSONAL</div>
       <div className="set-card">
-        <Row icon={<User size={16} />} color="#8b5cf6" label="Personal Information" sub="Height, weight, sex, country & more" onClick={() => navigate('/settings/personal')} />
+        <Row icon={<User size={16} />} color="#8b5cf6" label="Personal Information" sub="Date of birth, sex & country" onClick={() => navigate('/settings/personal')} />
         <Row icon={<Sparkles size={16} />} label="Zodiac Sign" sub={zodiac ? `${zodiac.emoji} ${zodiac.sign}` : 'Set your date of birth first'} />
       </div>
 
