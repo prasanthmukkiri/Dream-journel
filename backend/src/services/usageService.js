@@ -21,7 +21,6 @@ const CACHE_TTL = 900; // 15 minutes
 
 const round = (n, d = 2) => { const f = 10 ** d; return Math.round(Number(n) * f) / f; };
 const pctOf = (used, limit) => (limit ? Math.min(100, round((Number(used) / Number(limit)) * 100, 1)) : null);
-const startOfMonthISO = () => { const d = new Date(); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)).toISOString(); };
 
 // ── Cloudinary ────────────────────────────────────────────────────────────
 async function getCloudinaryUsage() {
@@ -50,44 +49,42 @@ async function getNeonUsage() {
   const base = { key: 'neon', name: 'Neon Postgres', group: 'Database' };
   const metrics = [];
   let detail = null;
-
-  // Storage — always available via SQL, no API key needed.
-  try {
-    const { rows } = await pool.query('SELECT pg_database_size(current_database()) AS bytes');
-    const gb = Number(rows[0].bytes) / 1e9;
-    const limit = Number(process.env.NEON_STORAGE_LIMIT_GB || 0.5);
-    metrics.push({ label: 'Storage', used: round(gb, 3), limit, unit: 'GB', pct: pctOf(gb, limit) });
-  } catch (e) {
-    detail = 'DB size query failed';
-  }
-
-  // Compute (CU-hours this month) — needs the Neon Console API.
   const apiKey = process.env.NEON_API_KEY;
   const projectId = process.env.NEON_PROJECT_ID;
+  const storageLimit = Number(process.env.NEON_STORAGE_LIMIT_GB || 0.5);
+  const computeLimit = Number(process.env.NEON_COMPUTE_LIMIT_HRS || 100);
+
+  // Preferred: the project endpoint returns the same storage + compute the Neon
+  // dashboard shows for the current billing period (no date-range fiddliness).
   if (apiKey && projectId) {
     try {
-      const from = startOfMonthISO();
-      const to = new Date().toISOString();
-      const url = `https://console.neon.tech/api/v2/consumption_history/projects?project_ids=${encodeURIComponent(projectId)}&from=${from}&to=${to}&granularity=monthly`;
-      const r = await fetch(url, { headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' } });
+      const r = await fetch(`https://console.neon.tech/api/v2/projects/${encodeURIComponent(projectId)}`,
+        { headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' } });
       if (r.ok) {
-        const j = await r.json();
-        const periods = j.projects?.[0]?.periods || [];
-        let secs = 0;
-        for (const p of periods) for (const c of (p.consumption || [])) secs += Number(c.compute_time_seconds || 0);
-        const hrs = secs / 3600;
-        const limit = Number(process.env.NEON_COMPUTE_LIMIT_HRS || 100);
-        metrics.push({ label: 'Compute', used: round(hrs, 2), limit, unit: 'CU-hrs', pct: pctOf(hrs, limit) });
-      } else {
-        detail = `Neon API ${r.status}`;
+        const p = (await r.json()).project || {};
+        const gb = Number(p.synthetic_storage_size || 0) / 1e9;      // matches dashboard "Storage"
+        const hrs = Number(p.compute_time_seconds || 0) / 3600;      // matches dashboard "Compute" (CU-hrs)
+        metrics.push({ label: 'Storage', used: round(gb, 3), limit: storageLimit, unit: 'GB', pct: pctOf(gb, storageLimit) });
+        metrics.push({ label: 'Compute', used: round(hrs, 2), limit: computeLimit, unit: 'CU-hrs', pct: pctOf(hrs, computeLimit) });
+        return { ...base, configured: true, plan: null, detail: null, metrics };
       }
+      detail = `Neon API ${r.status}`;
     } catch (e) {
       detail = 'Neon API unreachable';
     }
-  } else if (!detail) {
-    detail = 'Add NEON_API_KEY + NEON_PROJECT_ID to also show compute (CU-hrs)';
   }
 
+  // Fallback (no API key, or the API call failed): storage via SQL, no compute.
+  try {
+    const { rows } = await pool.query('SELECT pg_database_size(current_database()) AS bytes');
+    const gb = Number(rows[0].bytes) / 1e9;
+    metrics.push({ label: 'Storage', used: round(gb, 3), limit: storageLimit, unit: 'GB', pct: pctOf(gb, storageLimit) });
+  } catch (e) {
+    if (!detail) detail = 'DB size query failed';
+  }
+  if ((!apiKey || !projectId) && !detail) {
+    detail = 'Add NEON_API_KEY + NEON_PROJECT_ID to also show compute (CU-hrs)';
+  }
   return { ...base, configured: metrics.length > 0, plan: null, detail, metrics };
 }
 
