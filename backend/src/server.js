@@ -88,6 +88,11 @@ app.use(
 const allowedOrigins = [
   process.env.FRONTEND_URL,
   'https://echo-dream.app',
+  // Allow a local Vite dev server (:5173) to run against this backend even in
+  // production — lets admin work happen from a laptop with no local backend.
+  // Safe to remove later; admin auth is Bearer-token based, not cookie-based.
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
   ...(process.env.NODE_ENV === 'development'
     ? ['http://localhost:8081', 'exp://localhost:8081', 'http://localhost:8082', 'exp://localhost:8082',
        'http://localhost:5173', 'http://127.0.0.1:5173', 'http://172.20.10.2:5173'] // Hallune web (Vite)

@@ -2,9 +2,9 @@
 // Separate token from the consumer app so an admin session and a user session
 // never collide. Admin tokens last 8h and do not auto-refresh (re-login).
 // Same backend as the consumer app — see VITE_API_URL in web/.env.
-const BASE_URL = import.meta.env.DEV
-  ? `${window.location.protocol}//${window.location.hostname}:5000`
-  : (import.meta.env.VITE_API_URL || 'https://dream-journel-production.up.railway.app');
+// If VITE_API_URL is set, use it even under `vite dev` (local web -> deployed backend).
+const BASE_URL = import.meta.env.VITE_API_URL
+  || (import.meta.env.DEV ? `${window.location.protocol}//${window.location.hostname}:5000` : 'https://dream-journel-production.up.railway.app');
 
 const TKEY = 'echo_admin_token';
 export const getAdminToken = () => localStorage.getItem(TKEY);
