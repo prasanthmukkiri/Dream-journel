@@ -33,7 +33,7 @@ export default function AdminLogin() {
         <div className="adm-login-sub">Sign in to the control center.</div>
 
         <label className="adm-label">Email</label>
-        <input className="adm-input" type="email" autoComplete="username" placeholder="admin@echodream.app" value={email} onChange={(e) => setEmail(e.target.value)} disabled={need2fa} required />
+        <input className="adm-input" type="email" autoComplete="username" placeholder="admin@pravshi.com" value={email} onChange={(e) => setEmail(e.target.value)} disabled={need2fa} required />
 
         <label className="adm-label">Password</label>
         <input className="adm-input" type="password" autoComplete="current-password" placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} disabled={need2fa} required />

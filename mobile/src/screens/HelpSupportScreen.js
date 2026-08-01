@@ -9,7 +9,7 @@ import { API_BASE_URL } from '../services/api';
 import { colors, fontSize } from '../utils/theme';
 import haptics from '../utils/haptics';
 
-const SUPPORT_EMAIL = 'support@echodream.app';
+const SUPPORT_EMAIL = 'support@pravshi.com';
 
 const Row = ({ icon, label, sub, color, danger, onPress, external }) => (
   <TouchableOpacity style={r.row} onPress={() => { haptics.select(); onPress(); }} activeOpacity={0.75}>

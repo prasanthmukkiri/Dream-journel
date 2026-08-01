@@ -87,7 +87,7 @@ app.use(
 // Security Layer 2: CORS
 const allowedOrigins = [
   process.env.FRONTEND_URL,
-  'https://echo-dream.app',
+  'https://hallune.pravshi.com',   // production web app
   // Allow a local Vite dev server (:5173) to run against this backend even in
   // production — lets admin work happen from a laptop with no local backend.
   // Safe to remove later; admin auth is Bearer-token based, not cookie-based.

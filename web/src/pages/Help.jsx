@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { api, API_BASE_URL } from '../lib/api';
 import { useAuth } from '../auth.jsx';
 
-const SUPPORT_EMAIL = 'support@echodream.app';
+const SUPPORT_EMAIL = 'support@pravshi.com';
 
 function Row({ icon, label, sub, color, danger, onClick, external }) {
   return (

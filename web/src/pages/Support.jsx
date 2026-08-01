@@ -12,7 +12,7 @@ import { onSocket } from '../lib/socket';
 // replies, date dividers, delivered ticks. Designed to feel like a real
 // in-app messenger, not a form.
 
-const SUPPORT_EMAIL = 'support@echodream.app';
+const SUPPORT_EMAIL = 'support@pravshi.com';
 const timeShort = (d) => new Date(d).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const dayLabel = (d) => {
   const dt = new Date(d); const today = new Date();
