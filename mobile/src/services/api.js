@@ -402,6 +402,7 @@ export const adminUpdateUserCredentials = (id, data) =>
   api.put(`/api/admin/users/${id}/credentials`, data);
 export const adminDeleteUser = (id) => api.delete(`/api/admin/users/${id}`);
 export const adminServicesHealth = () => api.get('/api/admin/services-health');
+export const adminServicesUsage = () => api.get('/api/admin/services-usage');
 // Daily push campaigns (super-admin)
 export const adminPushStats = () => api.get('/api/admin/push/stats');
 export const adminPushCampaigns = () => api.get('/api/admin/push/campaigns');

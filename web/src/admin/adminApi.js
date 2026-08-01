@@ -41,6 +41,7 @@ export const adminApi = {
   analytics: () => req('/api/admin/analytics'),
   revenue: () => req('/api/admin/revenue'),
   servicesHealth: () => req('/api/admin/services-health'),
+  servicesUsage: (refresh = false) => req(`/api/admin/services-usage${refresh ? '?refresh=1' : ''}`),
   // Users
   users: (page = 1, search = '') => req(`/api/admin/users?page=${page}${search ? `&search=${encodeURIComponent(search)}` : ''}`),
   user: (id) => req(`/api/admin/users/${id}`),

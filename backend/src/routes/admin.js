@@ -931,6 +931,16 @@ router.get('/services-health', requireRole('superadmin'), async (req, res, next)
   } catch (err) { next(err); }
 });
 
+// GET /api/admin/services-usage — SUPER-ADMIN: quota/usage gauges for the metered
+// services (Cloudinary, Neon, Upstash). Cached 15 min; ?refresh=1 forces a re-fetch.
+router.get('/services-usage', requireRole('superadmin'), async (req, res, next) => {
+  try {
+    const { getServicesUsage } = require('../services/usageService');
+    const data = await getServicesUsage({ fresh: req.query.refresh === '1' });
+    res.json(data);
+  } catch (err) { next(err); }
+});
+
 // GET /api/admin/wallets?search=&page= — SUPER-ADMIN overview: every user + their coin balance.
 router.get('/wallets', requireRole('superadmin'), async (req, res, next) => {
   try {

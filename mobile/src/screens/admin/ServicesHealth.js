@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { adminServicesHealth } from '../../services/api';
+import { adminServicesHealth, adminServicesUsage } from '../../services/api';
 import { colors } from '../../utils/theme';
 
 const STATUS = {
@@ -11,21 +11,69 @@ const STATUS = {
   not_configured: { color: '#6b6b8a', label: 'Not set',      icon: 'ellipse-outline' },
 };
 
+// Green under 70%, amber 70–89%, red 90%+. Unknown limit → neutral.
+const barColor = (pct) => (pct == null ? '#6b6b8a' : pct >= 90 ? '#f87171' : pct >= 70 ? '#fbbf24' : '#22c55e');
+const fmt = (n) => {
+  const v = Number(n);
+  if (!isFinite(v)) return '—';
+  if (v >= 1000) return v.toLocaleString();
+  return String(v);
+};
+
+function UsageCard({ svc }) {
+  return (
+    <View style={s.uCard}>
+      <View style={s.uHead}>
+        <Text style={s.uName}>{svc.name}</Text>
+        {svc.plan ? <Text style={s.uPlan}>{svc.plan}</Text> : null}
+      </View>
+      {!svc.configured ? (
+        <Text style={s.uHint}>{svc.detail || 'Not configured'}</Text>
+      ) : (
+        <>
+          {svc.metrics.map((m) => {
+            const c = barColor(m.pct);
+            return (
+              <View key={m.label} style={s.metric}>
+                <View style={s.metricTop}>
+                  <Text style={s.metricLabel}>{m.label}</Text>
+                  <Text style={[s.metricVal, m.pct >= 90 && { color: '#fca5a5' }]}>
+                    {fmt(m.used)}{m.limit != null ? ` / ${fmt(m.limit)}` : ''} {m.unit}
+                    {m.pct != null ? `  ·  ${m.pct}%` : ''}
+                  </Text>
+                </View>
+                {m.limit != null ? (
+                  <View style={s.track}><View style={[s.fill, { width: `${Math.max(2, m.pct)}%`, backgroundColor: c }]} /></View>
+                ) : null}
+              </View>
+            );
+          })}
+          {svc.detail ? <Text style={s.uNote}>{svc.detail}</Text> : null}
+        </>
+      )}
+    </View>
+  );
+}
+
 export default function ServicesHealth() {
   const [data, setData] = useState(null);
+  const [usage, setUsage] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
-    try { const { data } = await adminServicesHealth(); setData(data); }
-    catch (_) { setData({ services: [], error: true }); }
-    finally { setLoading(false); setRefreshing(false); }
+    try {
+      const [h, u] = await Promise.allSettled([adminServicesHealth(), adminServicesUsage()]);
+      setData(h.status === 'fulfilled' ? h.value.data : { services: [], error: true });
+      setUsage(u.status === 'fulfilled' ? u.value.data : { services: [], error: true });
+    } finally { setLoading(false); setRefreshing(false); }
   }, []);
   useEffect(() => { load(); }, [load]);
 
   const services = data?.services || [];
-  const anyDown = services.some((s) => s.status === 'down');
-  const groups = [...new Set(services.map((s) => s.group))];
+  const anyDown = services.some((sv) => sv.status === 'down');
+  const groups = [...new Set(services.map((sv) => sv.group))];
+  const usageServices = usage?.services || [];
 
   if (loading) return <View style={s.center}><ActivityIndicator color="#a855f7" /></View>;
 
@@ -43,6 +91,15 @@ export default function ServicesHealth() {
         <TouchableOpacity onPress={() => { setRefreshing(true); load(); }} style={s.refresh}><Ionicons name="refresh" size={18} color={colors.text} /></TouchableOpacity>
       </View>
 
+      {/* Usage & limits */}
+      {usageServices.length ? (
+        <>
+          <Text style={s.group}>USAGE &amp; LIMITS</Text>
+          {usageServices.map((svc) => <UsageCard key={svc.key} svc={svc} />)}
+        </>
+      ) : null}
+
+      {/* Status */}
       {groups.map((g) => (
         <View key={g}>
           <Text style={s.group}>{g.toUpperCase()}</Text>
@@ -64,7 +121,7 @@ export default function ServicesHealth() {
       ))}
 
       {data?.checkedAt ? <Text style={s.checkedAt}>Last checked {new Date(data.checkedAt).toLocaleTimeString()}</Text> : null}
-      <Text style={s.note}>Core services are live-pinged. AI/Comms show whether the API key is configured (not pinged, to avoid using quota).</Text>
+      <Text style={s.note}>Usage is cached ~15 min and refreshed from each provider's API. Core services are live-pinged; AI/Comms show whether the key is configured (not pinged, to avoid using quota).</Text>
     </ScrollView>
   );
 }
@@ -82,4 +139,17 @@ const s = StyleSheet.create({
   status: { fontSize: 12, fontWeight: '800' },
   checkedAt: { color: colors.muted, fontSize: 11, textAlign: 'center', marginTop: 14 },
   note: { color: colors.muted, fontSize: 11, lineHeight: 16, marginTop: 8, fontStyle: 'italic' },
+  // Usage cards
+  uCard: { backgroundColor: colors.card, borderRadius: 12, padding: 14, marginBottom: 10, borderWidth: 1, borderColor: colors.border },
+  uHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
+  uName: { color: colors.text, fontSize: 14, fontWeight: '800' },
+  uPlan: { color: '#a855f7', fontSize: 10, fontWeight: '800', letterSpacing: 0.5, backgroundColor: 'rgba(168,85,247,0.14)', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 20, overflow: 'hidden' },
+  uHint: { color: colors.muted, fontSize: 12, lineHeight: 17 },
+  uNote: { color: colors.muted, fontSize: 10.5, marginTop: 4, fontStyle: 'italic' },
+  metric: { marginBottom: 11 },
+  metricTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 5 },
+  metricLabel: { color: colors.subtitle, fontSize: 12, fontWeight: '700' },
+  metricVal: { color: colors.text, fontSize: 11.5, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  track: { height: 6, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.08)', overflow: 'hidden' },
+  fill: { height: 6, borderRadius: 4 },
 });

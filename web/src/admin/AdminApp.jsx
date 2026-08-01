@@ -15,6 +15,7 @@ import AdminSupportInbox from './pages/AdminSupportInbox.jsx';
 import AdminKnowledgeBase from './pages/AdminKnowledgeBase.jsx';
 import AdminAudit from './pages/AdminAudit.jsx';
 import AdminSettings from './pages/AdminSettings.jsx';
+import AdminSystem from './pages/AdminSystem.jsx';
 import AdminSecurity from './pages/AdminSecurity.jsx';
 import './admin.css';
 
@@ -86,6 +87,7 @@ function Inner() {
       <Route path="audit" element={<AdminAudit />} />
       {/* App on/off & maintenance controls are superadmin-only */}
       <Route path="settings" element={admin?.role === 'superadmin' ? <AdminSettings /> : <Navigate to="/admin" replace />} />
+      <Route path="system" element={admin?.role === 'superadmin' ? <AdminSystem /> : <Navigate to="/admin" replace />} />
       <Route path="security" element={<AdminSecurity />} />
       <Route path="*" element={<Navigate to="/admin" replace />} />
     </Routes>
