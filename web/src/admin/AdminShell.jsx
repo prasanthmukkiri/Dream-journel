@@ -114,7 +114,7 @@ export default function AdminShell({ title, subtitle, back, children }) {
   return (
     <div className={'adm' + (open ? ' nav-open' : '')}>
       <aside className="adm-side">
-        <div className="adm-brand"><span className="adm-logo">◎</span><div><div className="adm-brand-name">echo</div><div className="adm-brand-sub">Admin Panel</div></div></div>
+        <div className="adm-brand"><span className="adm-logo">◎</span><div><div className="adm-brand-name">Hallune</div><div className="adm-brand-sub">Admin Panel</div></div></div>
         <nav className="adm-nav">
           {/* One continuous list — section headings removed for a denser, faster scan.
               Role decides which items appear: superadmin = all, manager = the
