@@ -4,7 +4,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { clearToken } from '../../utils/tokenStore';
-import { connectSocket, disconnectSocket } from '../../services/socket';
+import { connectSocket, disconnectSocket, onSocket } from '../../services/socket';
 import { adminMe } from '../../services/api';
 import { colors } from '../../utils/theme';
 import AdminManagement from './AdminManagement';
@@ -31,12 +31,25 @@ export default function AdminHomeScreen({ navigation, route }) {
   const [admin, setAdmin] = useState(route.params?.admin || {});
   const isSupport = admin.role === 'support';
   const [tab, setTab] = useState(route.params?.admin?.role === 'support' ? 'chat' : 'dashboard');
+  const [supportAlert, setSupportAlert] = useState(null);
 
   useEffect(() => {
     connectSocket();
     // Refresh identity from the server so DB changes (username/email/role) show.
     adminMe().then(({ data }) => { if (data?.admin) setAdmin(data.admin); }).catch(() => {});
   }, []);
+
+  // Live "new support request" popup — the socket joins the staff room (admin
+  // token), so support agents, managers AND super-admins all get it on mobile.
+  useEffect(() => {
+    const off = onSocket('support:new', (d) => setSupportAlert({ username: d?.username, body: d?.message?.body || '' }));
+    return off;
+  }, []);
+  useEffect(() => {
+    if (!supportAlert) return;
+    const t = setTimeout(() => setSupportAlert(null), 15000);
+    return () => clearTimeout(t);
+  }, [supportAlert]);
 
   const TABS = isSupport ? SUPPORT_TABS : FULL_TABS;
   // If the role resolves to support after mount, snap to an allowed tab.
@@ -101,6 +114,21 @@ export default function AdminHomeScreen({ navigation, route }) {
           );
         })}
       </View>
+
+      {/* Live new-support-request popup — overlays the whole console */}
+      {supportAlert ? (
+        <TouchableOpacity activeOpacity={0.9} style={s.pop} onPress={() => { setTab('chat'); setSupportAlert(null); }}>
+          <Text style={s.popIco}>🎧</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={s.popTitle}>New support request{supportAlert.username ? ` · @${supportAlert.username}` : ''}</Text>
+            {supportAlert.body ? <Text style={s.popMsg} numberOfLines={2}>{supportAlert.body}</Text> : null}
+            <Text style={s.popCta}>Tap to open ›</Text>
+          </View>
+          <TouchableOpacity onPress={() => setSupportAlert(null)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <Ionicons name="close" size={18} color="#8a85a4" />
+          </TouchableOpacity>
+        </TouchableOpacity>
+      ) : null}
     </View>
   );
 }
@@ -126,4 +154,14 @@ const s = StyleSheet.create({
   iconWrapActive: { backgroundColor: 'rgba(139,92,246,0.16)' },
   navLabel: { color: '#6b6b8a', fontSize: 10, fontWeight: '700' },
   navLabelActive: { color: '#c4b5fd' },
+  pop: {
+    position: 'absolute', top: Platform.OS === 'ios' ? 100 : 84, left: 12, right: 12, zIndex: 100,
+    flexDirection: 'row', alignItems: 'center', gap: 11,
+    backgroundColor: '#241b3f', borderWidth: 1, borderColor: 'rgba(139,92,246,0.5)', borderRadius: 15, padding: 13,
+    shadowColor: '#7c3aed', shadowOpacity: 0.45, shadowRadius: 16, shadowOffset: { width: 0, height: 6 }, elevation: 12,
+  },
+  popIco: { fontSize: 20 },
+  popTitle: { color: '#fff', fontSize: 13, fontWeight: '800' },
+  popMsg: { color: '#b8b2d0', fontSize: 12, marginTop: 2, lineHeight: 16 },
+  popCta: { color: '#c4b5fd', fontSize: 11, fontWeight: '700', marginTop: 5 },
 });
