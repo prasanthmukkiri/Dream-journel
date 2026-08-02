@@ -1,7 +1,7 @@
 import React, { useState, useRef, useCallback } from 'react';
 import { useNavigate, Navigate, Link } from 'react-router-dom';
 import { useAuth } from '../auth.jsx';
-import { api } from '../lib/api';
+import { api, needsProfileCompletion } from '../lib/api';
 import { COUNTRIES } from '../lib/countries';
 import { sanitizeUsername, validateUsername, USERNAME_MAX, USERNAME_HINT } from '../lib/username';
 import GoogleButton from '../components/GoogleButton.jsx';
@@ -128,8 +128,8 @@ export default function Register() {
     setErrors({}); setLoading(true);
     try {
       const d = await loginWithGoogle(credential);
-      // Only send brand-new Google users through onboarding; returning ones go home.
-      navigate(d?.alreadyExists ? '/' : '/onboarding');
+      // New Google users must finish their profile first; returning users go home.
+      navigate(needsProfileCompletion(d?.user) ? '/complete-profile' : (d?.alreadyExists ? '/' : '/onboarding'));
     }
     catch (e2) { setErrors({ submit: e2.message || 'Google sign-up failed.' }); }
     finally { setLoading(false); }

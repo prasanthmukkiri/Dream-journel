@@ -1,8 +1,8 @@
 import React, { useState, useCallback } from 'react';
-import { Eye, EyeOff, Smartphone } from 'lucide-react';
+import { Eye, EyeOff } from 'lucide-react';
 import { useNavigate, Navigate, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth.jsx';
-import { api } from '../lib/api';
+import { api, needsProfileCompletion } from '../lib/api';
 import GoogleButton from '../components/GoogleButton.jsx';
 
 export default function Login() {
@@ -63,7 +63,7 @@ export default function Login() {
 
   const onGoogle = useCallback(async (credential) => {
     setErr(''); setBusy(true);
-    try { await loginWithGoogle(credential); navigate('/'); }
+    try { const d = await loginWithGoogle(credential); navigate(needsProfileCompletion(d?.user) ? '/complete-profile' : '/'); }
     catch (e2) { setErr(e2.message || 'Google sign-in failed.'); }
     finally { setBusy(false); }
   }, [loginWithGoogle, navigate]);
@@ -117,8 +117,7 @@ export default function Login() {
 
             {!need2fa ? (
               <>
-                <button type="button" className="btn btn-block" style={{ marginTop: 10 }} onClick={() => { setErr(''); setMode('phone'); }}><Smartphone size={15} style={{ marginRight: 7, verticalAlign: -2 }} />Sign in with phone</button>
-
+                {/* Phone/SMS OTP hidden for launch — needs an SMS provider + India DLT. Add back post-launch. */}
                 <div className="auth-divider">OR</div>
                 <div className="gbtn-wrap">
                   <GoogleButton onCredential={onGoogle} onError={onGoogleError} width={400} />

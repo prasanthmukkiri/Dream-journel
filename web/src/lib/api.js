@@ -19,6 +19,10 @@ export const getStoredUser = () => {
 };
 export const setStoredUser = (u) => localStorage.setItem('echo_user', JSON.stringify(u || null));
 
+// A social-signup (Google) or phone user is created without the required profile
+// fields. Until they fill dob/sex/country we force them through /complete-profile.
+export const needsProfileCompletion = (u) => !!u && (!u.dob || !u.sex || !u.country);
+
 // Single-flight refresh: concurrent 401s share ONE /auth/refresh call so
 // refresh-token rotation doesn't invalidate the cookie for the others
 // (mirrors the mobile app's axios interceptor — keeps a web session alive

@@ -237,11 +237,7 @@ export default function CompleteProfileScreen({ navigation, route }) {
             </LinearGradient>
           </TouchableOpacity>
 
-          {required && (
-            <TouchableOpacity style={{ alignItems: 'center', marginTop: 16 }} onPress={() => navigation.replace('MainTabs')}>
-              <Text style={{ color: colors.subtitle, fontSize: 13 }}>Skip for now</Text>
-            </TouchableOpacity>
-          )}
+          {/* No skip when required — social/phone signups must finish their profile. */}
         </View>
       </ScrollView>
 

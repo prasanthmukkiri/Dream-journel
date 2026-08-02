@@ -1,12 +1,14 @@
 import React from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './auth.jsx';
+import { needsProfileCompletion } from './lib/api';
 import AppShell from './components/AppShell.jsx';
 import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
 import ForgotPassword from './pages/ForgotPassword.jsx';
 import Feed from './pages/Feed.jsx';
 import Onboarding from './pages/Onboarding.jsx';
+import CompleteProfile from './pages/CompleteProfile.jsx';
 import DreamDetail from './pages/DreamDetail.jsx';
 import TopArchive from './pages/TopArchive.jsx';
 import Matches from './pages/Matches.jsx';
@@ -38,8 +40,14 @@ import MaintenanceScreen from './components/MaintenanceScreen.jsx';
 
 function Protected({ children }) {
   const { user, ready } = useAuth();
+  const location = useLocation();
   if (!ready) return <div className="full-center"><div className="spinner" /></div>;
   if (!user) return <Navigate to="/login" replace />;
+  // Social/phone signups are created without a full profile — force them to
+  // finish it (username + dob/sex/country) before any app route.
+  if (needsProfileCompletion(user) && location.pathname !== '/complete-profile') {
+    return <Navigate to="/complete-profile" replace />;
+  }
   return children;
 }
 
@@ -56,6 +64,7 @@ export default function App() {
         <Route path="/forgot-password" element={<ForgotPassword />} />
         {/* Onboarding — authenticated but full-screen (outside the app shell) */}
         <Route path="/onboarding" element={<Protected><Onboarding /></Protected>} />
+        <Route path="/complete-profile" element={<Protected><CompleteProfile /></Protected>} />
         <Route
           path="/*"
           element={

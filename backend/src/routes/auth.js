@@ -285,6 +285,12 @@ router.post('/send-email-otp', authLimiter,
     if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg });
     try {
       const { email } = req.body;
+      // Block re-registration: if this email already has an account, don't send a
+      // signup OTP — tell them to log in instead (real-app behavior).
+      const existing = await pool.query('SELECT 1 FROM users WHERE email = $1', [email]);
+      if (existing.rows.length) {
+        return res.status(409).json({ error: 'This email is already registered. Please log in instead.' });
+      }
       const otp = generateOTP();
       await storeOTP(`email:${email}`, otp);
       const delivery = await sendOTPEmail(email, otp, 'verify');
@@ -362,7 +368,7 @@ router.post('/register', authLimiter, [
     const accessToken = jwt.sign({ id: user.id, username: user.username }, process.env.JWT_ACCESS_SECRET, { expiresIn: '1h' });
     const refreshTok  = await refreshStore.issueRefresh(redis, user.id);
     res.cookie('refreshToken', refreshTok, refreshCookieOpts());
-    res.status(201).json({ accessToken, user: { id: user.id, username: user.username, email: user.email, full_name: user.full_name, avatar_url: user.avatar_url } });
+    res.status(201).json({ accessToken, user: { id: user.id, username: user.username, email: user.email, full_name: user.full_name, avatar_url: user.avatar_url, dob: user.dob, sex: user.sex, country: user.country } });
   } catch (err) { next(err); }
 });
 
@@ -422,7 +428,7 @@ router.post('/login', authLimiter,
       const accessToken = jwt.sign({ id: user.id, username: user.username }, process.env.JWT_ACCESS_SECRET, { expiresIn: '1h' });
       const refreshTok  = await refreshStore.issueRefresh(redis, user.id);
       res.cookie('refreshToken', refreshTok, refreshCookieOpts());
-      res.json({ accessToken, user: { id: user.id, username: user.username, email: user.email, full_name: user.full_name, avatar_url: user.avatar_url } });
+      res.json({ accessToken, user: { id: user.id, username: user.username, email: user.email, full_name: user.full_name, avatar_url: user.avatar_url, dob: user.dob, sex: user.sex, country: user.country } });
     } catch (err) { next(err); }
   }
 );
