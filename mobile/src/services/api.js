@@ -25,7 +25,7 @@ function devBackendHost() {
 const PROD_API_URL =
   Constants?.expoConfig?.extra?.API_URL ||
   Constants?.manifest?.extra?.API_URL ||
-  'https://dream-journel-production.up.railway.app';
+  'https://api.pravshi.com';
 
 // On web, talk to the backend on the same host that served the page (the
 // Android-emulator alias 10.0.2.2 is meaningless in a browser). Native dev keeps

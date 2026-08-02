@@ -1,7 +1,7 @@
 // Hallune web API client — talks to the same backend as the mobile app.
 // Production host comes from VITE_API_URL so moving/renaming the backend is a
 // config change, not a code change. Falls back to the current Railway URL.
-export const PROD_API_URL = import.meta.env.VITE_API_URL || 'https://dream-journel-production.up.railway.app';
+export const PROD_API_URL = import.meta.env.VITE_API_URL || 'https://api.pravshi.com';
 // If VITE_API_URL is set, use it even under `vite dev` — this lets the local web
 // run against the deployed Railway backend (no local backend needed). Unset
 // VITE_API_URL in web/.env to go back to a local backend on :5000.

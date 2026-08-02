@@ -95,7 +95,7 @@
     ],
     "extra": {
       "MAPBOX_TOKEN": "pk.eyJ1IjoicHJhc2FudGhtdWtraXJpIiwiYSI6ImNtcmtiOWk4MDI2cXoyeXF6MnpraHE5aW0ifQ.sKwIW08YS519zrzlVolQew",
-      "API_URL": "https://dream-journel-production.up.railway.app"
+      "API_URL": "https://api.pravshi.com"
     }
   }
 }
