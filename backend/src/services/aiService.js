@@ -179,6 +179,10 @@ const callStability = async (prompt) => {
   form.append('model', STABILITY_MODEL);
   form.append('aspect_ratio', '1:1');
   form.append('output_format', 'png');
+  // How strictly SD3.5 follows the prompt. Default (unset) drifts toward generic
+  // "dreamy" scenes; ~4.5 pulls it back to the dreamer's actual subject without
+  // over-saturating. Env-overridable so we can tune adherence without a deploy.
+  form.append('cfg_scale', String(process.env.STABILITY_CFG || 4.5));
 
   const res = await axios.post(STABILITY_URL, form, {
     headers: { Authorization: `Bearer ${process.env.STABILITY_API_KEY}`, Accept: 'image/*', ...form.getHeaders() },
