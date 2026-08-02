@@ -13,6 +13,7 @@ import Animated, {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Stars from '../components/Stars';
 import { getToken } from '../utils/tokenStore';
+import { getMe } from '../services/api';
 import { colors } from '../utils/theme';
 
 const { width } = Dimensions.get('window');
@@ -57,7 +58,22 @@ export default function SplashScreen({ navigation }) {
         const raw = await AsyncStorage.getItem('user');
         const u = raw ? JSON.parse(raw) : null;
         if (token && u && u.admin) { navigation.replace(u.role === 'manager' ? 'ManagementHome' : 'AdminHome', { admin: u }); return; }
-        if (token && u) { navigation.replace('MainTabs'); return; }
+        if (token && u) {
+          // Force social/phone signups to finish their profile before the app
+          // (mirror of the web router gate). The stored copy can be stale, so if
+          // it looks incomplete, confirm against the server before blocking.
+          let incomplete = !u.dob || !u.sex || !u.country;
+          if (incomplete) {
+            try {
+              const { data } = await getMe();
+              const fresh = data.user || {};
+              await AsyncStorage.setItem('user', JSON.stringify({ ...u, ...fresh }));
+              incomplete = !fresh.dob || !fresh.sex || !fresh.country;
+            } catch (_) { incomplete = false; } // offline / error — don't block entry
+          }
+          if (incomplete) { navigation.replace('CompleteProfile', { required: true }); return; }
+          navigation.replace('MainTabs'); return;
+        }
       } catch (_) {}
       navigation.replace('Login');
     }, 1600);
