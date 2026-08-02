@@ -441,17 +441,20 @@ router.post('/forgot-password', authLimiter,
     if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg });
     try {
       const { email } = req.body;
-      const u = await pool.query('SELECT id, password_hash FROM users WHERE email = $1', [email]);
-      // Only meaningful for password accounts; always return a generic message (no email enumeration)
-      if (u.rows.length > 0 && u.rows[0].password_hash) {
-        const otp = generateOTP();
-        await storeOTP(`reset:${email}`, otp);
-        await sendOTPEmail(email, otp, 'reset'); // failures logged inside; never leak status here
-        const resp = { message: 'If that email exists, a reset code has been sent.' };
-        if (DEV_MODE) resp.devOtp = otp;
-        return res.json(resp);
+      // Only send a reset code to a registered email, with explicit feedback if
+      // it's unknown. Note this allows a Google-only account (no password yet) to
+      // set one via the reset flow — so "forgot password" works for them too.
+      const u = await pool.query('SELECT id FROM users WHERE email = $1', [email]);
+      if (u.rows.length === 0) {
+        return res.status(404).json({ error: "This email isn't registered. Check the address, or create an account." });
       }
-      res.json({ message: 'If that email exists, a reset code has been sent.' });
+      const otp = generateOTP();
+      await storeOTP(`reset:${email}`, otp);
+      const delivery = await sendOTPEmail(email, otp, 'reset');
+      if (!DEV_MODE && !delivery.sent) return res.status(503).json({ error: 'Could not send the reset code. Please try again later.' });
+      const resp = { message: 'A reset code has been sent to your email.' };
+      if (DEV_MODE) resp.devOtp = otp;
+      res.json(resp);
     } catch (err) { next(err); }
   }
 );

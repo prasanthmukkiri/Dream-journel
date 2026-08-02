@@ -24,6 +24,7 @@ export default function ForgotPasswordScreen({ navigation }) {
   const [email, setEmail] = useState('');
   const [otp, setOtp] = useState('');
   const [newPass, setNewPass] = useState('');
+  const [confirmPass, setConfirmPass] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -33,7 +34,7 @@ export default function ForgotPasswordScreen({ navigation }) {
     setError(''); setLoading(true);
     try {
       const { data } = await forgotPassword(email.trim().toLowerCase());
-      setNotice(data.devOtp ? `Dev code: ${data.devOtp}` : 'If that email exists, a reset code has been sent.');
+      setNotice(data.devOtp ? `Dev code: ${data.devOtp}` : 'A reset code has been sent to your email.');
       setPhase(2);
     } catch (e) { setError(e.response?.data?.error || 'Something went wrong'); }
     finally { setLoading(false); }
@@ -42,6 +43,7 @@ export default function ForgotPasswordScreen({ navigation }) {
   const doReset = async () => {
     if (otp.length !== 6) { setError('Enter the 6-digit code'); return; }
     if (newPass.length < 8) { setError('Password must be at least 8 characters'); return; }
+    if (newPass !== confirmPass) { setError('Passwords do not match'); return; }
     setError(''); setLoading(true);
     try {
       await resetPassword(email.trim().toLowerCase(), otp, newPass);
@@ -81,7 +83,9 @@ export default function ForgotPasswordScreen({ navigation }) {
               <Field icon="keypad-outline" value={otp} onChangeText={(v) => { setOtp(v.replace(/\D/g, '').slice(0, 6)); setError(''); }}
                 keyboardType="number-pad" placeholder="6-digit code" />
               <Field icon="lock-closed-outline" value={newPass} onChangeText={(v) => { setNewPass(v); setError(''); }}
-                secureTextEntry placeholder="New password (min 8 chars)" error={error} />
+                secureTextEntry placeholder="New password (min 8 chars)" />
+              <Field icon="lock-closed-outline" value={confirmPass} onChangeText={(v) => { setConfirmPass(v); setError(''); }}
+                secureTextEntry placeholder="Confirm password" error={error} />
               <TouchableOpacity style={s.btn} activeOpacity={0.85} disabled={loading} onPress={doReset}>
                 <LinearGradient colors={['#7c3aed', '#ec4899']} style={s.btnGrad} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
                   {loading ? <ActivityIndicator color="#fff" /> : <Text style={s.btnTxt}>Reset password</Text>}

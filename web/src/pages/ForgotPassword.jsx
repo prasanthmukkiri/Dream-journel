@@ -12,6 +12,7 @@ export default function ForgotPassword() {
   const [otp, setOtp] = useState('');
   const [devOtp, setDevOtp] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -26,7 +27,7 @@ export default function ForgotPassword() {
     try {
       const d = await api.forgotPassword(email.trim().toLowerCase());
       if (d.devOtp) setDevOtp(String(d.devOtp));
-      setNotice('If that email exists, a reset code has been sent.');
+      setNotice('A reset code has been sent to your email.');
       setStep(2);
     } catch (e2) { setErr(e2.message || 'Could not send the reset code.'); }
     finally { setBusy(false); }
@@ -36,6 +37,7 @@ export default function ForgotPassword() {
     e.preventDefault();
     if (otp.trim().length !== 6) { setErr('Enter the 6-digit code from your email.'); return; }
     if (newPassword.length < 8) { setErr('Password must be at least 8 characters.'); return; }
+    if (newPassword !== confirmPassword) { setErr('Passwords do not match.'); return; }
     setErr(''); setBusy(true);
     try {
       await api.resetPassword(email.trim().toLowerCase(), otp.trim(), newPassword);
@@ -91,6 +93,9 @@ export default function ForgotPassword() {
               <input className="input" type={showPass ? 'text' : 'password'} autoComplete="new-password" placeholder="At least 8 characters" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
               <button type="button" className="mini-btn ghost" onClick={() => setShowPass((v) => !v)}>{showPass ? 'Hide' : 'Show'}</button>
             </div>
+
+            <label className="label">Confirm password</label>
+            <input className="input" type={showPass ? 'text' : 'password'} autoComplete="new-password" placeholder="Re-enter password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required />
 
             {err ? <div className="auth-err">{err}</div> : null}
 
