@@ -123,7 +123,12 @@ export default function Support() {
       botSay('You’re already connected to the team — just type your message below 👇', {}, 400);
       return;
     }
-    if (!humanMode) setItems((i) => [...i, { kind: 'sys', body: 'Connecting you to the Hallune support team…', at: Date.now() }]);
+    if (!humanMode) {
+      const cid = Date.now();
+      setItems((i) => [...i, { kind: 'sys', cid, body: 'Connecting you to the Hallune support team…', connecting: true, at: cid }]);
+      // Feels like a real hand-off: spinner for a beat, then a "connected" confirm.
+      setTimeout(() => setItems((i) => i.map((x) => (x.cid === cid ? { ...x, connecting: false, body: '✓ Connected — the team has your message and will reply right here.' } : x))), 1500);
+    }
     setHumanMode(true);
     setShowHistory(true); // reveal the (now-live) team conversation
     if (prefill) {
@@ -194,7 +199,7 @@ export default function Support() {
         {/* Assistant timeline */}
         {items.map((m, i) => (
           m.kind === 'sys' ? (
-            <div key={i} className="sup2-divider"><span>{m.body}</span></div>
+            <div key={i} className="sup2-divider"><span>{m.connecting ? <span className="spinner" style={{ width: 12, height: 12, display: 'inline-block', marginRight: 7, verticalAlign: -1 }} /> : null}{m.body}</span></div>
           ) : (
             <div key={i} className={'sup2-row ' + (m.kind === 'me' ? 'me' : 'them')}>
               {m.kind !== 'me' ? <Orb small /> : null}

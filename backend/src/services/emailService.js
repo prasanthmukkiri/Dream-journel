@@ -83,19 +83,14 @@ function buildRequest(prov, { to, subject, html, text }) {
  * @param {'verify'|'reset'} purpose
  * @returns {Promise<{sent:boolean, configured:boolean, provider?:string, reason?:string}>}
  */
-async function sendOTPEmail(to, otp, purpose = 'verify') {
+/** Generic sender — used for OTPs and any transactional email (e.g. support alerts). */
+async function sendMail(to, subject, html, text) {
   const prov = provider();
   if (!prov || !FROM) {
     logger.warn('Email not configured (no provider API key / EMAIL_FROM); skipping send');
     return { sent: false, configured: false };
   }
-  const subject = purpose === 'reset' ? 'Your Hallune password reset code' : 'Your Hallune verification code';
-  const req = buildRequest(prov, {
-    to,
-    subject,
-    html: otpEmailHtml(otp, purpose),
-    text: `Your Hallune code is ${otp}. It expires in 10 minutes.`,
-  });
+  const req = buildRequest(prov, { to, subject, html, text });
   try {
     const r = await fetch(req.url, { method: 'POST', headers: req.headers, body: JSON.stringify(req.body) });
     if (!r.ok) {
@@ -110,4 +105,13 @@ async function sendOTPEmail(to, otp, purpose = 'verify') {
   }
 }
 
-module.exports = { sendOTPEmail, isConfigured, provider };
+/**
+ * Send a one-time code by email.
+ * @returns {Promise<{sent:boolean, configured:boolean, provider?:string, reason?:string}>}
+ */
+async function sendOTPEmail(to, otp, purpose = 'verify') {
+  const subject = purpose === 'reset' ? 'Your Hallune password reset code' : 'Your Hallune verification code';
+  return sendMail(to, subject, otpEmailHtml(otp, purpose), `Your Hallune code is ${otp}. It expires in 10 minutes.`);
+}
+
+module.exports = { sendOTPEmail, sendMail, isConfigured, provider };

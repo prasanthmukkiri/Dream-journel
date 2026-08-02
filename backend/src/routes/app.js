@@ -121,9 +121,32 @@ router.post('/support', authenticateToken, async (req, res, next) => {
        RETURNING id, sender, body, created_at`,
       [req.user.id, text.slice(0, 2000)]
     );
-    // Notify staff consoles in real time (unchanged — agents keep full visibility
-    // even when the assistant answers, so nothing silently disappears).
-    emitToStaff('support:new', { userId: req.user.id, message: rows[0] });
+    // Notify staff consoles in real time — includes the username so the admin
+    // popup can say who's asking (agents keep full visibility even when the
+    // assistant answers, so nothing silently disappears).
+    const uname = req.user.username || null;
+    emitToStaff('support:new', { userId: req.user.id, username: uname, message: rows[0] });
+
+    // Email the team on a NEW support conversation (throttled per user via Redis
+    // so a normal back-and-forth doesn't flood the inbox). Best-effort, non-blocking.
+    (async () => {
+      try {
+        const redis = require('../config/redis');
+        const flag = `support:emailed:${req.user.id}`;
+        if (await redis.get(flag).catch(() => null)) return;
+        await redis.set(flag, '1', { ex: 1800 }).catch(() => {});
+        const { sendMail } = require('../services/emailService');
+        const inbox = process.env.SUPPORT_INBOX || 'support@pravshi.com';
+        const who = uname ? `@${uname}` : 'A user';
+        const safe = text.slice(0, 800).replace(/</g, '&lt;');
+        await sendMail(
+          inbox,
+          `🎧 New Hallune support request from ${who}`,
+          `<div style="font-family:system-ui,sans-serif;color:#1a1630"><p><b>${who}</b> started a support conversation:</p><blockquote style="border-left:3px solid #7c3aed;margin:0;padding:8px 14px;background:#f6f4fc;color:#333">${safe}</blockquote><p style="color:#666;font-size:13px">Open the admin support inbox to reply. (Automated alert — you'll get one per new conversation.)</p></div>`,
+          `${who} started a support conversation:\n\n${text.slice(0, 800)}\n\nOpen the admin support inbox to reply.`
+        );
+      } catch (e) { logger.warn('Support alert email failed', { error: e.message }); }
+    })();
 
     // This endpoint is the HUMAN thread. Once someone asks for the team, the
     // assistant stays out of the conversation — it does not reply here, so the

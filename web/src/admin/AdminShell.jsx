@@ -3,6 +3,7 @@ import { LayoutDashboard, TrendingUp, Users, Moon, Flag, Headphones, Ticket, Cre
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useAdmin } from './AdminAuth.jsx';
 import { adminApi, ADMIN_BASE_URL } from './adminApi';
+import { getAdminSocket, onAdminSocket } from './adminSocket';
 
 const GROUPS = [
   { label: 'OVERVIEW', items: [
@@ -58,6 +59,7 @@ export default function AdminShell({ title, subtitle, back, children }) {
   const [counts, setCounts] = useState(shellCache?.counts || { reports: 0, bugs: 0, support: 0 });
   const [apiOk, setApiOk] = useState(shellCache?.apiOk ?? true);
   const [dbMs, setDbMs] = useState(shellCache?.dbMs ?? null);
+  const [supportAlert, setSupportAlert] = useState(null);
   const [q, setQ] = useState('');
   const [results, setResults] = useState(null);
   const [searching, setSearching] = useState(false);
@@ -82,6 +84,22 @@ export default function AdminShell({ title, subtitle, back, children }) {
     });
     fetch(`${ADMIN_BASE_URL}/health`).then((r) => setApiOk(r.ok)).catch(() => setApiOk(false));
   }, [isSupport, isManager]);
+
+  // Live "new support request" popup — fires wherever an admin has the console
+  // open (the socket joins the staff room, so support agents, managers AND
+  // super-admins all get it). Click to jump into the inbox; auto-dismisses.
+  useEffect(() => {
+    getAdminSocket();
+    const off = onAdminSocket('support:new', (d) => {
+      setSupportAlert({ userId: d?.userId, username: d?.username, body: d?.message?.body || '', at: Date.now() });
+    });
+    return off;
+  }, []);
+  useEffect(() => {
+    if (!supportAlert) return;
+    const t = setTimeout(() => setSupportAlert(null), 15000);
+    return () => clearTimeout(t);
+  }, [supportAlert]);
 
   // "/" focuses global search
   useEffect(() => {
@@ -195,6 +213,21 @@ export default function AdminShell({ title, subtitle, back, children }) {
       </div>
 
       {open ? <div className="adm-scrim" onClick={() => setOpen(false)} /> : null}
+
+      {supportAlert ? (
+        <div className="adm-support-pop" role="alert">
+          <span className="adm-support-pop-ico">🎧</span>
+          <div className="adm-support-pop-body">
+            <div className="adm-support-pop-title">New support request{supportAlert.username ? ` · @${supportAlert.username}` : ''}</div>
+            {supportAlert.body ? <div className="adm-support-pop-msg">{supportAlert.body}</div> : null}
+            <div className="adm-support-pop-actions">
+              <button className="adm-support-pop-open" onClick={() => { navigate('/admin/support-inbox'); setSupportAlert(null); }}>Open inbox →</button>
+              <button className="adm-support-pop-dismiss" onClick={() => setSupportAlert(null)}>Dismiss</button>
+            </div>
+          </div>
+          <button className="adm-support-pop-x" onClick={() => setSupportAlert(null)} aria-label="Dismiss">✕</button>
+        </div>
+      ) : null}
     </div>
   );
 }
