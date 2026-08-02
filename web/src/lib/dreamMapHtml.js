@@ -247,7 +247,15 @@ ${token
     addDots();
   });
 
-  map.on('load', () => { addDots(); playIntro(); });
+  map.on('load', () => { addDots(); playIntro(); fixSize(); });
+
+  // Mobile Safari/Chrome hand the iframe its real width AFTER the map inits,
+  // leaving the canvas narrow with a white gap on the side. Force the canvas to
+  // match its container on load, on resize/rotate, and a few beats later.
+  function fixSize() { try { map.resize(); } catch (e) {} }
+  window.addEventListener('resize', fixSize);
+  window.addEventListener('orientationchange', () => setTimeout(fixSize, 250));
+  [120, 400, 900, 1600].forEach((ms) => setTimeout(fixSize, ms));
 
   // Tap "View dream →" → tell the host app to open the dream post.
   // Android: WebView bridge. Web: iframe → parent postMessage (same-origin).
