@@ -26,10 +26,11 @@ export function AuthProvider({ children }) {
     return () => window.removeEventListener('echo:logout', onForcedLogout);
   }, []);
 
-  const login = async (email, password, totpCode) => {
-    const d = await api.login(email, password, totpCode);
-    // Admin with 2FA — server asks for the authenticator code before issuing a token.
+  const login = async (email, password, totpCode, adminOtp) => {
+    const d = await api.login(email, password, totpCode, adminOtp);
+    // Admin second factor — server asks for a code before issuing a token.
     if (d.twoFactorRequired) return { twoFactorRequired: true };
+    if (d.adminOtpRequired) return { adminOtpRequired: true, email: d.email, devOtp: d.devOtp };
     // Admins / staff sign in on the same screen; route them to the admin panel.
     if (d.isAdmin && d.accessToken) {
       setAdminToken(d.accessToken);

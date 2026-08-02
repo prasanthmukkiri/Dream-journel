@@ -57,8 +57,10 @@ export default function LoginScreen({ navigation }) {
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [errors, setErrors] = useState({});
-  const [twoFA, setTwoFA] = useState(false);   // admin TOTP challenge active
+  const [twoFA, setTwoFA] = useState(false);   // staff TOTP challenge active
   const [totpCode, setTotpCode] = useState('');
+  const [adminOtpMode, setAdminOtpMode] = useState(false); // super-admin email OTP
+  const [adminOtp, setAdminOtp] = useState('');
 
   const handleGoogleLogin = async () => {
     setGoogleLoading(true);
@@ -68,7 +70,7 @@ export default function LoginScreen({ navigation }) {
       const userInfo = await GoogleSignin.signIn();
       const idToken = userInfo.data?.idToken || userInfo.idToken;
       if (!idToken) throw new Error('No ID token received');
-      const { data } = await loginGoogle(idToken, 'login');
+      const { data } = await loginGoogle(idToken);
       await setToken(data.accessToken);
       await AsyncStorage.setItem('user', JSON.stringify(data.user));
       const u = data.user;
@@ -104,9 +106,11 @@ export default function LoginScreen({ navigation }) {
     setErrors({});
     setLoading(true);
     try {
-      const { data } = await loginEmail(email.trim().toLowerCase(), password, twoFA ? totpCode.trim() : undefined);
-      // Admin has 2FA on — server asks for the authenticator code before issuing a token.
+      const { data } = await loginEmail(email.trim().toLowerCase(), password, twoFA ? totpCode.trim() : undefined, adminOtpMode ? adminOtp.trim() : undefined);
+      // Staff 2FA (TOTP) — server asks for the authenticator code first.
       if (data.twoFactorRequired) { setTwoFA(true); setLoading(false); return; }
+      // Super-admin email OTP — a code is emailed, then re-submitted.
+      if (data.adminOtpRequired) { setAdminOtpMode(true); if (data.devOtp) setAdminOtp(String(data.devOtp)); setLoading(false); return; }
       await setToken(data.accessToken);
       // Admins + management team sign in here too — route by role.
       if (data.isAdmin) {
@@ -193,7 +197,19 @@ export default function LoginScreen({ navigation }) {
             />
           )}
 
-          {!twoFA && (
+          {adminOtpMode && (
+            <Field
+              label="EMAIL VERIFICATION CODE"
+              icon="mail-open-outline"
+              value={adminOtp}
+              onChangeText={v => { setAdminOtp(v.replace(/[^0-9]/g, '').slice(0, 6)); setErrors(e => ({ ...e, submit: null })); }}
+              keyboardType="number-pad"
+              autoCapitalize="none"
+              placeholder="6-digit code from your email"
+            />
+          )}
+
+          {!twoFA && !adminOtpMode && (
             <TouchableOpacity style={s.forgot} onPress={() => navigation.navigate('ForgotPassword')}>
               <Text style={s.forgotTxt}>Forgot password?</Text>
             </TouchableOpacity>
@@ -210,7 +226,7 @@ export default function LoginScreen({ navigation }) {
             <LinearGradient colors={['#7c3aed', '#ec4899']} style={s.btnGrad} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
               {loading
                 ? <ActivityIndicator color="#fff" />
-                : <Text style={s.btnTxt}>{twoFA ? 'Verify' : 'Login'}</Text>
+                : <Text style={s.btnTxt}>{(twoFA || adminOtpMode) ? 'Verify' : 'Login'}</Text>
               }
             </LinearGradient>
           </TouchableOpacity>

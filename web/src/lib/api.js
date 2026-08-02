@@ -85,7 +85,7 @@ export const API_BASE_URL = BASE_URL;
 
 export const api = {
   // Auth
-  login: (email, password, totpCode) => request('/api/auth/login', { method: 'POST', auth: false, body: { email, password, ...(totpCode ? { totpCode } : {}) } }),
+  login: (email, password, totpCode, adminOtp) => request('/api/auth/login', { method: 'POST', auth: false, body: { email, password, ...(totpCode ? { totpCode } : {}), ...(adminOtp ? { adminOtp } : {}) } }),
   register: (data) => request('/api/auth/register', { method: 'POST', auth: false, body: data }),
   sendEmailOtp: (email) => request('/api/auth/send-email-otp', { method: 'POST', auth: false, body: { email } }),
   verifyEmailOtp: (email, otp) => request('/api/auth/verify-email-otp', { method: 'POST', auth: false, body: { email, otp } }),

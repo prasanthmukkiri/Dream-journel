@@ -119,10 +119,12 @@ export const verifyOTP = (phone, otp) =>
   api.post('/api/auth/verify-otp', { phone, otp });
 
 // Auth — email + password
-export const loginEmail = (email, password, totpCode) =>
-  api.post('/api/auth/login', { email, password, ...(totpCode ? { totpCode } : {}) });
+export const loginEmail = (email, password, totpCode, adminOtp) =>
+  api.post('/api/auth/login', { email, password, ...(totpCode ? { totpCode } : {}), ...(adminOtp ? { adminOtp } : {}) });
 
-export const loginGoogle = (idToken, mode = 'login') =>
+// mode 'register' upserts — signs in existing users AND creates new ones, so
+// "Continue with Google" works from both the login and the register screens.
+export const loginGoogle = (idToken, mode = 'register') =>
   api.post('/api/auth/google', { idToken, mode });
 
 export const checkUsername = (username) =>

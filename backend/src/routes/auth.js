@@ -388,8 +388,23 @@ router.post('/login', authLimiter,
           const admin = adminRes.rows[0];
           const ok = await bcrypt.compare(password, admin.password_hash);
           if (!ok) return res.status(401).json({ error: 'Invalid email or password' });
-          // Second factor (TOTP) — required once the admin has enabled it.
-          if (admin.totp_enabled) {
+          // Super-admin: email-OTP second factor (always on). A 6-digit code is
+          // emailed on the first call; the client re-submits it as `adminOtp`.
+          if (admin.role === 'superadmin') {
+            const adminOtp = String(req.body.adminOtp || '').replace(/\s/g, '');
+            if (!adminOtp) {
+              const otp = generateOTP();
+              await storeOTP(`adminlogin:${admin.email}`, otp);
+              const delivery = await sendOTPEmail(admin.email, otp, 'verify');
+              if (!DEV_MODE && !delivery.sent) return res.status(503).json({ error: 'Could not send the login code. Please try again.' });
+              const resp = { adminOtpRequired: true, email: admin.email };
+              if (DEV_MODE) resp.devOtp = otp;
+              return res.status(200).json(resp);
+            }
+            const valid = await verifyOTP(`adminlogin:${admin.email}`, adminOtp);
+            if (!valid) return res.status(401).json({ error: 'Invalid or expired login code' });
+          } else if (admin.totp_enabled) {
+            // Staff second factor (TOTP) — required once the admin has enabled it.
             const totpCode = String(req.body.totpCode || '').replace(/\s/g, '');
             if (!totpCode) return res.status(200).json({ twoFactorRequired: true });
             const { authenticator } = require('otplib');

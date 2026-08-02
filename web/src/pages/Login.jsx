@@ -15,8 +15,10 @@ export default function Login() {
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
   const [otpSent, setOtpSent] = useState(false);
-  const [need2fa, setNeed2fa] = useState(false); // admin TOTP challenge
+  const [need2fa, setNeed2fa] = useState(false); // staff TOTP challenge
   const [totp, setTotp] = useState('');
+  const [adminOtpMode, setAdminOtpMode] = useState(false); // super-admin email OTP
+  const [adminOtp, setAdminOtp] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -28,8 +30,9 @@ export default function Login() {
     e.preventDefault();
     setErr(''); setBusy(true);
     try {
-      const r = await login(email.trim(), password, need2fa ? totp : undefined);
-      if (r?.twoFactorRequired) { setNeed2fa(true); setBusy(false); return; } // admin needs a code
+      const r = await login(email.trim(), password, need2fa ? totp : undefined, adminOtpMode ? adminOtp : undefined);
+      if (r?.twoFactorRequired) { setNeed2fa(true); setBusy(false); return; } // staff TOTP
+      if (r?.adminOtpRequired) { setAdminOtpMode(true); if (r.devOtp) setAdminOtp(String(r.devOtp)); setBusy(false); return; } // super-admin email code
       if (r?.isAdmin) { navigate('/admin'); return; }                          // route admins to the panel
       navigate('/');
     } catch (e2) {
@@ -97,7 +100,7 @@ export default function Login() {
               <Link to="/forgot-password" className="forgot-link">Forgot password?</Link>
             </div>
             <div className="pass-wrap">
-              <input className="input" type={showPass ? 'text' : 'password'} autoComplete="current-password" placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} disabled={need2fa} required />
+              <input className="input" type={showPass ? 'text' : 'password'} autoComplete="current-password" placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} disabled={need2fa || adminOtpMode} required />
               <button type="button" className="pass-eye" tabIndex={-1} title={showPass ? 'Hide password' : 'Show password'} onClick={() => setShowPass((v) => !v)}>{showPass ? <EyeOff size={16} /> : <Eye size={16} />}</button>
             </div>
 
@@ -109,13 +112,21 @@ export default function Login() {
               </>
             ) : null}
 
+            {adminOtpMode ? (
+              <>
+                <label className="label">Email verification code</label>
+                <input className="input otp-input" inputMode="numeric" maxLength={6} placeholder="••••••" value={adminOtp} onChange={(e) => setAdminOtp(e.target.value.replace(/\D/g, '').slice(0, 6))} autoFocus required />
+                <div className="auth-note" style={{ background: 'rgba(124,92,255,.12)', borderColor: 'rgba(124,92,255,.35)', color: 'var(--accent)' }}>🔐 Super-admin — enter the 6-digit code we emailed to you.</div>
+              </>
+            ) : null}
+
             {err ? <div className="auth-err">{err}</div> : null}
 
             <button className="btn btn-primary btn-block btn-lg" style={{ marginTop: 22 }} disabled={busy}>
-              {busy ? <span className="spinner" /> : need2fa ? 'Verify & sign in' : 'Sign in'}
+              {busy ? <span className="spinner" /> : (need2fa || adminOtpMode) ? 'Verify & sign in' : 'Sign in'}
             </button>
 
-            {!need2fa ? (
+            {!need2fa && !adminOtpMode ? (
               <>
                 {/* Phone/SMS OTP hidden for launch — needs an SMS provider + India DLT. Add back post-launch. */}
                 <div className="auth-divider">OR</div>
@@ -126,7 +137,7 @@ export default function Login() {
                 <div className="auth-switch">New to Hallune? <Link to="/register">Create an account</Link></div>
               </>
             ) : (
-              <button type="button" className="linklike" style={{ display: 'block', margin: '16px auto 0' }} onClick={() => { setNeed2fa(false); setTotp(''); setErr(''); }}>← Back</button>
+              <button type="button" className="linklike" style={{ display: 'block', margin: '16px auto 0' }} onClick={() => { setNeed2fa(false); setAdminOtpMode(false); setTotp(''); setAdminOtp(''); setErr(''); }}>← Back</button>
             )}
           </form>
         ) : (
