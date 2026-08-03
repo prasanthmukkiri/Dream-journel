@@ -628,7 +628,7 @@ button.rc-act:hover { border-color: var(--border-bright); color: #fff; }
 .feed-sentinel { display: grid; place-items: center; padding: 24px; min-height: 40px; }
 
 /* ── Dream Map (Snapchat-style globe) ────────────────────── */
-.dmap { position: fixed; inset: 0; left: var(--sidebar-w); background: #05030d; z-index: 5; }
+.dmap { position: fixed; top: 0; right: 0; left: var(--sidebar-w); height: var(--vhx); height: var(--dvhx); background: #05030d; z-index: 5; }
 .dmap-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
 .dmap-pill { position: absolute; top: 16px; left: 18px; z-index: 10; display: inline-flex; align-items: center; gap: 7px; background: rgba(0,0,0,.72); border: 1px solid rgba(34,211,238,.4); color: var(--cyan); font-size: 11.5px; font-weight: 800; letter-spacing: .5px; padding: 7px 14px; border-radius: 999px; backdrop-filter: blur(8px); }
 .dmap-live { width: 7px; height: 7px; border-radius: 50%; background: var(--cyan); animation: pulse 1.6s infinite; }
@@ -643,7 +643,7 @@ button.rc-act:hover { border-color: var(--border-bright); color: #fff; }
 .dmap-legend .dmap-arc { width: 16px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, #c084fc, #f0e7ff); box-shadow: 0 0 6px #a855f7; }
 .dmap-note { position: absolute; bottom: 20px; left: 18px; z-index: 10; background: rgba(0,0,0,.72); border: 1px solid var(--hairline); color: var(--subtitle); font-size: 11.5px; padding: 8px 12px; border-radius: 10px; max-width: 340px; }
 .dmap-note code { color: var(--accent); }
-@media (max-width: 900px) { .dmap { left: 0; bottom: 66px; } }
+@media (max-width: 900px) { .dmap { left: 0; height: calc(var(--vhx) - 66px); height: calc(var(--dvhx) - 66px); } }
 
 /* Dream detail: dreamt highlight + publish banner */
 .dd-pill.btn-like.on { background: rgba(139,92,246,.24); border-color: var(--border-bright); color: #fff; }
