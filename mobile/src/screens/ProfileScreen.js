@@ -2,7 +2,7 @@ import React, { useState, useCallback, useEffect } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
   Alert, Dimensions, RefreshControl,
-  Platform, StatusBar,
+  Platform, StatusBar, Share,
 } from 'react-native';
 import { Image as FastImage } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -193,7 +193,16 @@ export default function ProfileScreen({ navigation }) {
               <Text style={s.editBtnTxt}>Edit Profile</Text>
             </LinearGradient>
           </TouchableOpacity>
-          <TouchableOpacity style={s.iconSquare} activeOpacity={0.8} onPress={() => Alert.alert('Share', 'Share profile link coming soon!')}>
+          <TouchableOpacity style={s.iconSquare} activeOpacity={0.8} onPress={async () => {
+            haptics.light();
+            const uname = user?.username;
+            if (!uname) return;
+            try {
+              await Share.share({
+                message: `Follow @${uname}'s dreams on Hallune\nhttps://hallune.pravshi.com/u/${uname}`,
+              });
+            } catch (_) { /* user cancelled or share unavailable */ }
+          }}>
             <Ionicons name="share-social-outline" size={19} color="#fff" />
           </TouchableOpacity>
         </View>
