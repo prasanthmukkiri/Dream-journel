@@ -134,17 +134,24 @@ router.post('/support', authenticateToken, async (req, res, next) => {
         const redis = require('../config/redis');
         const flag = `support:emailed:${req.user.id}`;
         if (await redis.get(flag).catch(() => null)) return;
-        await redis.set(flag, '1', { ex: 1800 }).catch(() => {});
         const { sendMail } = require('../services/emailService');
         const inbox = process.env.SUPPORT_INBOX || 'support@pravshi.com';
         const who = uname ? `@${uname}` : 'A user';
         const safe = text.slice(0, 800).replace(/</g, '&lt;');
-        await sendMail(
+        const result = await sendMail(
           inbox,
           `🎧 New Hallune support request from ${who}`,
           `<div style="font-family:system-ui,sans-serif;color:#1a1630"><p><b>${who}</b> started a support conversation:</p><blockquote style="border-left:3px solid #7c3aed;margin:0;padding:8px 14px;background:#f6f4fc;color:#333">${safe}</blockquote><p style="color:#666;font-size:13px">Open the admin support inbox to reply. (Automated alert — you'll get one per new conversation.)</p></div>`,
           `${who} started a support conversation:\n\n${text.slice(0, 800)}\n\nOpen the admin support inbox to reply.`
         );
+        // Only start the 30-min quiet window once an email ACTUALLY went out — a
+        // failed send must stay retryable, not silently mute alerts for 30 min.
+        if (result?.sent) {
+          await redis.set(flag, '1', { ex: 1800 }).catch(() => {});
+          logger.info('Support alert emailed', { inbox, userId: req.user.id });
+        } else {
+          logger.warn('Support alert NOT sent', { inbox, reason: result?.reason || 'not-configured' });
+        }
       } catch (e) { logger.warn('Support alert email failed', { error: e.message }); }
     })();
 
