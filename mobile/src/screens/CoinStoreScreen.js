@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Alert, Platform, StatusBar } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Alert, Platform, StatusBar, Linking, AppState } from 'react-native';
 import { Ionicons , FontAwesome5 } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getWallet, getCoinPacks, createRazorpayOrder, verifyRazorpayPayment } from '../services/api';
+import { getWallet, getCoinPacks, createRazorpayOrder, verifyRazorpayPayment, createCheckoutHandoff } from '../services/api';
 import { openRazorpayCheckout } from '../services/razorpayCheckout';
 import { colors } from '../utils/theme';
 import Stars from '../components/Stars';
@@ -39,11 +39,32 @@ export default function CoinStoreScreen({ navigation }) {
   }, []);
   useEffect(() => { load(); }, [load]);
 
-  // Buying coins is WEB ONLY. The Android app shows balances + packs for
-  // reference but does not sell coins in-app — top-ups happen on the website.
+  // Coming back from the browser after paying on the web — refresh the balance so
+  // the newly-purchased coins show up without the user having to reopen the screen.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') load(); });
+    return () => sub.remove();
+  }, [load]);
+
+  // Buying coins is WEB ONLY. The Android app can't sell coins in-app (Play
+  // policy), so a tap hands the purchase off to Razorpay on the website: we mint
+  // a one-time link that opens the coin store already signed in, with this pack
+  // pre-selected, and open it in the device browser. Balance syncs on return.
   const buy = async (pack) => {
     if (Platform.OS !== 'web') {
-      Alert.alert('Top up on the website', 'Coins are added on the Hallune website — open it in your browser to purchase. The app keeps your balance in sync.');
+      setBuying(pack.id);
+      try {
+        const { data } = await createCheckoutHandoff(pack.id);
+        if (data?.url) {
+          haptics.medium();
+          await Linking.openURL(data.url);
+        } else {
+          Alert.alert('Top up on the website', 'Open hallune.pravshi.com in your browser to buy coins.');
+        }
+      } catch (e) {
+        haptics.error();
+        Alert.alert('Could not open checkout', e?.response?.data?.error || 'Please try again, or buy coins on the Hallune website.');
+      } finally { setBuying(null); }
       return;
     }
     haptics.medium();
@@ -101,7 +122,7 @@ export default function CoinStoreScreen({ navigation }) {
           {!isWeb && (
             <View style={s.webNotice}>
               <Ionicons name="globe-outline" size={16} color="#c4b5fd" />
-              <Text style={s.webNoticeTxt}>Top up your coins on the Hallune website. Your balance syncs here automatically.</Text>
+              <Text style={s.webNoticeTxt}>Tap a pack to pay securely on the Hallune website. Your balance syncs back here automatically.</Text>
             </View>
           )}
           <Text style={s.sectionLabel}>{isWeb ? 'CHOOSE A PACK' : 'COIN PACKS'}</Text>
@@ -126,14 +147,18 @@ export default function CoinStoreScreen({ navigation }) {
                       : <Text style={s.buyTxt}>{money(pack.price_cents, pack.currency)}</Text>}
                   </View>
                 ) : (
-                  <View style={s.priceTag}><Text style={s.priceTagTxt}>{money(pack.price_cents, pack.currency)}</Text></View>
+                  <View style={s.priceTag}>
+                    {buying === pack.id
+                      ? <ActivityIndicator size="small" color={colors.text} />
+                      : <Text style={s.priceTagTxt}>{money(pack.price_cents, pack.currency)}</Text>}
+                  </View>
                 )}
               </TouchableOpacity>
             ))}
           </View>
           <Text style={s.note}>{isWeb
             ? 'Secure payment via Razorpay. Coins are credited by our server only after the payment is cryptographically verified.'
-            : 'Coins are purchased on the Hallune website. Prices shown for reference; your balance updates automatically after a top-up.'}</Text>
+            : 'Tapping a pack opens the Hallune website to pay securely via Razorpay. Coins are credited by our server after the payment is verified, and your balance updates here automatically.'}</Text>
         </ScrollView>
       )}
     </View>

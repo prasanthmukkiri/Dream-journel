@@ -96,6 +96,8 @@ export const api = {
   resetPassword: (email, otp, newPassword) => request('/api/auth/reset-password', { method: 'POST', auth: false, body: { email, otp, newPassword } }),
   // Google: mode 'register' both signs in existing users and creates new ones.
   loginGoogle: (idToken, mode = 'register') => request('/api/auth/google', { method: 'POST', auth: false, body: { idToken, mode } }),
+  // Exchange a one-time mobile coin-checkout token for a web session (see /pay).
+  handoffExchange: (token) => request('/api/auth/handoff', { method: 'POST', auth: false, body: { token } }),
   logout: () => request('/api/auth/logout', { method: 'POST', auth: false }),
   me: () => request('/api/users/me'),
   saveOnboarding: (interests) => request('/api/users/onboarding', { method: 'PUT', body: { interests } }),

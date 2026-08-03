@@ -2,10 +2,12 @@
 // No endpoint here lets a client set/increment its own balance. Credits happen
 // ONLY via verified purchases (or admin endpoints elsewhere). Every wallet
 // touched is the authenticated user's own (req.user.id) — never a body user_id.
+const crypto = require('crypto');
 const express = require('express');
 const router = express.Router();
 const { body, validationResult } = require('express-validator');
 const pool = require('../config/database');
+const redis = require('../config/redis');
 const logger = require('../config/logger');
 const { authenticateToken } = require('../middleware/auth');
 const { purchaseLimiter } = require('../middleware/rateLimiter');
@@ -340,6 +342,25 @@ router.post('/razorpay/verify', purchaseLimiter,
       if (err instanceof CoinError) return res.status(400).json({ error: err.message });
       next(err);
     } finally { client.release(); }
+  }
+);
+
+// POST /api/coins/checkout-handoff — mint a ONE-TIME link that opens the web coin
+// store already signed in as this user. The Android app can't sell coins in-app,
+// so a "buy coins" tap hands the purchase off to Razorpay on the website: the app
+// calls this, then opens the returned URL in the device browser. The token is
+// single-use, expires in 5 minutes, and only ever encodes the *authenticated*
+// caller's id (never a client-supplied user) — see /api/auth/handoff for exchange.
+router.post('/checkout-handoff',
+  [body('packId').optional().isString().trim().isLength({ max: 64 })],
+  async (req, res, next) => {
+    try {
+      const token = crypto.randomBytes(32).toString('base64url');
+      await redis.set(`coinhandoff:${token}`, String(req.user.id), { ex: 300 });
+      const webBase = (process.env.WEB_BASE_URL || 'https://hallune.pravshi.com').replace(/\/$/, '');
+      const packParam = req.body.packId ? `&pack=${encodeURIComponent(String(req.body.packId))}` : '';
+      res.json({ url: `${webBase}/pay?ho=${token}${packParam}`, expiresIn: 300 });
+    } catch (err) { next(err); }
   }
 );
 

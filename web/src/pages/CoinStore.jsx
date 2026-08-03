@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Coins, Gift, Image as ImageIcon, Clapperboard } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../auth.jsx';
 
@@ -33,6 +33,8 @@ const perCoin = (cents, coins, currency) => {
 
 export default function CoinStore() {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const autoBought = useRef(false);
   const { user, setUser } = useAuth();
   const [packs, setPacks] = useState([]);
   const [balance, setBalance] = useState(null);
@@ -109,6 +111,17 @@ export default function CoinStore() {
       showToast(e.status === 503 ? 'Payments are not available yet.' : (e.message || 'Could not start checkout.'));
     } finally { setBuying(''); }
   };
+
+  // Arriving from the mobile app (/pay?...&pack=<id> → /coins?pack=<id>): open the
+  // Razorpay window for that pack automatically, so the tap on the phone flows
+  // straight into payment on the web. Runs once, after the packs have loaded.
+  useEffect(() => {
+    if (autoBought.current || loading) return;
+    const wanted = params.get('pack');
+    if (!wanted) return;
+    const pack = packs.find((p) => String(p.id) === String(wanted));
+    if (pack) { autoBought.current = true; buy(pack); }
+  }, [loading, packs]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="coins">

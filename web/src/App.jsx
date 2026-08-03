@@ -17,6 +17,7 @@ import MessageRequests from './pages/MessageRequests.jsx';
 import Chat from './pages/Chat.jsx';
 import CreateDream from './pages/CreateDream.jsx';
 import CoinStore from './pages/CoinStore.jsx';
+import PayHandoff from './pages/PayHandoff.jsx';
 import Notifications from './pages/Notifications.jsx';
 import Search from './pages/Search.jsx';
 import Saved from './pages/Saved.jsx';
@@ -62,6 +63,8 @@ export default function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
+        {/* Mobile → web coin checkout bridge (exchanges a one-time token, then → /coins) */}
+        <Route path="/pay" element={<PayHandoff />} />
         {/* Onboarding — authenticated but full-screen (outside the app shell) */}
         <Route path="/onboarding" element={<Protected><Onboarding /></Protected>} />
         <Route path="/complete-profile" element={<Protected><CompleteProfile /></Protected>} />

@@ -176,6 +176,35 @@ router.post('/logout', async (req, res, next) => {
   }
 });
 
+// ── Coin-checkout handoff (mobile → web) ──────────────────────────────────────
+// The Android app can't sell coins in-app, so it hands the purchase off to
+// Razorpay on the website. It mints a one-time token (POST /api/coins/checkout-
+// handoff) and opens /pay?ho=<token> in the browser; this endpoint exchanges that
+// token for a normal web session so the user lands on the coin store signed in.
+// The token is single-use (burned on read) and expired 5 min after minting.
+router.post('/handoff', authLimiter, async (req, res, next) => {
+  try {
+    const token = String(req.body.token || '').trim();
+    if (!token || token.length > 128) return res.status(400).json({ error: 'Missing token' });
+    const key = `coinhandoff:${token}`;
+    const userId = await redis.get(key);
+    if (!userId) return res.status(401).json({ error: 'This checkout link has expired. Please try again from the app.' });
+    await redis.del(key).catch(() => {}); // one-time use — burn it immediately
+
+    const uq = await pool.query('SELECT id, username, email, avatar_url FROM users WHERE id = $1', [String(userId)]);
+    const user = uq.rows[0];
+    if (!user) return res.status(404).json({ error: 'Account not found' });
+
+    const accessToken = jwt.sign({ id: user.id, username: user.username }, process.env.JWT_ACCESS_SECRET, { expiresIn: '1h' });
+    const refreshTok = await refreshStore.issueRefresh(redis, user.id);
+    res.cookie('refreshToken', refreshTok, refreshCookieOpts());
+    res.json({
+      accessToken,
+      user: { id: user.id, username: user.username, email: user.email, avatarUrl: user.avatar_url },
+    });
+  } catch (err) { next(err); }
+});
+
 // ── Check username availability ───────────────────────────────────────────────
 router.get('/check-username/:username', async (req, res, next) => {
   try {

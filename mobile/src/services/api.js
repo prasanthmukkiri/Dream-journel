@@ -329,6 +329,9 @@ export const purchaseCoins = (productId, token) => api.post('/api/coins/purchase
 // Web (Razorpay) coin purchases
 export const createRazorpayOrder = (packId) => api.post('/api/coins/razorpay/order', { packId });
 export const verifyRazorpayPayment = (payload) => api.post('/api/coins/razorpay/verify', payload);
+// Android can't sell coins in-app → mint a one-time link that opens the web coin
+// store already signed in, then hand the payment off to Razorpay in the browser.
+export const createCheckoutHandoff = (packId) => api.post('/api/coins/checkout-handoff', { packId });
 
 // Trending
 export const getTrending = () =>

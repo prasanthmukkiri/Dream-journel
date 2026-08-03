@@ -50,6 +50,18 @@ export function AuthProvider({ children }) {
     return d;
   };
 
+  // Mobile → web coin checkout: exchange the one-time token for a session, then
+  // hydrate the full profile so the completion gate (dob/sex/country) is correct.
+  const handoffLogin = async (token) => {
+    const d = await api.handoffExchange(token);
+    if (d.accessToken) setToken(d.accessToken);
+    let u = d.user;
+    try { const me = await api.me(); if (me.user) u = me.user; } catch (_) {}
+    if (u) { setUser(u); setStoredUser(u); }
+    getSocket();
+    return u;
+  };
+
   const loginWithGoogle = async (idToken) => {
     const d = await api.loginGoogle(idToken);
     if (d.accessToken) setToken(d.accessToken);
@@ -71,5 +83,5 @@ export function AuthProvider({ children }) {
     disconnectSocket(); clearToken(); setStoredUser(null); setUser(null);
   };
 
-  return <AuthCtx.Provider value={{ user, setUser, ready, login, register, loginWithGoogle, loginWithPhone, logout }}>{children}</AuthCtx.Provider>;
+  return <AuthCtx.Provider value={{ user, setUser, ready, login, register, loginWithGoogle, loginWithPhone, handoffLogin, logout }}>{children}</AuthCtx.Provider>;
 }
