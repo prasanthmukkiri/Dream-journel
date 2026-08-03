@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { clearToken } from '../../utils/tokenStore';
 import { connectSocket, disconnectSocket, onSocket } from '../../services/socket';
-import { adminMe } from '../../services/api';
+import { adminMe, adminSupportAccept } from '../../services/api';
 import { colors } from '../../utils/theme';
 import AdminManagement from './AdminManagement';
 import AdminDashboard from './AdminDashboard';
@@ -42,9 +42,21 @@ export default function AdminHomeScreen({ navigation, route }) {
   // Live "new support request" popup — the socket joins the staff room (admin
   // token), so support agents, managers AND super-admins all get it on mobile.
   useEffect(() => {
-    const off = onSocket('support:new', (d) => setSupportAlert({ username: d?.username, body: d?.message?.body || '' }));
-    return off;
+    const off = onSocket('support:new', (d) => setSupportAlert({ userId: d?.userId, username: d?.username, body: d?.message?.body || '' }));
+    // Another console accepted it → clear our popup (team hand-off).
+    const offClaimed = onSocket('support:claimed', (d) =>
+      setSupportAlert((cur) => (cur && cur.userId === d?.userId ? null : cur)));
+    return () => { off && off(); offClaimed && offClaimed(); };
   }, []);
+
+  // Accept a live request: the user sees "an agent has joined", and we open the
+  // support console for this admin.
+  const acceptSupport = async () => {
+    const uid = supportAlert?.userId;
+    setSupportAlert(null);
+    setTab('chat');
+    if (uid) { try { await adminSupportAccept(uid); } catch (_) { /* console still opens */ } }
+  };
   useEffect(() => {
     if (!supportAlert) return;
     const t = setTimeout(() => setSupportAlert(null), 15000);
@@ -117,17 +129,19 @@ export default function AdminHomeScreen({ navigation, route }) {
 
       {/* Live new-support-request popup — overlays the whole console */}
       {supportAlert ? (
-        <TouchableOpacity activeOpacity={0.9} style={s.pop} onPress={() => { setTab('chat'); setSupportAlert(null); }}>
+        <View style={s.pop}>
           <Text style={s.popIco}>🎧</Text>
           <View style={{ flex: 1 }}>
             <Text style={s.popTitle}>New support request{supportAlert.username ? ` · @${supportAlert.username}` : ''}</Text>
             {supportAlert.body ? <Text style={s.popMsg} numberOfLines={2}>{supportAlert.body}</Text> : null}
-            <Text style={s.popCta}>Tap to open ›</Text>
+            <TouchableOpacity onPress={acceptSupport} activeOpacity={0.85} style={s.popAccept}>
+              <Text style={s.popAcceptTxt}>Accept &amp; reply →</Text>
+            </TouchableOpacity>
           </View>
           <TouchableOpacity onPress={() => setSupportAlert(null)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
             <Ionicons name="close" size={18} color="#8a85a4" />
           </TouchableOpacity>
-        </TouchableOpacity>
+        </View>
       ) : null}
     </View>
   );
@@ -164,4 +178,6 @@ const s = StyleSheet.create({
   popTitle: { color: '#fff', fontSize: 13, fontWeight: '800' },
   popMsg: { color: '#b8b2d0', fontSize: 12, marginTop: 2, lineHeight: 16 },
   popCta: { color: '#c4b5fd', fontSize: 11, fontWeight: '700', marginTop: 5 },
+  popAccept: { alignSelf: 'flex-start', marginTop: 8, backgroundColor: '#7c3aed', borderRadius: 9, paddingHorizontal: 12, paddingVertical: 6 },
+  popAcceptTxt: { color: '#fff', fontSize: 12, fontWeight: '800' },
 });

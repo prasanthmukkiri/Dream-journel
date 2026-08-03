@@ -438,6 +438,8 @@ export const adminSupportThreads = () => api.get('/api/admin/support/threads');
 export const adminSupportThread = (userId) => api.get(`/api/admin/support/threads/${userId}`);
 export const adminSupportReply = (userId, body) =>
   api.post(`/api/admin/support/threads/${userId}`, { body });
+export const adminSupportAccept = (userId) =>
+  api.post(`/api/admin/support/threads/${userId}/accept`);
 export const adminStaffMessages = () => api.get('/api/admin/staff/messages');
 export const adminStaffSend = (body) => api.post('/api/admin/staff/messages', { body });
 // Moderation

@@ -83,7 +83,14 @@ export default function SupportChatTab() {
       botSay("Hi 👋 I'm the Hallune Assistant. Pick a topic or type your question — I answer instantly. Anything deeper, I'll bring in our human team.", { chips: true }, 900);
     });
     const off = onSocket('support:new', () => { load(); scrollEnd(); });
-    return () => off && off();
+    // A real agent pressed "Accept" → confirm live that a human has joined.
+    const offAccepted = onSocket('support:accepted', (d) => {
+      const agent = d?.agent || 'The team';
+      setHumanMode(true);
+      setItems((i) => [...i, { kind: 'sys', body: `✓ ${agent} from the Hallune team joined — they'll reply here.`, id: 'acc' + Date.now() }]);
+      scrollEnd();
+    });
+    return () => { off && off(); offAccepted && offAccepted(); };
   }, [load, botSay]);
 
   // A chip is just a pre-written question — it goes through the same /ask path

@@ -73,6 +73,7 @@ export const adminApi = {
   kbRetire: (id) => req(`/api/admin/kb/${id}`, { method: 'DELETE' }),
   supportThread: (userId) => req(`/api/admin/support/threads/${userId}`),
   replySupport: (userId, body) => req(`/api/admin/support/threads/${userId}`, { method: 'POST', body: { body } }),
+  acceptSupport: (userId) => req(`/api/admin/support/threads/${userId}/accept`, { method: 'POST' }),
   // Notifications / push
   broadcast: (payload) => req('/api/admin/broadcast', { method: 'POST', body: payload }),
   broadcasts: () => req('/api/admin/broadcasts'),

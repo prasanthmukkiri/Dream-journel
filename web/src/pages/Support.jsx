@@ -92,6 +92,17 @@ export default function Support() {
     return () => { off(); clearInterval(iv); };
   }, [humanMode]);
 
+  // A real agent pressed "Accept" → confirm live that a human has joined.
+  useEffect(() => {
+    const off = onSocket('support:accepted', (d) => {
+      const agent = d?.agent || 'The team';
+      setHumanMode(true);
+      setShowHistory(true);
+      setItems((i) => [...i, { kind: 'sys', body: `✓ ${agent} from the Hallune team joined — they’ll reply here.`, at: Date.now() }]);
+    });
+    return off;
+  }, []);
+
   // A chip is just a pre-written question — it goes through the same /ask path
   // as free text, so chips and typing can never give different answers.
   const pickTopic = (entry) => {

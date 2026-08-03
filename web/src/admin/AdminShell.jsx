@@ -100,6 +100,22 @@ export default function AdminShell({ title, subtitle, back, children }) {
     const t = setTimeout(() => setSupportAlert(null), 15000);
     return () => clearTimeout(t);
   }, [supportAlert]);
+  // Another console accepted this request → clear our popup (team hand-off).
+  useEffect(() => {
+    const off = onAdminSocket('support:claimed', (d) => {
+      setSupportAlert((cur) => (cur && cur.userId === d?.userId ? null : cur));
+    });
+    return off;
+  }, []);
+
+  // Accept a live request: tell the user an agent has joined, then open the
+  // conversation for this admin (jumps straight to that user's thread).
+  const acceptSupport = async () => {
+    const uid = supportAlert?.userId;
+    setSupportAlert(null);
+    if (uid) { try { await adminApi.acceptSupport(uid); } catch (_) { /* still open the inbox */ } }
+    navigate('/admin/support-inbox', uid ? { state: { openUser: uid } } : undefined);
+  };
 
   // "/" focuses global search
   useEffect(() => {
@@ -221,7 +237,7 @@ export default function AdminShell({ title, subtitle, back, children }) {
             <div className="adm-support-pop-title">New support request{supportAlert.username ? ` · @${supportAlert.username}` : ''}</div>
             {supportAlert.body ? <div className="adm-support-pop-msg">{supportAlert.body}</div> : null}
             <div className="adm-support-pop-actions">
-              <button className="adm-support-pop-open" onClick={() => { navigate('/admin/support-inbox'); setSupportAlert(null); }}>Open inbox →</button>
+              <button className="adm-support-pop-open" onClick={acceptSupport}>Accept &amp; reply →</button>
               <button className="adm-support-pop-dismiss" onClick={() => setSupportAlert(null)}>Dismiss</button>
             </div>
           </div>

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { useLocation } from 'react-router-dom';
 import { adminApi, ADMIN_BASE_URL, getAdminToken } from '../adminApi';
 import AdminShell from '../AdminShell.jsx';
 import { timeAgo } from '../../components/JournalCard.jsx';
@@ -71,6 +72,17 @@ export default function AdminSupportInbox() {
     } catch { /* ignore */ }
     finally { setMsgLoading(false); }
   };
+
+  // Arriving from the "Accept & reply" popup → jump straight into that user's
+  // thread once the list has loaded.
+  const location = useLocation();
+  const autoOpened = useRef(false);
+  useEffect(() => {
+    const openUser = location.state?.openUser;
+    if (!openUser || autoOpened.current || !threads.length) return;
+    const t = threads.find((x) => x.user_id === openUser);
+    if (t) { autoOpened.current = true; openThread(t); }
+  }, [threads, location.state]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const reply = async () => {
     const body = text.trim();

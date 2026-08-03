@@ -412,6 +412,18 @@ router.post('/support/threads/:userId', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// A staff member "accepts" a live support request. The user immediately sees an
+// "an agent has joined" confirmation (real support-desk feel), and every other
+// admin console clears its popup for this user since it's now being handled.
+router.post('/support/threads/:userId/accept', async (req, res, next) => {
+  try {
+    const agent = req.admin.full_name || req.admin.username || 'The team';
+    emitToUser(req.params.userId, 'support:accepted', { agent });
+    emitToStaff('support:claimed', { userId: req.params.userId, agent, byAdminId: req.admin.id });
+    res.json({ ok: true, agent });
+  } catch (err) { next(err); }
+});
+
 // ═══════════════════════════ CHAT — STAFF ROOM ══════════════════════════════
 
 router.get('/staff/messages', async (req, res, next) => {
