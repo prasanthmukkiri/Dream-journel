@@ -43,8 +43,16 @@ async function sendToTokens(tokens, { title, body, data }) {
   return { sent };
 }
 
+// Web push runs alongside FCM from the same call sites, so every notification
+// (follow, match, message, admin broadcast…) reaches both the app and the
+// website. Loaded lazily + guarded so a web-push problem never breaks FCM.
+function alsoWebPush(fn, ...args) {
+  try { require('./webPushService')[fn](...args).catch(() => {}); } catch (_) {}
+}
+
 // Send to one user (looks up their token + push_enabled flag).
 async function pushToUser(userId, payload) {
+  alsoWebPush('webPushToUser', userId, payload); // fan out to their browsers too
   try {
     const { rows } = await pool.query(
       'SELECT expo_push_token FROM users WHERE id = $1 AND push_enabled = true',
@@ -61,6 +69,7 @@ async function pushToUser(userId, payload) {
 
 // Send to everyone (used by admin broadcast).
 async function pushToAll(payload) {
+  alsoWebPush('webPushToAll', payload); // fan out to every subscribed browser too
   try {
     const { rows } = await pool.query(
       "SELECT expo_push_token FROM users WHERE push_enabled = true AND expo_push_token IS NOT NULL"

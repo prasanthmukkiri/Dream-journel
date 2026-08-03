@@ -128,6 +128,10 @@ export const api = {
   transactions: (cursor = 0) => request(`/api/coins/transactions?cursor=${cursor}`),
   razorpayOrder: (packId) => request('/api/coins/razorpay/order', { method: 'POST', body: { packId } }),
   razorpayVerify: (data) => request('/api/coins/razorpay/verify', { method: 'POST', body: data }),
+  // Web push
+  pushVapid: () => request('/api/push/vapid'),
+  pushSubscribe: (subscription) => request('/api/push/subscribe', { method: 'POST', body: { subscription } }),
+  pushUnsubscribe: (endpoint) => request('/api/push/unsubscribe', { method: 'POST', body: { endpoint } }),
   // Profile
   profile: (username) => request(`/api/users/profile/${encodeURIComponent(username)}`),
   myDreams: () => request('/api/users/my-dreams'),

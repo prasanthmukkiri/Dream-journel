@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { api, getToken, setToken, clearToken, getStoredUser, setStoredUser } from './lib/api';
 import { getSocket, disconnectSocket } from './lib/socket';
 import { setAdminToken, setStoredAdmin } from './admin/adminApi';
+import { ensureWebPush } from './lib/webPush';
 
 const AuthCtx = createContext(null);
 export const useAuth = () => useContext(AuthCtx);
@@ -18,6 +19,11 @@ export function AuthProvider({ children }) {
       .catch((e) => { if (e.status === 401) { clearToken(); setUser(null); } })
       .finally(() => setReady(true));
   }, []);
+
+  // Keep this browser subscribed to web push while someone's signed in. Silent —
+  // it only (re)registers if they've already granted notification permission, so
+  // returning users' endpoints stay fresh without ever prompting on load.
+  useEffect(() => { if (user?.id) ensureWebPush(); }, [user?.id]);
 
   // A refresh failure (expired/invalid session) forces a clean logout everywhere.
   useEffect(() => {

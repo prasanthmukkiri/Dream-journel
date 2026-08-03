@@ -3,6 +3,7 @@ import { User, Sparkles, Lock, Bell, BarChart3, Globe2, Eye, Users, LifeBuoy, Lo
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../auth.jsx';
+import { enableWebPush, disableWebPush } from '../lib/webPush';
 
 const ZODIAC = [
   { sign: 'Capricorn', lo: 1222, hi: 9999, emoji: '♑' }, { sign: 'Aquarius', lo: 120, hi: 218, emoji: '♒' },
@@ -73,6 +74,23 @@ export default function Settings() {
   };
 
   const soon = (what) => { setToast(`${what} is coming to web soon.`); setTimeout(() => setToast(''), 2200); };
+  const flash = (m) => { setToast(m); setTimeout(() => setToast(''), 3200); };
+
+  // The Notifications toggle controls BOTH the server preference (which also
+  // gates mobile FCM) AND this browser's web-push subscription.
+  const toggleNotifications = async (v) => {
+    setPref('push_enabled', v);
+    if (v) {
+      const r = await enableWebPush();
+      if (r.ok) flash('🔔 Notifications enabled on this device.');
+      else if (r.reason === 'ios-add-to-home') flash('On iPhone, add Hallune to your Home Screen first, then enable alerts.');
+      else if (r.reason === 'denied') flash('Notifications are blocked — allow them in your browser’s site settings.');
+      else if (r.reason === 'unsupported') flash('This browser doesn’t support web notifications.');
+      // 'not-configured'/'dismissed' → stay quiet; the server pref is still saved.
+    } else {
+      await disableWebPush();
+    }
+  };
 
   const doLogout = () => { logout(); navigate('/login'); };
   const doDeleteAccount = async () => {
@@ -108,7 +126,7 @@ export default function Settings() {
       <div className="set-section">ACCOUNT</div>
       <div className="set-card">
         <Row icon={<Lock size={16} />} label="Password & Email" sub="Change your password or account email" onClick={() => navigate('/settings/security')} />
-        <Row icon={<Bell size={16} />} label="Notifications" sub="Push alerts for follows, matches & messages" right={<Toggle on={!!prefs.push_enabled} onChange={(v) => setPref('push_enabled', v)} />} />
+        <Row icon={<Bell size={16} />} label="Notifications" sub="Push alerts for follows, matches & messages" right={<Toggle on={!!prefs.push_enabled} onChange={toggleNotifications} />} />
         <Row icon={<BarChart3 size={16} />} label="My Dream Report" sub="Sleep patterns & analytics" onClick={() => soon('Dream Report')} />
       </div>
 

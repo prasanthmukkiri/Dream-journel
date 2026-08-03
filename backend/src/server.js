@@ -189,6 +189,7 @@ app.use('/api/connections', maintenanceGate, connectionRoutes);
 app.use('/api/app', maintenanceGate, appRoutes);
 app.use('/api/coins', maintenanceGate, coinRoutes);
 app.use('/api/top', maintenanceGate, require('./routes/top'));
+app.use('/api/push', require('./routes/push')); // web-push subscription mgmt (no maintenance gate)
 
 // 404
 app.use((req, res) => {
