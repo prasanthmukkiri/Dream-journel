@@ -13,7 +13,7 @@ const DEV_MODE = process.env.NODE_ENV === 'development';
 const isDevDB = !process.env.DATABASE_URL || process.env.DATABASE_URL.includes('[password]') || process.env.DATABASE_URL.includes('[project]');
 const pool = isDevDB ? require('../config/devDatabase') : require('../config/database');
 const redis = DEV_MODE ? require('../config/devRedis') : require('../config/redis');
-const { generateOTP, storeOTP, verifyOTP, sendOTPViaSMS, markEmailVerified, consumeEmailVerified } = require('../services/otpService');
+const { generateOTP, storeOTP, verifyOTP, sendOTPViaSMS, markEmailVerified, consumeEmailVerified, isEmailVerified } = require('../services/otpService');
 const { sendOTPEmail } = require('../services/emailService');
 const { canonicalUsername, isReservedUsername, validateUsername } = require('../utils/username');
 const { authLimiter } = require('../middleware/rateLimiter');
@@ -364,8 +364,11 @@ router.post('/register', authLimiter, [
   try {
     const { email, password, fullName, username, phone, dob, country, sex } = req.body;
 
-    // Require a verified email (set by /verify-email-otp). Prevents fake-email signups.
-    const emailVerified = await consumeEmailVerified(email);
+    // Require a verified email (set by /verify-email-otp). Prevents fake-email
+    // signups. NOTE: we only PEEK here — the flag is consumed after the account
+    // is actually created (below), so a failed create (e.g. username taken) never
+    // burns the verification and the user can just fix it and tap again.
+    const emailVerified = await isEmailVerified(email);
     if (!emailVerified) return res.status(403).json({ error: 'Please verify your email before creating an account' });
 
     // Reserved / famous names are off-limits
@@ -393,6 +396,8 @@ router.post('/register', authLimiter, [
       [userId, email, passwordHash, fullName, username, canon, phone || null, dob || null, country || null, sex || null]
     );
     const user = rows[0];
+    // Account created — now burn the email-verification flag (best-effort cleanup).
+    await consumeEmailVerified(email).catch(() => {});
     await grantSignupBonus(user.id); // one-time welcome coins (new account only)
     const accessToken = jwt.sign({ id: user.id, username: user.username }, process.env.JWT_ACCESS_SECRET, { expiresIn: '1h' });
     const refreshTok  = await refreshStore.issueRefresh(redis, user.id);

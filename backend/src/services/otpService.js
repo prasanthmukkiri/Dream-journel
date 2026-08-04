@@ -54,6 +54,14 @@ const consumeEmailVerified = async (email) => {
   return true;
 };
 
+// Peek at the verified flag WITHOUT consuming it — so /register can validate
+// everything first and only burn the verification once the account is created.
+const isEmailVerified = async (email) => {
+  const key = `verified:${email}`;
+  if (DEV_MODE) { const e = devOtpStore.get(key); return !!(e && Date.now() <= e.expires); }
+  return !!(await redis.get(key));
+};
+
 const sendOTPViaSMS = async (phone, otp) => {
   if (DEV_MODE) {
     logger.info(`DEV OTP for ${phone}: ${otp}`);
@@ -74,4 +82,4 @@ const sendOTPViaSMS = async (phone, otp) => {
   return { sent: true };
 };
 
-module.exports = { generateOTP, storeOTP, verifyOTP, sendOTPViaSMS, markEmailVerified, consumeEmailVerified };
+module.exports = { generateOTP, storeOTP, verifyOTP, sendOTPViaSMS, markEmailVerified, consumeEmailVerified, isEmailVerified };
