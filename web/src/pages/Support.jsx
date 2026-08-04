@@ -187,6 +187,15 @@ export default function Support() {
     api.supportMessages().then((d) => setThread(d.messages || [])).catch(() => {});
   };
 
+  // User ends their own chat → closes it for both sides, back to a clean assistant.
+  const endChat = async () => {
+    if (!window.confirm('End this conversation? You can start a new one anytime.')) return;
+    try { await api.supportEndChat(); } catch { /* ignore */ }
+    setHumanMode(false); setAccepted(false); setThread([]); setShowHistory(false);
+    setItems((i) => [...i, { kind: 'sys', body: '✓ You ended this conversation. Start a new one anytime — just ask below.', at: Date.now() }]);
+    api.supportSessions().then((s) => setSessions(s.sessions || [])).catch(() => {});
+  };
+
   const send = async () => {
     const body = text.trim();
     if (!body || sending) return;
@@ -255,7 +264,10 @@ export default function Support() {
           </div>
         </div>
         {humanMode ? (
-          <button className="sup2-kb-btn" title="Instant answers" onClick={() => setShowChips((v) => !v)}>✨</button>
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            <button onClick={endChat} title="End chat" style={{ background: 'none', border: '1px solid rgba(248,113,113,0.4)', color: '#f87171', borderRadius: 999, padding: '5px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>End</button>
+            <button className="sup2-kb-btn" title="Instant answers" onClick={() => setShowChips((v) => !v)}>✨</button>
+          </div>
         ) : <span style={{ width: 38 }} />}
       </div>
 

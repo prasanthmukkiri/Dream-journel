@@ -9,7 +9,7 @@ const { authenticateToken } = require('../middleware/auth');
 const { emitToStaff } = require('../socket');
 const logger = require('../config/logger');
 const { supportAskLimiter } = require('../middleware/rateLimiter');
-const { getOpenSessionId, getCurrentSessionId, touchSession } = require('../services/supportSessions');
+const { getOpenSessionId, getCurrentSessionId, touchSession, endOpenSession } = require('../services/supportSessions');
 
 // Throttled "someone needs support" email to the team inbox (best-effort, per
 // user via Redis so a back-and-forth doesn't flood it). Fires both when a user
@@ -164,6 +164,17 @@ router.post('/support/request', authenticateToken, async (req, res, next) => {
     emitToStaff('support:new', { userId: req.user.id, username: uname, message: null, waiting: true });
     emailSupportInbox(req.user.id, uname, '');
     res.json({ ok: true, sessionId: sid });
+  } catch (err) { next(err); }
+});
+
+// User ends their own live chat — closes it for both sides, moves it to history,
+// and their next message opens a fresh session (same as an agent ending it).
+router.post('/support/end', authenticateToken, async (req, res, next) => {
+  try {
+    const closedId = await endOpenSession(req.user.id, null); // null = user-initiated
+    if (!closedId) return res.json({ ok: true, alreadyClosed: true });
+    emitToStaff('support:closed', { userId: req.user.id, byUser: true });
+    res.json({ ok: true });
   } catch (err) { next(err); }
 });
 

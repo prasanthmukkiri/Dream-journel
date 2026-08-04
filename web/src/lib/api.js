@@ -150,6 +150,8 @@ export const api = {
   sendSupport: (body) => request('/api/app/support', { method: 'POST', body: { body } }),
   // "Talk to the team" — alerts staff a user is waiting, before any message.
   supportRequest: () => request('/api/app/support/request', { method: 'POST' }),
+  // User ends their own chat (closes it for both, moves to history).
+  supportEndChat: () => request('/api/app/support/end', { method: 'POST' }),
   // Previous (closed) conversations + one read-only past conversation.
   supportSessions: () => request('/api/app/support/sessions'),
   supportSession: (id) => request(`/api/app/support/sessions/${encodeURIComponent(id)}`),

@@ -5,11 +5,11 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View, Text, StyleSheet, TextInput, TouchableOpacity, ActivityIndicator,
-  FlatList, Platform, KeyboardAvoidingView,
+  FlatList, Platform, KeyboardAvoidingView, Alert,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import { getSupportMessages, sendSupportMessage, getSupportTopics, askSupport, requestSupport, getSupportSessions, getSupportSession } from '../services/api';
+import { getSupportMessages, sendSupportMessage, getSupportTopics, askSupport, requestSupport, endSupportChat, getSupportSessions, getSupportSession } from '../services/api';
 import { onSocket } from '../services/socket';
 import { colors } from '../utils/theme';
 import haptics from '../utils/haptics';
@@ -166,6 +166,19 @@ export default function SupportChatTab() {
   // Bring back the earlier team conversation on demand (hidden by default).
   const revealHistory = () => { haptics.select(); setShowHistory(true); setHumanMode(true); setUnreadHistory(false); load(); scrollEnd(); };
 
+  // User ends their own chat → closes it for both sides, back to a clean assistant.
+  const endChat = () => {
+    Alert.alert('End chat', 'End this conversation? You can start a new one anytime.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'End chat', style: 'destructive', onPress: async () => {
+        try { await endSupportChat(); } catch (_) {}
+        setHumanMode(false); setAccepted(false); setThread([]); setShowHistory(false);
+        setItems((i) => [...i, { kind: 'sys', body: '✓ You ended this conversation. Start a new one anytime.', id: 'uend' + Date.now() }]);
+        getSupportSessions().then(({ data }) => setSessions(data.sessions || [])).catch(() => {});
+      } },
+    ]);
+  };
+
   const send = async () => {
     const body = text.trim();
     if (!body || sending) return;
@@ -236,9 +249,14 @@ export default function SupportChatTab() {
         <View style={[c.dot, { backgroundColor: humanMode && accepted ? '#22c55e' : '#22d3ee' }]} />
         <Text style={c.statusTxt}>{humanMode ? (accepted ? 'Hallune team · typically replies within a few hours' : 'Connecting you to an agent…') : 'Hallune Assistant · replies instantly'}</Text>
         {humanMode ? (
-          <TouchableOpacity onPress={() => { haptics.select(); setShowChips((v) => !v); scrollEnd(); }}>
-            <Text style={{ fontSize: 15 }}>✨</Text>
-          </TouchableOpacity>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <TouchableOpacity onPress={() => { haptics.select(); endChat(); }} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+              <Text style={{ fontSize: 12, fontWeight: '800', color: '#f87171' }}>End</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => { haptics.select(); setShowChips((v) => !v); scrollEnd(); }}>
+              <Text style={{ fontSize: 15 }}>✨</Text>
+            </TouchableOpacity>
+          </View>
         ) : null}
       </View>
 
