@@ -74,6 +74,7 @@ export const adminApi = {
   supportThread: (userId) => req(`/api/admin/support/threads/${userId}`),
   replySupport: (userId, body) => req(`/api/admin/support/threads/${userId}`, { method: 'POST', body: { body } }),
   acceptSupport: (userId) => req(`/api/admin/support/threads/${userId}/accept`, { method: 'POST' }),
+  endSupport: (userId) => req(`/api/admin/support/threads/${userId}/end`, { method: 'POST' }),
   // Notifications / push
   broadcast: (payload) => req('/api/admin/broadcast', { method: 'POST', body: payload }),
   broadcasts: () => req('/api/admin/broadcasts'),

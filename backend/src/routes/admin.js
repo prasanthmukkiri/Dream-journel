@@ -13,6 +13,7 @@ const { canonicalUsername, isReservedUsername } = require('../utils/username');
 const { logAudit } = require('../services/auditService');
 const { purgeDream, purgeUser } = require('../services/purgeService');
 const { emitToUser, emitToAdmin, emitToStaff } = require('../socket');
+const { getOpenSessionId, touchSession, endOpenSession } = require('../services/supportSessions');
 const logger = require('../config/logger');
 
 // Every route below requires a valid admin token.
@@ -384,12 +385,32 @@ router.get('/support/threads', async (req, res, next) => {
 
 router.get('/support/threads/:userId', async (req, res, next) => {
   try {
-    const { rows } = await pool.query(
-      'SELECT id, sender, body, created_at FROM support_messages WHERE user_id = $1 ORDER BY created_at ASC LIMIT 500',
+    // Show the CURRENT conversation (latest session) so "ended" reflects here too.
+    const sess = await pool.query(
+      'SELECT id, status FROM support_sessions WHERE user_id = $1 ORDER BY started_at DESC LIMIT 1',
       [req.params.userId]
     );
+    const session = sess.rows[0] || null;
+    const messages = session
+      ? (await pool.query(
+          'SELECT id, sender, body, created_at FROM support_messages WHERE session_id = $1 ORDER BY created_at ASC LIMIT 500',
+          [session.id])).rows
+      : [];
     await pool.query('UPDATE support_messages SET read_by_admin = true WHERE user_id = $1 AND sender = $2', [req.params.userId, 'user']);
-    res.json({ messages: rows });
+    res.json({ messages, sessionStatus: session?.status || 'none' });
+  } catch (err) { next(err); }
+});
+
+// End the live chat — closes it for the user AND clears it here. The user's next
+// message opens a fresh session; the closed one moves to their history.
+router.post('/support/threads/:userId/end', async (req, res, next) => {
+  try {
+    const closedId = await endOpenSession(req.params.userId, req.admin.id);
+    if (!closedId) return res.json({ ok: true, alreadyClosed: true });
+    emitToUser(req.params.userId, 'support:ended', { by: req.admin.full_name || req.admin.username || 'the team' });
+    emitToStaff('support:closed', { userId: req.params.userId });
+    logAudit(req.admin, 'end_support_chat', { targetType: 'user', targetId: req.params.userId });
+    res.json({ ok: true });
   } catch (err) { next(err); }
 });
 
@@ -397,11 +418,14 @@ router.post('/support/threads/:userId', async (req, res, next) => {
   try {
     const body = (req.body.body || '').trim();
     if (!body) return res.status(400).json({ error: 'Message required' });
+    // Reply into the live session (reopening a fresh one if the last was ended).
+    const sid = await getOpenSessionId(req.params.userId);
     const { rows } = await pool.query(
-      `INSERT INTO support_messages (user_id, admin_id, sender, body, read_by_admin)
-       VALUES ($1, $2, 'admin', $3, true) RETURNING id, sender, body, created_at`,
-      [req.params.userId, req.admin.id, body.slice(0, 2000)]
+      `INSERT INTO support_messages (user_id, session_id, admin_id, sender, body, read_by_admin)
+       VALUES ($1, $2, $3, 'admin', $4, true) RETURNING id, sender, body, created_at`,
+      [req.params.userId, sid, req.admin.id, body.slice(0, 2000)]
     );
+    touchSession(sid);
     emitToUser(req.params.userId, 'support:new', { message: rows[0] });
     require('../services/pushService').pushToUser(req.params.userId, {
       title: 'Hallune Support',

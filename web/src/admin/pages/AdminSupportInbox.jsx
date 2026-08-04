@@ -26,6 +26,7 @@ const TRIAGE_LABEL = {
 export default function AdminSupportInbox() {
   const [threads, setThreads] = useState([]);
   const [sel, setSel] = useState(null);           // selected thread (user)
+  const [sessionStatus, setSessionStatus] = useState('none'); // open | closed | none
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(true);
@@ -64,13 +65,23 @@ export default function AdminSupportInbox() {
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [messages]);
 
   const openThread = async (t) => {
-    setSel(t); setMsgLoading(true);
+    setSel(t); setMsgLoading(true); setSessionStatus('none');
     try {
       const d = await adminApi.supportThread(t.user_id);
       setMessages(d.messages || []);
+      setSessionStatus(d.sessionStatus || 'none');
       setThreads((ts) => ts.map((x) => (x.user_id === t.user_id ? { ...x, unread: 0 } : x)));
     } catch { /* ignore */ }
     finally { setMsgLoading(false); }
+  };
+
+  // End the live chat → the user is told it's closed and gets a fresh one; the
+  // old conversation moves to their history. A later reply reopens a new session.
+  const endChat = async () => {
+    if (!sel || sessionStatus !== 'open') return;
+    if (!window.confirm(`End the chat with @${sel.username}? They'll be told it was closed and can start a fresh conversation.`)) return;
+    try { await adminApi.endSupport(sel.user_id); setSessionStatus('closed'); loadThreads(); }
+    catch { /* ignore */ }
   };
 
   // Arriving from the "Accept & reply" popup → jump straight into that user's
@@ -91,6 +102,7 @@ export default function AdminSupportInbox() {
     try {
       const r = await adminApi.replySupport(sel.user_id, body);
       setMessages((m) => [...m, r.message]);
+      setSessionStatus('open'); // replying (re)opens the live conversation
       loadThreads();
     } catch { setText(body); }
     finally { setSending(false); }
@@ -138,6 +150,11 @@ export default function AdminSupportInbox() {
               <div className="adm-inbox-head">
                 {sel.avatar_url ? <img className="adm-mini-av img" src={sel.avatar_url} alt="" /> : <div className="adm-mini-av">{(sel.username || '?')[0].toUpperCase()}</div>}
                 <div className="adm-mini-name">@{sel.username}</div>
+                {sessionStatus === 'open' ? (
+                  <button className="adm-btn" style={{ marginLeft: 'auto', color: '#f87171', borderColor: 'rgba(248,113,113,0.4)' }} onClick={endChat}>End chat</button>
+                ) : sessionStatus === 'closed' ? (
+                  <span style={{ marginLeft: 'auto', fontSize: 12, color: '#9a93bd', fontWeight: 700 }}>● Ended</span>
+                ) : null}
               </div>
               <div className="adm-inbox-msgs">
                 {msgLoading ? <div className="adm-loading"><span className="adm-spin" /></div>
@@ -147,10 +164,13 @@ export default function AdminSupportInbox() {
                     <div className="adm-stime">{m.sender === 'admin' ? 'Support' : `@${sel.username}`} · {timeShort(m.created_at)}</div>
                   </div>
                 ))}
+                {sessionStatus === 'closed' ? (
+                  <div style={{ textAlign: 'center', fontSize: 12, color: '#9a93bd', padding: '10px 0' }}>Conversation ended · a reply starts a new one</div>
+                ) : null}
                 <div ref={endRef} />
               </div>
               <div className="adm-inbox-input">
-                <input className="adm-input" placeholder={`Reply to @${sel.username}…`} value={text}
+                <input className="adm-input" placeholder={sessionStatus === 'closed' ? `Reply to start a new chat with @${sel.username}…` : `Reply to @${sel.username}…`} value={text}
                   onChange={(e) => setText(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter') reply(); }} />
                 <button className="adm-btn adm-btn-primary" onClick={reply} disabled={sending || !text.trim()}>{sending ? <span className="adm-spin" /> : 'Send'}</button>

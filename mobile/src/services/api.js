@@ -378,6 +378,9 @@ export const getSupportMessages = () =>
 
 export const sendSupportMessage = (body) =>
   api.post('/api/app/support', { body });
+// Previous (closed) conversations + one read-only past conversation.
+export const getSupportSessions = () => api.get('/api/app/support/sessions');
+export const getSupportSession = (id) => api.get(`/api/app/support/sessions/${id}`);
 
 // Tier-1 assistant: answers from the server knowledge base without opening a ticket.
 export const getSupportTopics = () =>
@@ -440,6 +443,8 @@ export const adminSupportReply = (userId, body) =>
   api.post(`/api/admin/support/threads/${userId}`, { body });
 export const adminSupportAccept = (userId) =>
   api.post(`/api/admin/support/threads/${userId}/accept`);
+export const adminSupportEnd = (userId) =>
+  api.post(`/api/admin/support/threads/${userId}/end`);
 export const adminStaffMessages = () => api.get('/api/admin/staff/messages');
 export const adminStaffSend = (body) => api.post('/api/admin/staff/messages', { body });
 // Moderation

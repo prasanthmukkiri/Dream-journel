@@ -45,8 +45,15 @@ export default function Support() {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [sessions, setSessions] = useState([]);   // closed conversations (history)
+  const [pastView, setPastView] = useState(null); // { messages } — a read-only past chat
   const endRef = useRef(null);
   const booted = useRef(false);
+
+  const openPast = async (id) => {
+    try { const d = await api.supportSession(id); setPastView({ id, messages: d.messages || [] }); }
+    catch { /* ignore */ }
+  };
 
   const scrollEnd = () => endRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
   useEffect(() => { scrollEnd(); }, [items, thread, typing, showChips]);
@@ -65,6 +72,7 @@ export default function Support() {
   useEffect(() => {
     if (booted.current) return; booted.current = true;
     api.supportTopics().then((d) => setTopics(d.topics || [])).catch(() => {});
+    api.supportSessions().then((d) => setSessions(d.sessions || [])).catch(() => {});
     api.supportMessages()
       .then((d) => {
         const msgs = d.messages || [];
@@ -99,6 +107,18 @@ export default function Support() {
       setHumanMode(true);
       setShowHistory(true);
       setItems((i) => [...i, { kind: 'sys', body: `✓ ${agent} from the Hallune team joined — they’ll reply here.`, at: Date.now() }]);
+    });
+    return off;
+  }, []);
+
+  // The team ended the chat → close it here too, tuck it into history, and drop
+  // back to a clean assistant view. The next message opens a fresh conversation.
+  useEffect(() => {
+    const off = onSocket('support:ended', (d) => {
+      const by = d?.by || 'the team';
+      setHumanMode(false); setThread([]); setShowHistory(false);
+      setItems((i) => [...i, { kind: 'sys', body: `✓ This conversation was closed by ${by}. Start a new one anytime — just ask below.`, at: Date.now() }]);
+      api.supportSessions().then((s) => setSessions(s.sessions || [])).catch(() => {});
     });
     return off;
   }, []);
@@ -171,6 +191,34 @@ export default function Support() {
 
   if (loading) return <div className="state"><div className="spinner" /><div>Opening support…</div></div>;
 
+  // Read-only view of a past (closed) conversation.
+  if (pastView) {
+    return (
+      <div className="sup2">
+        <div className="sup2-head">
+          <button className="ep-back" onClick={() => setPastView(null)}>‹</button>
+          <div className="sup2-id"><Orb /><div>
+            <div className="sup2-name">Past conversation</div>
+            <div className="sup2-status">Closed · read-only</div>
+          </div></div>
+          <span style={{ width: 38 }} />
+        </div>
+        <div className="sup2-body">
+          {pastView.messages.length === 0 ? <div className="sup2-divider"><span>No messages</span></div> : null}
+          {pastView.messages.map((m) => (
+            <div key={m.id} className={'sup2-row ' + (m.sender === 'user' ? 'me' : 'them')}>
+              {m.sender !== 'user' ? <Orb small /> : null}
+              <div className="sup2-col">
+                <div className={'sup2-bubble ' + (m.sender === 'user' ? 'me' : m.sender === 'bot' ? 'bot' : 'staff')}>{m.body}</div>
+                <div className="sup2-meta">{m.sender === 'user' ? timeShort(m.created_at) : m.sender === 'bot' ? `Hallune Assistant · ${timeShort(m.created_at)}` : `Hallune team · ${timeShort(m.created_at)}`}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   // Human thread grouped by day for dividers
   const grouped = [];
   let lastDay = '';
@@ -205,6 +253,20 @@ export default function Support() {
           <button className="sup2-history-link" onClick={revealHistory}>
             View past conversation{unreadHistory ? <span className="sup2-history-dot" /> : null}
           </button>
+        ) : null}
+
+        {/* Previous (closed) conversations — tap to read one. */}
+        {sessions.length > 0 ? (
+          <div className="sup2-prev">
+            <div className="sup2-prev-lbl">Previous conversations</div>
+            {sessions.map((s) => (
+              <button key={s.id} className="sup2-prev-item" onClick={() => openPast(s.id)}>
+                <span className="sup2-prev-date">{new Date(s.ended_at || s.started_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>
+                <span className="sup2-prev-txt">{(s.first_message || 'Conversation').slice(0, 46)}</span>
+                <span className="sup2-prev-arrow">›</span>
+              </button>
+            ))}
+          </div>
         ) : null}
 
         {/* Assistant timeline */}

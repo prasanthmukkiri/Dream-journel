@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TextInput, TouchableOpacity, ActivityIndicator,
-  KeyboardAvoidingView, Platform, RefreshControl,
+  KeyboardAvoidingView, Platform, RefreshControl, Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  adminSupportThreads, adminSupportThread, adminSupportReply,
+  adminSupportThreads, adminSupportThread, adminSupportReply, adminSupportEnd,
   adminStaffMessages, adminStaffSend,
 } from '../../services/api';
 import { colors } from '../../utils/theme';
@@ -46,6 +46,7 @@ export default function AdminChat({ showTeam = true }) {
           onBack={() => setThread(null)}
           fetchMessages={() => adminSupportThread(thread.user_id)}
           sendMessage={(body) => adminSupportReply(thread.user_id, body)}
+          onEnd={() => adminSupportEnd(thread.user_id)}
           liveEvent="support:new"
         />
       ) : (
@@ -92,16 +93,25 @@ function ThreadList({ onOpen }) {
   );
 }
 
-function Conversation({ title, onBack, fetchMessages, sendMessage, isStaff, liveEvent }) {
+function Conversation({ title, onBack, fetchMessages, sendMessage, onEnd, isStaff, liveEvent }) {
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
+  const [sessionStatus, setSessionStatus] = useState('none'); // open | closed | none
   const listRef = useRef(null);
 
   const load = useCallback(async () => {
-    try { const { data } = await fetchMessages(); setMessages(data.messages || []); } catch (_) {} finally { setLoading(false); }
+    try { const { data } = await fetchMessages(); setMessages(data.messages || []); if (data.sessionStatus) setSessionStatus(data.sessionStatus); } catch (_) {} finally { setLoading(false); }
   }, []);
+
+  const endChat = () => {
+    if (!onEnd) return;
+    Alert.alert('End chat', 'End this conversation? The user is told it was closed and can start a fresh one.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'End chat', style: 'destructive', onPress: async () => { try { await onEnd(); setSessionStatus('closed'); } catch (_) {} } },
+    ]);
+  };
   useEffect(() => {
     load();
     const t = setInterval(load, 6000); // fallback poll
@@ -116,6 +126,7 @@ function Conversation({ title, onBack, fetchMessages, sendMessage, isStaff, live
     try {
       const { data } = await sendMessage(body);
       setMessages((m) => [...m, data.message]);
+      setSessionStatus('open'); // replying (re)opens the live conversation
       setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 80);
     } catch (_) { setText(body); } finally { setSending(false); }
   };
@@ -128,6 +139,13 @@ function Conversation({ title, onBack, fetchMessages, sendMessage, isStaff, live
         <View style={s.convHead}>
           {onBack && <TouchableOpacity onPress={onBack}><Ionicons name="chevron-back" size={22} color="#fff" /></TouchableOpacity>}
           <Text style={s.convTitle}>{title || 'Staff room'}</Text>
+          {onEnd && sessionStatus === 'open' ? (
+            <TouchableOpacity onPress={endChat} style={{ marginLeft: 'auto' }}>
+              <Text style={{ color: '#f87171', fontSize: 13, fontWeight: '800' }}>End chat</Text>
+            </TouchableOpacity>
+          ) : onEnd && sessionStatus === 'closed' ? (
+            <Text style={{ marginLeft: 'auto', color: '#9a93bd', fontSize: 12, fontWeight: '700' }}>● Ended</Text>
+          ) : null}
         </View>
       )}
       {loading ? <View style={s.center}><ActivityIndicator color="#a855f7" /></View> : (

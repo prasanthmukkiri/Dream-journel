@@ -148,6 +148,9 @@ export const api = {
   submitBugReport: (title, description, email, device) => request('/api/app/bug-report', { method: 'POST', body: { title, description, email, device } }),
   supportMessages: () => request('/api/app/support'),
   sendSupport: (body) => request('/api/app/support', { method: 'POST', body: { body } }),
+  // Previous (closed) conversations + one read-only past conversation.
+  supportSessions: () => request('/api/app/support/sessions'),
+  supportSession: (id) => request(`/api/app/support/sessions/${encodeURIComponent(id)}`),
   // Tier-1 assistant: answers from the server knowledge base without opening a ticket.
   supportTopics: () => request('/api/app/support/topics'),
   supportAsk: (question) => request('/api/app/support/ask', { method: 'POST', body: { question } }),

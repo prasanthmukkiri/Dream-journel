@@ -9,6 +9,7 @@ const { authenticateToken } = require('../middleware/auth');
 const { emitToStaff } = require('../socket');
 const logger = require('../config/logger');
 const { supportAskLimiter } = require('../middleware/rateLimiter');
+const { getOpenSessionId, getCurrentSessionId, touchSession } = require('../services/supportSessions');
 
 // Submit an app rating
 router.post('/rating', authenticateToken,
@@ -98,15 +99,49 @@ router.post('/support/ask', authenticateToken, supportAskLimiter, async (req, re
   }
 });
 
-// User support chat — list own messages
+// User support chat — messages of the CURRENT open conversation only. If the
+// last chat was ended (or there never was one) this is empty → the user opens on
+// a fresh assistant chat, and a new session starts when they message the team.
 router.get('/support', authenticateToken, async (req, res, next) => {
   try {
+    const sid = await getCurrentSessionId(req.user.id);
+    if (!sid) return res.json({ messages: [], sessionOpen: false });
     const { rows } = await pool.query(
-      'SELECT id, sender, body, created_at FROM support_messages WHERE user_id = $1 ORDER BY created_at ASC LIMIT 500',
-      [req.user.id]
+      'SELECT id, sender, body, created_at FROM support_messages WHERE session_id = $1 ORDER BY created_at ASC LIMIT 500',
+      [sid]
     );
     // Anything not written by the user themselves (staff OR the assistant) counts as read.
-    await pool.query("UPDATE support_messages SET read_by_user = true WHERE user_id = $1 AND sender <> 'user'", [req.user.id]);
+    await pool.query("UPDATE support_messages SET read_by_user = true WHERE session_id = $1 AND sender <> 'user'", [sid]);
+    res.json({ messages: rows, sessionOpen: true });
+  } catch (err) { next(err); }
+});
+
+// Previous conversations — closed sessions, newest first, with a short preview.
+router.get('/support/sessions', authenticateToken, async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT s.id, s.started_at, s.ended_at,
+              (SELECT body FROM support_messages m WHERE m.session_id = s.id AND m.sender = 'user' ORDER BY created_at ASC LIMIT 1) AS first_message,
+              (SELECT COUNT(*) FROM support_messages m WHERE m.session_id = s.id) AS message_count
+         FROM support_sessions s
+        WHERE s.user_id = $1 AND s.status = 'closed'
+        ORDER BY s.ended_at DESC NULLS LAST, s.started_at DESC
+        LIMIT 50`,
+      [req.user.id]
+    );
+    res.json({ sessions: rows });
+  } catch (err) { next(err); }
+});
+
+// Read one past conversation (must be the caller's own).
+router.get('/support/sessions/:id', authenticateToken, async (req, res, next) => {
+  try {
+    const own = await pool.query('SELECT id FROM support_sessions WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
+    if (!own.rows[0]) return res.status(404).json({ error: 'Conversation not found' });
+    const { rows } = await pool.query(
+      'SELECT id, sender, body, created_at FROM support_messages WHERE session_id = $1 ORDER BY created_at ASC LIMIT 500',
+      [req.params.id]
+    );
     res.json({ messages: rows });
   } catch (err) { next(err); }
 });
@@ -116,11 +151,15 @@ router.post('/support', authenticateToken, async (req, res, next) => {
   try {
     const text = (req.body.body || '').trim();
     if (!text) return res.status(400).json({ error: 'Message required' });
+    // Land the message in the user's live session (opening a fresh one if their
+    // last chat was ended) — this is what makes a re-opened chat start clean.
+    const sid = await getOpenSessionId(req.user.id);
     const { rows } = await pool.query(
-      `INSERT INTO support_messages (user_id, sender, body) VALUES ($1, 'user', $2)
+      `INSERT INTO support_messages (user_id, session_id, sender, body) VALUES ($1, $2, 'user', $3)
        RETURNING id, sender, body, created_at`,
-      [req.user.id, text.slice(0, 2000)]
+      [req.user.id, sid, text.slice(0, 2000)]
     );
+    touchSession(sid);
     // Notify staff consoles in real time — includes the username so the admin
     // popup can say who's asking (agents keep full visibility even when the
     // assistant answers, so nothing silently disappears).

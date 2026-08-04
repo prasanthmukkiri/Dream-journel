@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import { getSupportMessages, sendSupportMessage, getSupportTopics, askSupport } from '../services/api';
+import { getSupportMessages, sendSupportMessage, getSupportTopics, askSupport, getSupportSessions, getSupportSession } from '../services/api';
 import { onSocket } from '../services/socket';
 import { colors } from '../utils/theme';
 import haptics from '../utils/haptics';
@@ -50,8 +50,15 @@ export default function SupportChatTab() {
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
+  const [sessions, setSessions] = useState([]);   // closed conversations (history)
+  const [pastView, setPastView] = useState(null); // { messages } — a read-only past chat
   const listRef = useRef(null);
   const booted = useRef(false);
+
+  const openPast = async (id) => {
+    try { const { data } = await getSupportSession(id); setPastView({ messages: data.messages || [] }); }
+    catch (_) { /* ignore */ }
+  };
 
   const scrollEnd = () => setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 120);
 
@@ -74,6 +81,7 @@ export default function SupportChatTab() {
     if (booted.current) return;
     booted.current = true;
     getSupportTopics().then(({ data }) => setTopics(data.topics || [])).catch(() => {});
+    getSupportSessions().then(({ data }) => setSessions(data.sessions || [])).catch(() => {});
     load().then((msgs) => {
       // Always open CLEAN on the assistant — never dump the old thread on top.
       // A past team conversation is tucked behind a "View past conversation"
@@ -90,7 +98,16 @@ export default function SupportChatTab() {
       setItems((i) => [...i, { kind: 'sys', body: `✓ ${agent} from the Hallune team joined — they'll reply here.`, id: 'acc' + Date.now() }]);
       scrollEnd();
     });
-    return () => { off && off(); offAccepted && offAccepted(); };
+    // The team ended the chat → close it here, tuck it into history, back to a
+    // clean assistant view. The next message opens a fresh conversation.
+    const offEnded = onSocket('support:ended', (d) => {
+      const by = d?.by || 'the team';
+      setHumanMode(false); setThread([]); setShowHistory(false);
+      setItems((i) => [...i, { kind: 'sys', body: `✓ This conversation was closed by ${by}. Start a new one anytime.`, id: 'end' + Date.now() }]);
+      getSupportSessions().then(({ data }) => setSessions(data.sessions || [])).catch(() => {});
+      scrollEnd();
+    });
+    return () => { off && off(); offAccepted && offAccepted(); offEnded && offEnded(); };
   }, [load, botSay]);
 
   // A chip is just a pre-written question — it goes through the same /ask path
@@ -157,6 +174,40 @@ export default function SupportChatTab() {
 
   if (loading) return <View style={c.center}><ActivityIndicator color="#a855f7" /></View>;
 
+  // Read-only view of a past (closed) conversation.
+  if (pastView) {
+    return (
+      <View style={{ flex: 1 }}>
+        <View style={c.status}>
+          <TouchableOpacity onPress={() => setPastView(null)} style={{ paddingRight: 8 }}>
+            <Ionicons name="chevron-back" size={20} color={colors.text} />
+          </TouchableOpacity>
+          <Text style={c.statusTxt}>Past conversation · read-only</Text>
+        </View>
+        <FlatList
+          data={pastView.messages}
+          keyExtractor={(m) => String(m.id)}
+          contentContainerStyle={{ padding: 16 }}
+          ListEmptyComponent={<Text style={[c.sysTxt, { textAlign: 'center', marginTop: 20 }]}>No messages</Text>}
+          renderItem={({ item }) => {
+            const mine = item.sender === 'user';
+            return (
+              <View style={[c.row, mine ? c.rowMe : c.rowThem]}>
+                {!mine ? <Orb /> : null}
+                <View style={{ maxWidth: '80%' }}>
+                  <View style={[c.bubble, mine ? c.bubMe : item.sender === 'admin' ? c.bubStaff : c.bubBot]}>
+                    {item.sender === 'admin' ? <Text style={c.staffName}>Hallune Support</Text> : null}
+                    <Text style={c.bubTxt}>{item.body}</Text>
+                  </View>
+                </View>
+              </View>
+            );
+          }}
+        />
+      </View>
+    );
+  }
+
   const assistantRows = items.map((m) => ({ ...m, src: 'assistant' }));
   // sender='bot' = the server-side assistant. Render it as the assistant, NOT
   // as 'staff' — a 'staff' bubble is stamped "Hallune Support" and would pass a
@@ -190,13 +241,27 @@ export default function SupportChatTab() {
         contentContainerStyle={{ padding: 16, flexGrow: 1 }}
         onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
         ListHeaderComponent={
-          hasHistory && !showHistory ? (
-            <TouchableOpacity style={c.historyLink} onPress={revealHistory} activeOpacity={0.8}>
-              <Ionicons name="time-outline" size={14} color={colors.subtitle} />
-              <Text style={c.historyTxt}>View past conversation</Text>
-              {unreadHistory ? <View style={c.historyDot} /> : null}
-            </TouchableOpacity>
-          ) : null
+          <>
+            {hasHistory && !showHistory ? (
+              <TouchableOpacity style={c.historyLink} onPress={revealHistory} activeOpacity={0.8}>
+                <Ionicons name="time-outline" size={14} color={colors.subtitle} />
+                <Text style={c.historyTxt}>View past conversation</Text>
+                {unreadHistory ? <View style={c.historyDot} /> : null}
+              </TouchableOpacity>
+            ) : null}
+            {sessions.length > 0 ? (
+              <View style={c.prevWrap}>
+                <Text style={c.prevLbl}>PREVIOUS CONVERSATIONS</Text>
+                {sessions.map((s) => (
+                  <TouchableOpacity key={s.id} style={c.prevItem} onPress={() => openPast(s.id)} activeOpacity={0.8}>
+                    <Text style={c.prevDate}>{new Date(s.ended_at || s.started_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</Text>
+                    <Text style={c.prevTxt} numberOfLines={1}>{s.first_message || 'Conversation'}</Text>
+                    <Ionicons name="chevron-forward" size={15} color={colors.muted} />
+                  </TouchableOpacity>
+                ))}
+              </View>
+            ) : null}
+          </>
         }
         renderItem={({ item }) => {
           if (item.kind === 'sys') return (
@@ -302,6 +367,11 @@ const c = StyleSheet.create({
   historyLink: { flexDirection: 'row', alignItems: 'center', alignSelf: 'center', gap: 7, marginBottom: 10, paddingHorizontal: 14, paddingVertical: 7, borderRadius: 999, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border },
   historyTxt: { color: colors.subtitle, fontSize: 12, fontWeight: '700' },
   historyDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#ec4899' },
+  prevWrap: { marginBottom: 12, gap: 6 },
+  prevLbl: { color: colors.muted, fontSize: 10, fontWeight: '800', letterSpacing: 0.5, marginBottom: 2, marginLeft: 2 },
+  prevItem: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border },
+  prevDate: { color: colors.subtitle, fontSize: 12, fontWeight: '700' },
+  prevTxt: { flex: 1, color: colors.textDim || '#cdc6e8', fontSize: 12.5 },
   inputBar: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, padding: 12, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.06)' },
   chatInput: { flex: 1, backgroundColor: 'rgba(255,255,255,0.06)', borderRadius: 22, paddingHorizontal: 15, paddingVertical: 10, color: '#fff', fontSize: 14, maxHeight: 110, borderWidth: 1, borderColor: 'rgba(139,92,246,0.25)' },
   sendBtn: { width: 42, height: 42, borderRadius: 21, backgroundColor: '#7c3aed', alignItems: 'center', justifyContent: 'center' },
