@@ -59,6 +59,11 @@ export default function AdminSupportInbox() {
         setMessages((x) => (x.some((y) => y.id === m.message.id) ? x : [...x, m.message]));
       }
     });
+    // The user (or another agent) ended the chat → reflect it live in the open thread.
+    s.on('support:closed', (d) => {
+      loadThreads();
+      if (d?.userId && selRef.current?.user_id === d.userId) setSessionStatus('closed');
+    });
     const iv = setInterval(loadThreads, 30000); // polling fallback
     return () => { s.disconnect(); clearInterval(iv); };
   }, [loadThreads]);

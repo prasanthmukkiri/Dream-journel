@@ -116,7 +116,9 @@ function Conversation({ title, onBack, fetchMessages, sendMessage, onEnd, isStaf
     load();
     const t = setInterval(load, 6000); // fallback poll
     const off = liveEvent ? onSocket(liveEvent, load) : null; // instant on new message
-    return () => { clearInterval(t); off && off(); };
+    // The user (or another agent) ended the chat → refresh so status flips to Ended.
+    const offClosed = onSocket('support:closed', load);
+    return () => { clearInterval(t); off && off(); offClosed && offClosed(); };
   }, [load]);
 
   const send = async () => {
