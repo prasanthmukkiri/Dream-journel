@@ -53,6 +53,7 @@ export default function SupportChatTab() {
   const [sessions, setSessions] = useState([]);   // closed conversations (history)
   const [pastView, setPastView] = useState(null); // { messages } — a read-only past chat
   const [accepted, setAccepted] = useState(false); // false = waiting for an agent ("connecting…")
+  const [showPrev, setShowPrev] = useState(false); // collapse the previous-conversations list
   const listRef = useRef(null);
   const booted = useRef(false);
 
@@ -72,6 +73,10 @@ export default function SupportChatTab() {
     }, delay);
   }, []);
   const meSay = (body) => { setItems((i) => [...i, { kind: 'me', body, id: 'm' + Date.now() }]); scrollEnd(); };
+
+  // Clean slate when a chat ends — reset to one fresh greeting so old
+  // connecting/joined/ended lines don't pile up in the assistant view.
+  const resetAssistant = () => setItems([{ kind: 'bot', body: "Hi 👋 I'm the Hallune Assistant. Pick a topic or type your question — I answer instantly. Anything deeper, I'll bring in our human team.", id: 'greet' + Date.now(), chips: true }]);
 
   const load = useCallback(async () => {
     try { const { data } = await getSupportMessages(); setThread(data.messages || []); setAccepted(!!data.accepted); return data.messages || []; }
@@ -102,10 +107,9 @@ export default function SupportChatTab() {
     });
     // The team ended the chat → close it here, tuck it into history, back to a
     // clean assistant view. The next message opens a fresh conversation.
-    const offEnded = onSocket('support:ended', (d) => {
-      const by = d?.by || 'the team';
+    const offEnded = onSocket('support:ended', () => {
       setHumanMode(false); setAccepted(false); setThread([]); setShowHistory(false);
-      setItems((i) => [...i, { kind: 'sys', body: `✓ This conversation was closed by ${by}. Start a new one anytime.`, id: 'end' + Date.now() }]);
+      resetAssistant(); // clean view; the ended chat is saved under Previous conversations
       getSupportSessions().then(({ data }) => setSessions(data.sessions || [])).catch(() => {});
       scrollEnd();
     });
@@ -173,7 +177,7 @@ export default function SupportChatTab() {
       { text: 'End chat', style: 'destructive', onPress: async () => {
         try { await endSupportChat(); } catch (_) {}
         setHumanMode(false); setAccepted(false); setThread([]); setShowHistory(false);
-        setItems((i) => [...i, { kind: 'sys', body: '✓ You ended this conversation. Start a new one anytime.', id: 'uend' + Date.now() }]);
+        resetAssistant(); // clean view; the ended chat is saved under Previous conversations
         getSupportSessions().then(({ data }) => setSessions(data.sessions || [])).catch(() => {});
       } },
     ]);
@@ -277,14 +281,17 @@ export default function SupportChatTab() {
             ) : null}
             {sessions.length > 0 ? (
               <View style={c.prevWrap}>
-                <Text style={c.prevLbl}>PREVIOUS CONVERSATIONS</Text>
-                {sessions.map((s) => (
+                <TouchableOpacity style={c.prevHead} onPress={() => { haptics.select(); setShowPrev((v) => !v); }} activeOpacity={0.8}>
+                  <Text style={c.prevHeadTxt}>🕘 Previous conversations · {sessions.length}</Text>
+                  <Ionicons name={showPrev ? 'chevron-up' : 'chevron-down'} size={15} color={colors.muted} />
+                </TouchableOpacity>
+                {showPrev ? sessions.map((s) => (
                   <TouchableOpacity key={s.id} style={c.prevItem} onPress={() => openPast(s.id)} activeOpacity={0.8}>
                     <Text style={c.prevDate}>{new Date(s.ended_at || s.started_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</Text>
                     <Text style={c.prevTxt} numberOfLines={1}>{s.first_message || 'Conversation'}</Text>
                     <Ionicons name="chevron-forward" size={15} color={colors.muted} />
                   </TouchableOpacity>
-                ))}
+                )) : null}
               </View>
             ) : null}
           </>
@@ -411,7 +418,8 @@ const c = StyleSheet.create({
   historyTxt: { color: colors.subtitle, fontSize: 12, fontWeight: '700' },
   historyDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#ec4899' },
   prevWrap: { marginBottom: 12, gap: 6 },
-  prevLbl: { color: colors.muted, fontSize: 10, fontWeight: '800', letterSpacing: 0.5, marginBottom: 2, marginLeft: 2 },
+  prevHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingHorizontal: 13, paddingVertical: 9 },
+  prevHeadTxt: { color: colors.subtitle, fontSize: 12, fontWeight: '700' },
   prevItem: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border },
   prevDate: { color: colors.subtitle, fontSize: 12, fontWeight: '700' },
   prevTxt: { flex: 1, color: colors.textDim || '#cdc6e8', fontSize: 12.5 },

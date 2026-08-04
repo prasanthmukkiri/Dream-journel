@@ -48,6 +48,7 @@ export default function Support() {
   const [sessions, setSessions] = useState([]);   // closed conversations (history)
   const [pastView, setPastView] = useState(null); // { messages } — a read-only past chat
   const [accepted, setAccepted] = useState(false); // false = waiting for an agent ("connecting…")
+  const [showPrev, setShowPrev] = useState(false); // collapse the previous-conversations list
   const endRef = useRef(null);
   const booted = useRef(false);
 
@@ -68,6 +69,10 @@ export default function Support() {
     }, delay);
   }, []);
   const meSay = (body) => setItems((i) => [...i, { kind: 'me', body, at: Date.now() }]);
+
+  // Clean slate: when a chat ends we reset to a single fresh greeting so the old
+  // connecting/joined/ended system lines don't pile up in the assistant view.
+  const resetAssistant = () => setItems([{ kind: 'bot', body: `Hi ${user?.username ? '@' + user.username : 'there'} 👋 I'm the Hallune Assistant. Ask me anything — coins, matching, privacy… I answer instantly. For anything deeper I'll bring in our human team.`, at: Date.now(), chips: true }]);
 
   // Boot: open existing human thread, or start the assistant conversation.
   useEffect(() => {
@@ -126,9 +131,8 @@ export default function Support() {
   // back to a clean assistant view. The next message opens a fresh conversation.
   useEffect(() => {
     const off = onSocket('support:ended', (d) => {
-      const by = d?.by || 'the team';
       setHumanMode(false); setAccepted(false); setThread([]); setShowHistory(false);
-      setItems((i) => [...i, { kind: 'sys', body: `✓ This conversation was closed by ${by}. Start a new one anytime — just ask below.`, at: Date.now() }]);
+      resetAssistant(); // clean view; the ended chat is saved under Previous conversations
       api.supportSessions().then((s) => setSessions(s.sessions || [])).catch(() => {});
     });
     return off;
@@ -192,7 +196,7 @@ export default function Support() {
     if (!window.confirm('End this conversation? You can start a new one anytime.')) return;
     try { await api.supportEndChat(); } catch { /* ignore */ }
     setHumanMode(false); setAccepted(false); setThread([]); setShowHistory(false);
-    setItems((i) => [...i, { kind: 'sys', body: '✓ You ended this conversation. Start a new one anytime — just ask below.', at: Date.now() }]);
+    resetAssistant(); // clean view; the ended chat is saved under Previous conversations
     api.supportSessions().then((s) => setSessions(s.sessions || [])).catch(() => {});
   };
 
@@ -281,17 +285,21 @@ export default function Support() {
           </button>
         ) : null}
 
-        {/* Previous (closed) conversations — tap to read one. */}
+        {/* Previous (closed) conversations — collapsed by default so they don't
+            clutter the top; tap the header to expand, tap one to read it. */}
         {sessions.length > 0 ? (
           <div className="sup2-prev">
-            <div className="sup2-prev-lbl">Previous conversations</div>
-            {sessions.map((s) => (
+            <button className="sup2-prev-head" onClick={() => setShowPrev((v) => !v)}>
+              <span>🕘 Previous conversations · {sessions.length}</span>
+              <span className="sup2-prev-caret">{showPrev ? '▲' : '▼'}</span>
+            </button>
+            {showPrev ? sessions.map((s) => (
               <button key={s.id} className="sup2-prev-item" onClick={() => openPast(s.id)}>
                 <span className="sup2-prev-date">{new Date(s.ended_at || s.started_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>
                 <span className="sup2-prev-txt">{(s.first_message || 'Conversation').slice(0, 46)}</span>
                 <span className="sup2-prev-arrow">›</span>
               </button>
-            ))}
+            )) : null}
           </div>
         ) : null}
 

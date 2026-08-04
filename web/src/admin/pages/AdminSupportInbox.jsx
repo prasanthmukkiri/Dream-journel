@@ -28,6 +28,9 @@ export default function AdminSupportInbox() {
   const [sel, setSel] = useState(null);           // selected thread (user)
   const [sessionStatus, setSessionStatus] = useState('none'); // open | closed | none
   const [accepted, setAccepted] = useState(false);            // has an agent accepted this open chat?
+  const [userSessions, setUserSessions] = useState([]);       // selected user's past (closed) chats
+  const [showUserPrev, setShowUserPrev] = useState(false);
+  const [pastView, setPastView] = useState(null);             // { messages } read-only past chat
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(true);
@@ -72,6 +75,8 @@ export default function AdminSupportInbox() {
 
   const openThread = async (t) => {
     setSel(t); setMsgLoading(true); setSessionStatus('none'); setAccepted(false);
+    setPastView(null); setShowUserPrev(false);
+    adminApi.supportUserSessions(t.user_id).then((d) => setUserSessions(d.sessions || [])).catch(() => setUserSessions([]));
     try {
       const d = await adminApi.supportThread(t.user_id);
       setMessages(d.messages || []);
@@ -80,6 +85,11 @@ export default function AdminSupportInbox() {
       setThreads((ts) => ts.map((x) => (x.user_id === t.user_id ? { ...x, unread: 0 } : x)));
     } catch { /* ignore */ }
     finally { setMsgLoading(false); }
+  };
+
+  const openUserPast = async (id) => {
+    try { const d = await adminApi.supportSessionMessages(id); setPastView({ messages: d.messages || [] }); }
+    catch { /* ignore */ }
   };
 
   // Accept a waiting user → they flip from "connecting…" to connected. Then reply.
@@ -174,20 +184,50 @@ export default function AdminSupportInbox() {
                 ) : null}
               </div>
               <div className="adm-inbox-msgs">
-                {msgLoading ? <div className="adm-loading"><span className="adm-spin" /></div>
-                : messages.map((m) => (
-                  <div key={m.id} className={'adm-smsg ' + (m.sender === 'admin' ? 'mine' : 'theirs')}>
-                    <div className="adm-sbubble">{m.body}</div>
-                    <div className="adm-stime">{m.sender === 'admin' ? 'Support' : `@${sel.username}`} · {timeShort(m.created_at)}</div>
-                  </div>
-                ))}
-                {sessionStatus === 'open' && !accepted && messages.length === 0 ? (
-                  <div style={{ textAlign: 'center', fontSize: 13, color: '#c4b5fd', padding: '14px 0' }}>⏳ This user is waiting to talk — click <b>Accept</b> to connect them.</div>
-                ) : null}
-                {sessionStatus === 'closed' ? (
-                  <div style={{ textAlign: 'center', fontSize: 12, color: '#9a93bd', padding: '10px 0' }}>Conversation ended · a reply starts a new one</div>
-                ) : null}
-                <div ref={endRef} />
+                {pastView ? (
+                  <>
+                    <button className="adm-btn" style={{ alignSelf: 'flex-start', marginBottom: 10 }} onClick={() => setPastView(null)}>‹ Back to current chat</button>
+                    {pastView.messages.length === 0 ? <div style={{ textAlign: 'center', color: '#9a93bd', fontSize: 12, padding: 10 }}>No messages</div> : null}
+                    {pastView.messages.map((m) => (
+                      <div key={m.id} className={'adm-smsg ' + (m.sender === 'admin' ? 'mine' : 'theirs')}>
+                        <div className="adm-sbubble">{m.body}</div>
+                        <div className="adm-stime">{m.sender === 'admin' ? 'Support' : `@${sel.username}`} · {timeShort(m.created_at)}</div>
+                      </div>
+                    ))}
+                  </>
+                ) : (
+                  <>
+                    {/* Per-user history — this user's past (closed) conversations. */}
+                    {userSessions.length > 0 ? (
+                      <div style={{ marginBottom: 10 }}>
+                        <button onClick={() => setShowUserPrev((v) => !v)} style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 10, padding: '8px 12px', color: '#9a93bd', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
+                          <span>🕘 Previous conversations · {userSessions.length}</span><span>{showUserPrev ? '▲' : '▼'}</span>
+                        </button>
+                        {showUserPrev ? userSessions.map((s) => (
+                          <button key={s.id} onClick={() => openUserPast(s.id)} style={{ width: '100%', display: 'flex', gap: 10, alignItems: 'center', background: 'none', border: 'none', borderBottom: '1px solid rgba(255,255,255,0.05)', padding: '9px 6px', color: '#cdc6e8', fontSize: 12.5, cursor: 'pointer', textAlign: 'left' }}>
+                            <span style={{ color: '#9a93bd', fontWeight: 700, whiteSpace: 'nowrap' }}>{new Date(s.ended_at || s.started_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>
+                            <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{(s.first_message || 'Conversation').slice(0, 50)}</span>
+                            <span style={{ color: '#6c648c' }}>›</span>
+                          </button>
+                        )) : null}
+                      </div>
+                    ) : null}
+                    {msgLoading ? <div className="adm-loading"><span className="adm-spin" /></div>
+                    : messages.map((m) => (
+                      <div key={m.id} className={'adm-smsg ' + (m.sender === 'admin' ? 'mine' : 'theirs')}>
+                        <div className="adm-sbubble">{m.body}</div>
+                        <div className="adm-stime">{m.sender === 'admin' ? 'Support' : `@${sel.username}`} · {timeShort(m.created_at)}</div>
+                      </div>
+                    ))}
+                    {sessionStatus === 'open' && !accepted && messages.length === 0 ? (
+                      <div style={{ textAlign: 'center', fontSize: 13, color: '#c4b5fd', padding: '14px 0' }}>⏳ This user is waiting to talk — click <b>Accept</b> to connect them.</div>
+                    ) : null}
+                    {sessionStatus === 'closed' ? (
+                      <div style={{ textAlign: 'center', fontSize: 12, color: '#9a93bd', padding: '10px 0' }}>Conversation ended · a reply starts a new one</div>
+                    ) : null}
+                    <div ref={endRef} />
+                  </>
+                )}
               </div>
               <div className="adm-inbox-input">
                 <input className="adm-input" placeholder={sessionStatus === 'closed' ? `Reply to start a new chat with @${sel.username}…` : `Reply to @${sel.username}…`} value={text}

@@ -75,6 +75,9 @@ export const adminApi = {
   replySupport: (userId, body) => req(`/api/admin/support/threads/${userId}`, { method: 'POST', body: { body } }),
   acceptSupport: (userId) => req(`/api/admin/support/threads/${userId}/accept`, { method: 'POST' }),
   endSupport: (userId) => req(`/api/admin/support/threads/${userId}/end`, { method: 'POST' }),
+  // Per-user history — a user's past (closed) conversations + one session read-only.
+  supportUserSessions: (userId) => req(`/api/admin/support/threads/${userId}/sessions`),
+  supportSessionMessages: (sessionId) => req(`/api/admin/support/session/${sessionId}`),
   // Notifications / push
   broadcast: (payload) => req('/api/admin/broadcast', { method: 'POST', body: payload }),
   broadcasts: () => req('/api/admin/broadcasts'),

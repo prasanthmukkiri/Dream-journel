@@ -470,6 +470,34 @@ router.post('/support/threads/:userId/accept', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// A user's PAST (closed) conversations — the agent's per-user history.
+router.get('/support/threads/:userId/sessions', async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT s.id, s.started_at, s.ended_at,
+              (SELECT body FROM support_messages m WHERE m.session_id = s.id AND m.sender = 'user' ORDER BY created_at ASC LIMIT 1) AS first_message,
+              (SELECT COUNT(*) FROM support_messages m WHERE m.session_id = s.id) AS message_count
+         FROM support_sessions s
+        WHERE s.user_id = $1 AND s.status = 'closed'
+        ORDER BY s.ended_at DESC NULLS LAST, s.started_at DESC
+        LIMIT 50`,
+      [req.params.userId]
+    );
+    res.json({ sessions: rows });
+  } catch (err) { next(err); }
+});
+
+// One past conversation's messages (read-only) for the agent.
+router.get('/support/session/:sessionId', async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      'SELECT id, sender, body, created_at FROM support_messages WHERE session_id = $1 ORDER BY created_at ASC LIMIT 500',
+      [req.params.sessionId]
+    );
+    res.json({ messages: rows });
+  } catch (err) { next(err); }
+});
+
 // ═══════════════════════════ CHAT — STAFF ROOM ══════════════════════════════
 
 router.get('/staff/messages', async (req, res, next) => {
