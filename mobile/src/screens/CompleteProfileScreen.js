@@ -9,6 +9,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import Stars from '../components/Stars';
 import { updateProfile, checkUsername } from '../services/api';
+import { clearToken } from '../utils/tokenStore';
 import { sanitizeUsername, validateUsername, USERNAME_MAX, USERNAME_HINT } from '../utils/username';
 import { colors, fontSize, spacing } from '../utils/theme';
 
@@ -140,6 +141,12 @@ export default function CompleteProfileScreen({ navigation, route }) {
     }
   };
 
+  // Escape hatch — e.g. signed in with the wrong Google account and stuck here.
+  const signOut = async () => {
+    try { await clearToken(); await AsyncStorage.removeItem('user'); } catch (_) {}
+    navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
+  };
+
   const dobLabel = dob ? dob.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Select date';
 
   return (
@@ -237,7 +244,13 @@ export default function CompleteProfileScreen({ navigation, route }) {
             </LinearGradient>
           </TouchableOpacity>
 
-          {/* No skip when required — social/phone signups must finish their profile. */}
+          {/* No skip when required — social/phone signups must finish their profile.
+              But they CAN sign out (e.g. wrong Google account) instead of being stuck. */}
+          {required ? (
+            <TouchableOpacity onPress={signOut} style={{ marginTop: 14, alignSelf: 'center' }} activeOpacity={0.7}>
+              <Text style={{ color: colors.subtitle, fontSize: 13, fontWeight: '600' }}>Not you? Sign out</Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
       </ScrollView>
 

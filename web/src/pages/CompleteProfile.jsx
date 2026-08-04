@@ -11,7 +11,7 @@ const SEX_OPTIONS = ['Male', 'Female', 'Non-binary', 'Prefer not to say'];
 // They must finish these before entering the app (enforced by the router gate).
 export default function CompleteProfile() {
   const navigate = useNavigate();
-  const { setUser } = useAuth();
+  const { setUser, logout } = useAuth();
 
   const [username, setUsername] = useState('');
   const [originalUsername, setOriginalUsername] = useState('');
@@ -119,6 +119,12 @@ export default function CompleteProfile() {
 
           <button className="btn btn-primary btn-block btn-lg" style={{ marginTop: 22 }} onClick={handleSave} disabled={loading}>
             {loading ? <span className="spinner" /> : 'Continue →'}
+          </button>
+
+          {/* Escape hatch — e.g. signed in with the wrong Google account. */}
+          <button type="button" className="link-btn" style={{ display: 'block', margin: '14px auto 0', background: 'none', border: 'none', color: 'var(--subtitle)', fontSize: 13, cursor: 'pointer' }}
+            onClick={() => { logout(); navigate('/login', { replace: true }); }}>
+            Not you? Sign out
           </button>
         </div>
       </div>

@@ -310,8 +310,12 @@ router.put(
         const requested = String(updates.username).toLowerCase();
         updates.username = requested;
 
-        const me = await pool.query('SELECT username, username_changed_at FROM users WHERE id = $1', [req.user.id]);
+        const me = await pool.query('SELECT username, username_changed_at, dob, sex, country FROM users WHERE id = $1', [req.user.id]);
         const current = me.rows[0] || {};
+        // A social/phone signup setting their handle for the FIRST time (still
+        // finishing their profile) must NOT hit the once-a-month change limit —
+        // that limit is only for established users renaming an existing handle.
+        const settingUpProfile = !current.dob || !current.sex || !current.country;
 
         if (requested === current.username) {
           // No actual change — don't touch it (avoids resetting the cooldown)
@@ -325,8 +329,8 @@ router.put(
           if (isReservedUsername(requested)) {
             return res.status(403).json({ error: 'This username is reserved and cannot be used' });
           }
-          // 1) Once-a-month rename limit
-          const block = usernameChangeBlock(current.username_changed_at);
+          // 1) Once-a-month rename limit — skipped during first-time profile setup.
+          const block = settingUpProfile ? null : usernameChangeBlock(current.username_changed_at);
           if (block) {
             return res.status(429).json({
               error: `You can only change your username once a month. Try again in ${block.daysLeft} day${block.daysLeft === 1 ? '' : 's'} (on ${block.allowedAt.toISOString().slice(0, 10)}).`,
