@@ -3,6 +3,7 @@ import { useNavigate, Navigate, Link } from 'react-router-dom';
 import { useAuth } from '../auth.jsx';
 import { api, needsProfileCompletion } from '../lib/api';
 import { COUNTRIES } from '../lib/countries';
+import CountrySelect from '../components/CountrySelect';
 import { sanitizeUsername, validateUsername, USERNAME_MAX, USERNAME_HINT } from '../lib/username';
 import GoogleButton from '../components/GoogleButton.jsx';
 
@@ -253,12 +254,7 @@ export default function Register() {
               {errors.dob ? <div className="field-err">{errors.dob}</div> : null}
 
               <label className="label">Country</label>
-              <select className={'input select' + (errors.country ? ' input-err' : '')} value={country} onChange={(e) => setCountry(e.target.value)}>
-                <option value="">Select your country</option>
-                {COUNTRIES.map((c) => (
-                  <option key={c.name} value={c.name}>{c.flag} {c.name}</option>
-                ))}
-              </select>
+              <CountrySelect value={country} onChange={(v) => { setCountry(v); setErrors((e) => ({ ...e, country: null })); }} error={!!errors.country} />
               {errors.country ? <div className="field-err">{errors.country}</div> : null}
 
               <label className="label">Sex</label>
