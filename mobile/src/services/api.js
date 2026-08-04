@@ -30,10 +30,14 @@ const PROD_API_URL =
 // On web, talk to the backend on the same host that served the page (the
 // Android-emulator alias 10.0.2.2 is meaningless in a browser). Native dev keeps
 // the emulator/LAN resolution.
+// Native dev can point at the deployed Railway API instead of a local backend by
+// starting Metro with EXPO_PUBLIC_API_URL=https://api.pravshi.com — handy for
+// testing against the real backend without running one locally. Empty → local.
+const DEV_API_OVERRIDE = (typeof process !== 'undefined' && process.env && process.env.EXPO_PUBLIC_API_URL) || '';
 const BASE_URL = __DEV__
-  ? (Platform.OS === 'web'
+  ? (DEV_API_OVERRIDE || (Platform.OS === 'web'
       ? `${window.location.protocol}//${window.location.hostname}:5000`
-      : `http://${devBackendHost()}:5000`)
+      : `http://${devBackendHost()}:5000`))
   : PROD_API_URL;
 export const API_BASE_URL = BASE_URL;
 
