@@ -215,8 +215,12 @@ router.post('/support', authenticateToken, async (req, res, next) => {
     // popup can say who's asking (agents keep full visibility even when the
     // assistant answers, so nothing silently disappears).
     const uname = req.user.username || null;
-    emitToStaff('support:new', { userId: req.user.id, username: uname, message: rows[0] });
-    emailSupportInbox(req.user.id, uname, text);
+    // Only raise the "accept" popup while the user is still WAITING for an agent.
+    // Once accepted, their messages just update the thread — no repeated popups/emails.
+    const acc = await pool.query('SELECT accepted_at FROM support_sessions WHERE id = $1', [sid]);
+    const waiting = !acc.rows[0]?.accepted_at;
+    emitToStaff('support:new', { userId: req.user.id, username: uname, message: rows[0], waiting });
+    if (waiting) emailSupportInbox(req.user.id, uname, text);
 
     // This endpoint is the HUMAN thread. Once someone asks for the team, the
     // assistant stays out of the conversation — it does not reply here, so the

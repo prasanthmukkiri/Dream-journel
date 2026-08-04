@@ -91,6 +91,9 @@ export default function AdminShell({ title, subtitle, back, children }) {
   useEffect(() => {
     getAdminSocket();
     const off = onAdminSocket('support:new', (d) => {
+      // Only pop the accept prompt for users still WAITING for an agent — not on
+      // every message once the chat is already accepted/being handled.
+      if (!d?.waiting) return;
       setSupportAlert({ userId: d?.userId, username: d?.username, body: d?.message?.body || '', at: Date.now() });
     });
     return off;

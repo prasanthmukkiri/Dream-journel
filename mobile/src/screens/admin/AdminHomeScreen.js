@@ -42,7 +42,9 @@ export default function AdminHomeScreen({ navigation, route }) {
   // Live "new support request" popup — the socket joins the staff room (admin
   // token), so support agents, managers AND super-admins all get it on mobile.
   useEffect(() => {
-    const off = onSocket('support:new', (d) => setSupportAlert({ userId: d?.userId, username: d?.username, body: d?.message?.body || '' }));
+    // Only pop the accept prompt for users still WAITING (not on every message
+    // once the chat is already accepted).
+    const off = onSocket('support:new', (d) => { if (d?.waiting) setSupportAlert({ userId: d?.userId, username: d?.username, body: d?.message?.body || '' }); });
     // Another console accepted it → clear our popup (team hand-off).
     const offClaimed = onSocket('support:claimed', (d) =>
       setSupportAlert((cur) => (cur && cur.userId === d?.userId ? null : cur)));
