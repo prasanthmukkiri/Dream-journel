@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import { getSupportMessages, sendSupportMessage, getSupportTopics, askSupport, getSupportSessions, getSupportSession } from '../services/api';
+import { getSupportMessages, sendSupportMessage, getSupportTopics, askSupport, requestSupport, getSupportSessions, getSupportSession } from '../services/api';
 import { onSocket } from '../services/socket';
 import { colors } from '../utils/theme';
 import haptics from '../utils/haptics';
@@ -52,6 +52,7 @@ export default function SupportChatTab() {
   const [sending, setSending] = useState(false);
   const [sessions, setSessions] = useState([]);   // closed conversations (history)
   const [pastView, setPastView] = useState(null); // { messages } — a read-only past chat
+  const [accepted, setAccepted] = useState(false); // false = waiting for an agent ("connecting…")
   const listRef = useRef(null);
   const booted = useRef(false);
 
@@ -73,7 +74,7 @@ export default function SupportChatTab() {
   const meSay = (body) => { setItems((i) => [...i, { kind: 'me', body, id: 'm' + Date.now() }]); scrollEnd(); };
 
   const load = useCallback(async () => {
-    try { const { data } = await getSupportMessages(); setThread(data.messages || []); return data.messages || []; }
+    try { const { data } = await getSupportMessages(); setThread(data.messages || []); setAccepted(!!data.accepted); return data.messages || []; }
     catch (_) { return []; } finally { setLoading(false); }
   }, []);
 
@@ -95,6 +96,7 @@ export default function SupportChatTab() {
     const offAccepted = onSocket('support:accepted', (d) => {
       const agent = d?.agent || 'The team';
       setHumanMode(true);
+      setAccepted(true); // out of the "connecting…" waiting state
       setItems((i) => [...i, { kind: 'sys', body: `✓ ${agent} from the Hallune team joined — they'll reply here.`, id: 'acc' + Date.now() }]);
       scrollEnd();
     });
@@ -102,7 +104,7 @@ export default function SupportChatTab() {
     // clean assistant view. The next message opens a fresh conversation.
     const offEnded = onSocket('support:ended', (d) => {
       const by = d?.by || 'the team';
-      setHumanMode(false); setThread([]); setShowHistory(false);
+      setHumanMode(false); setAccepted(false); setThread([]); setShowHistory(false);
       setItems((i) => [...i, { kind: 'sys', body: `✓ This conversation was closed by ${by}. Start a new one anytime.`, id: 'end' + Date.now() }]);
       getSupportSessions().then(({ data }) => setSessions(data.sessions || [])).catch(() => {});
       scrollEnd();
@@ -148,10 +150,16 @@ export default function SupportChatTab() {
       botSay('You’re already connected to the team — just type your message below 👇', {}, 400);
       return;
     }
-    if (!humanMode) setItems((i) => [...i, { kind: 'sys', body: 'Connecting you to the Hallune support team…', id: 's' + Date.now() }]);
+    if (!humanMode) setItems((i) => [...i, { kind: 'sys', body: 'Connecting you to the Hallune support team… An agent will join shortly.', id: 's' + Date.now() }]);
     setHumanMode(true);
-    setShowHistory(true); // reveal the (now-live) team conversation
-    if (prefill) { try { const { data } = await sendSupportMessage(prefill); setThread((t) => [...t, data.message]); } catch (_) {} }
+    setAccepted(false);          // waiting for an agent to accept
+    setShowHistory(true);
+    try {
+      // With a message, send it (also alerts staff); otherwise just signal we're
+      // waiting so the team gets the popup + email before any message.
+      if (prefill) { const { data } = await sendSupportMessage(prefill); setThread((t) => [...t, data.message]); }
+      else { await requestSupport(); }
+    } catch (_) {}
     scrollEnd();
   };
 
@@ -225,8 +233,8 @@ export default function SupportChatTab() {
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={90}>
       <View style={c.status}>
-        <View style={[c.dot, { backgroundColor: humanMode ? '#22c55e' : '#22d3ee' }]} />
-        <Text style={c.statusTxt}>{humanMode ? 'Hallune team · typically replies within a few hours' : 'Hallune Assistant · replies instantly'}</Text>
+        <View style={[c.dot, { backgroundColor: humanMode && accepted ? '#22c55e' : '#22d3ee' }]} />
+        <Text style={c.statusTxt}>{humanMode ? (accepted ? 'Hallune team · typically replies within a few hours' : 'Connecting you to an agent…') : 'Hallune Assistant · replies instantly'}</Text>
         {humanMode ? (
           <TouchableOpacity onPress={() => { haptics.select(); setShowChips((v) => !v); scrollEnd(); }}>
             <Text style={{ fontSize: 15 }}>✨</Text>
@@ -321,7 +329,16 @@ export default function SupportChatTab() {
               <View style={[c.row, c.rowThem]}><Orb /><View style={[c.bubble, c.bubBot]}><TypingDots /></View></View>
             ) : null}
             {humanMode && thread.length === 0 ? (
-              <View style={[c.row, c.rowThem]}><Orb /><View style={[c.bubble, c.bubBot]}><Text style={c.bubTxt}>You're connected 🎧 Describe your issue — the team sees it immediately and you'll get a notification when they reply.</Text></View></View>
+              accepted ? (
+                <View style={[c.row, c.rowThem]}><Orb /><View style={[c.bubble, c.bubBot]}><Text style={c.bubTxt}>You're connected 🎧 Describe your issue — the team will reply right here.</Text></View></View>
+              ) : (
+                <View style={[c.row, c.rowThem]}><Orb /><View style={[c.bubble, c.bubBot]}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <ActivityIndicator size="small" color="#a855f7" />
+                    <Text style={[c.bubTxt, { flex: 1 }]}>Connecting you to the team — an agent will join shortly. You can describe your issue now.</Text>
+                  </View>
+                </View></View>
+              )
             ) : null}
           </>
         }

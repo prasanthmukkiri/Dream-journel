@@ -11,6 +11,38 @@ const logger = require('../config/logger');
 const { supportAskLimiter } = require('../middleware/rateLimiter');
 const { getOpenSessionId, getCurrentSessionId, touchSession } = require('../services/supportSessions');
 
+// Throttled "someone needs support" email to the team inbox (best-effort, per
+// user via Redis so a back-and-forth doesn't flood it). Fires both when a user
+// asks to talk to the team (Talk to the team) and on their messages.
+function emailSupportInbox(userId, username, text) {
+  (async () => {
+    try {
+      const redis = require('../config/redis');
+      const flag = `support:emailed:${userId}`;
+      if (await redis.get(flag).catch(() => null)) return;
+      const { sendMail } = require('../services/emailService');
+      const inbox = process.env.SUPPORT_INBOX || 'support@pravshi.com';
+      const who = username ? `@${username}` : 'A user';
+      const body = (text || '').trim();
+      const safe = body.slice(0, 800).replace(/</g, '&lt;');
+      const intro = body ? `<b>${who}</b> started a support conversation:` : `<b>${who}</b> is waiting to talk to the support team.`;
+      const block = body ? `<blockquote style="border-left:3px solid #7c3aed;margin:0;padding:8px 14px;background:#f6f4fc;color:#333">${safe}</blockquote>` : '';
+      const result = await sendMail(
+        inbox,
+        `🎧 ${who} is waiting for Hallune support`,
+        `<div style="font-family:system-ui,sans-serif;color:#1a1630"><p>${intro}</p>${block}<p style="color:#666;font-size:13px">Open the admin support inbox to <b>accept &amp; reply</b>. (Automated alert.)</p></div>`,
+        `${who} is waiting for support.${body ? `\n\n${body.slice(0, 800)}` : ''}\n\nOpen the admin support inbox to accept & reply.`
+      );
+      if (result?.sent) {
+        await redis.set(flag, '1', { ex: 1800 }).catch(() => {});
+        logger.info('Support alert emailed', { inbox, userId });
+      } else {
+        logger.warn('Support alert NOT sent', { inbox, reason: result?.reason || 'not-configured' });
+      }
+    } catch (e) { logger.warn('Support alert email failed', { error: e.message }); }
+  })();
+}
+
 // Submit an app rating
 router.post('/rating', authenticateToken,
   [body('rating').isInt({ min: 1, max: 5 })],
@@ -104,15 +136,34 @@ router.post('/support/ask', authenticateToken, supportAskLimiter, async (req, re
 // a fresh assistant chat, and a new session starts when they message the team.
 router.get('/support', authenticateToken, async (req, res, next) => {
   try {
-    const sid = await getCurrentSessionId(req.user.id);
-    if (!sid) return res.json({ messages: [], sessionOpen: false });
+    const sess = await pool.query(
+      `SELECT id, accepted_at FROM support_sessions WHERE user_id = $1 AND status = 'open' ORDER BY started_at DESC LIMIT 1`,
+      [req.user.id]
+    );
+    const session = sess.rows[0];
+    if (!session) return res.json({ messages: [], sessionOpen: false, accepted: false });
     const { rows } = await pool.query(
       'SELECT id, sender, body, created_at FROM support_messages WHERE session_id = $1 ORDER BY created_at ASC LIMIT 500',
-      [sid]
+      [session.id]
     );
     // Anything not written by the user themselves (staff OR the assistant) counts as read.
-    await pool.query("UPDATE support_messages SET read_by_user = true WHERE session_id = $1 AND sender <> 'user'", [sid]);
-    res.json({ messages: rows, sessionOpen: true });
+    await pool.query("UPDATE support_messages SET read_by_user = true WHERE session_id = $1 AND sender <> 'user'", [session.id]);
+    // accepted = an agent has joined; until then the client shows "connecting…".
+    res.json({ messages: rows, sessionOpen: true, accepted: !!session.accepted_at });
+  } catch (err) { next(err); }
+});
+
+// User tapped "Talk to the team" — open (or reuse) a session and alert staff that
+// someone is WAITING, without needing a first message. The user sits in a
+// "connecting…" state until an agent accepts (POST /admin/support/threads/:id/accept).
+router.post('/support/request', authenticateToken, async (req, res, next) => {
+  try {
+    const sid = await getOpenSessionId(req.user.id);
+    touchSession(sid);
+    const uname = req.user.username || null;
+    emitToStaff('support:new', { userId: req.user.id, username: uname, message: null, waiting: true });
+    emailSupportInbox(req.user.id, uname, '');
+    res.json({ ok: true, sessionId: sid });
   } catch (err) { next(err); }
 });
 
@@ -165,34 +216,7 @@ router.post('/support', authenticateToken, async (req, res, next) => {
     // assistant answers, so nothing silently disappears).
     const uname = req.user.username || null;
     emitToStaff('support:new', { userId: req.user.id, username: uname, message: rows[0] });
-
-    // Email the team on a NEW support conversation (throttled per user via Redis
-    // so a normal back-and-forth doesn't flood the inbox). Best-effort, non-blocking.
-    (async () => {
-      try {
-        const redis = require('../config/redis');
-        const flag = `support:emailed:${req.user.id}`;
-        if (await redis.get(flag).catch(() => null)) return;
-        const { sendMail } = require('../services/emailService');
-        const inbox = process.env.SUPPORT_INBOX || 'support@pravshi.com';
-        const who = uname ? `@${uname}` : 'A user';
-        const safe = text.slice(0, 800).replace(/</g, '&lt;');
-        const result = await sendMail(
-          inbox,
-          `🎧 New Hallune support request from ${who}`,
-          `<div style="font-family:system-ui,sans-serif;color:#1a1630"><p><b>${who}</b> started a support conversation:</p><blockquote style="border-left:3px solid #7c3aed;margin:0;padding:8px 14px;background:#f6f4fc;color:#333">${safe}</blockquote><p style="color:#666;font-size:13px">Open the admin support inbox to reply. (Automated alert — you'll get one per new conversation.)</p></div>`,
-          `${who} started a support conversation:\n\n${text.slice(0, 800)}\n\nOpen the admin support inbox to reply.`
-        );
-        // Only start the 30-min quiet window once an email ACTUALLY went out — a
-        // failed send must stay retryable, not silently mute alerts for 30 min.
-        if (result?.sent) {
-          await redis.set(flag, '1', { ex: 1800 }).catch(() => {});
-          logger.info('Support alert emailed', { inbox, userId: req.user.id });
-        } else {
-          logger.warn('Support alert NOT sent', { inbox, reason: result?.reason || 'not-configured' });
-        }
-      } catch (e) { logger.warn('Support alert email failed', { error: e.message }); }
-    })();
+    emailSupportInbox(req.user.id, uname, text);
 
     // This endpoint is the HUMAN thread. Once someone asks for the team, the
     // assistant stays out of the conversation — it does not reply here, so the

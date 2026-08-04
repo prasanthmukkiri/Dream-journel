@@ -148,6 +148,8 @@ export const api = {
   submitBugReport: (title, description, email, device) => request('/api/app/bug-report', { method: 'POST', body: { title, description, email, device } }),
   supportMessages: () => request('/api/app/support'),
   sendSupport: (body) => request('/api/app/support', { method: 'POST', body: { body } }),
+  // "Talk to the team" — alerts staff a user is waiting, before any message.
+  supportRequest: () => request('/api/app/support/request', { method: 'POST' }),
   // Previous (closed) conversations + one read-only past conversation.
   supportSessions: () => request('/api/app/support/sessions'),
   supportSession: (id) => request(`/api/app/support/sessions/${encodeURIComponent(id)}`),

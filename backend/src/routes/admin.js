@@ -426,6 +426,9 @@ router.post('/support/threads/:userId', async (req, res, next) => {
       [req.params.userId, sid, req.admin.id, body.slice(0, 2000)]
     );
     touchSession(sid);
+    // Replying implies the agent has joined — mark accepted so a waiting user
+    // flips to "connected" (and stays so on reload).
+    await pool.query("UPDATE support_sessions SET accepted_at = COALESCE(accepted_at, NOW()) WHERE id = $1", [sid]);
     emitToUser(req.params.userId, 'support:new', { message: rows[0] });
     require('../services/pushService').pushToUser(req.params.userId, {
       title: 'Hallune Support',
@@ -442,6 +445,12 @@ router.post('/support/threads/:userId', async (req, res, next) => {
 router.post('/support/threads/:userId/accept', async (req, res, next) => {
   try {
     const agent = req.admin.full_name || req.admin.username || 'The team';
+    // Persist the accept so the user stays "connected" on reload, not only via the
+    // live event — flips them out of the "connecting…" waiting state.
+    await pool.query(
+      "UPDATE support_sessions SET accepted_at = COALESCE(accepted_at, NOW()) WHERE user_id = $1 AND status = 'open'",
+      [req.params.userId]
+    );
     emitToUser(req.params.userId, 'support:accepted', { agent });
     emitToStaff('support:claimed', { userId: req.params.userId, agent, byAdminId: req.admin.id });
     res.json({ ok: true, agent });

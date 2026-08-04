@@ -382,6 +382,8 @@ export const getSupportMessages = () =>
 
 export const sendSupportMessage = (body) =>
   api.post('/api/app/support', { body });
+// "Talk to the team" — alerts staff a user is waiting, before any message.
+export const requestSupport = () => api.post('/api/app/support/request');
 // Previous (closed) conversations + one read-only past conversation.
 export const getSupportSessions = () => api.get('/api/app/support/sessions');
 export const getSupportSession = (id) => api.get(`/api/app/support/sessions/${id}`);

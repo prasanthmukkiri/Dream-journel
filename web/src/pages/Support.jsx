@@ -47,6 +47,7 @@ export default function Support() {
   const [loading, setLoading] = useState(true);
   const [sessions, setSessions] = useState([]);   // closed conversations (history)
   const [pastView, setPastView] = useState(null); // { messages } — a read-only past chat
+  const [accepted, setAccepted] = useState(false); // false = waiting for an agent ("connecting…")
   const endRef = useRef(null);
   const booted = useRef(false);
 
@@ -77,6 +78,7 @@ export default function Support() {
       .then((d) => {
         const msgs = d.messages || [];
         setThread(msgs);
+        setAccepted(!!d.accepted); // did an agent already join this open session?
         // Always open CLEAN on the assistant — never dump the old thread on top.
         // If a past conversation exists, it's tucked behind a "View past
         // conversation" link so returning users get a fresh start every time.
@@ -92,7 +94,14 @@ export default function Support() {
   // Live staff replies + gentle polling fallback.
   useEffect(() => {
     const off = onSocket('support:new', (m) => {
-      if (m?.message) setThread((t) => (t.some((x) => x.id === m.message.id) ? t : [...t, m.message]));
+      if (m?.message) {
+        setThread((t) => (t.some((x) => x.id === m.message.id) ? t : [...t, m.message]));
+        // A staff reply means an agent has joined → leave the "connecting…" state.
+        if (m.message.sender === 'admin') {
+          setAccepted(true);
+          setItems((i) => i.map((x) => (x.connecting ? { ...x, connecting: false, body: '✓ Connected to the team.' } : x)));
+        }
+      }
     });
     const iv = setInterval(() => {
       if (humanMode) api.supportMessages().then((d) => setThread(d.messages || [])).catch(() => {});
@@ -105,8 +114,10 @@ export default function Support() {
     const off = onSocket('support:accepted', (d) => {
       const agent = d?.agent || 'The team';
       setHumanMode(true);
+      setAccepted(true); // out of the "connecting…" waiting state
       setShowHistory(true);
-      setItems((i) => [...i, { kind: 'sys', body: `✓ ${agent} from the Hallune team joined — they’ll reply here.`, at: Date.now() }]);
+      setItems((i) => i.map((x) => (x.connecting ? { ...x, connecting: false, body: '✓ Connected to the team.' } : x))
+        .concat([{ kind: 'sys', body: `✓ ${agent} from the Hallune team joined — they’ll reply here.`, at: Date.now() }]));
     });
     return off;
   }, []);
@@ -116,7 +127,7 @@ export default function Support() {
   useEffect(() => {
     const off = onSocket('support:ended', (d) => {
       const by = d?.by || 'the team';
-      setHumanMode(false); setThread([]); setShowHistory(false);
+      setHumanMode(false); setAccepted(false); setThread([]); setShowHistory(false);
       setItems((i) => [...i, { kind: 'sys', body: `✓ This conversation was closed by ${by}. Start a new one anytime — just ask below.`, at: Date.now() }]);
       api.supportSessions().then((s) => setSessions(s.sessions || [])).catch(() => {});
     });
@@ -155,16 +166,19 @@ export default function Support() {
       return;
     }
     if (!humanMode) {
-      const cid = Date.now();
-      setItems((i) => [...i, { kind: 'sys', cid, body: 'Connecting you to the Hallune support team…', connecting: true, at: cid }]);
-      // Feels like a real hand-off: spinner for a beat, then a "connected" confirm.
-      setTimeout(() => setItems((i) => i.map((x) => (x.cid === cid ? { ...x, connecting: false, body: '✓ Connected — the team has your message and will reply right here.' } : x))), 1500);
+      // Real queue: a persistent "connecting…" spinner until an agent ACCEPTS
+      // (support:accepted) or replies — not an instant fake "connected".
+      setItems((i) => [...i, { kind: 'sys', body: 'Connecting you to the Hallune support team… An agent will join shortly.', connecting: true, at: Date.now() }]);
     }
     setHumanMode(true);
-    setShowHistory(true); // reveal the (now-live) team conversation
-    if (prefill) {
-      try { const r = await api.sendSupport(prefill); setThread((t) => [...t, r.message]); } catch { /* manual retry */ }
-    }
+    setAccepted(false);          // waiting for an agent to accept
+    setShowHistory(true);
+    try {
+      // With a message, send it (which also alerts staff); otherwise just signal
+      // we're waiting so the team gets the popup + email before any message.
+      if (prefill) { const r = await api.sendSupport(prefill); setThread((t) => [...t, r.message]); }
+      else { await api.supportRequest(); }
+    } catch { /* manual retry */ }
   };
 
   // Bring back the earlier team conversation on demand (kept out of the way by default).
@@ -237,7 +251,7 @@ export default function Support() {
           <Orb />
           <div>
             <div className="sup2-name">Hallune Support {humanMode ? <span className="sup2-badge">team</span> : <span className="sup2-badge bot">assistant</span>}</div>
-            <div className="sup2-status"><span className={'sup2-dot' + (humanMode ? '' : ' cyan')} />{humanMode ? 'Team online · typically replies within a few hours' : 'Online · replies instantly'}</div>
+            <div className="sup2-status"><span className={'sup2-dot' + (humanMode && accepted ? '' : ' cyan')} />{humanMode ? (accepted ? 'Team online · typically replies within a few hours' : 'Connecting you to an agent…') : 'Online · replies instantly'}</div>
           </div>
         </div>
         {humanMode ? (
@@ -313,7 +327,11 @@ export default function Support() {
           <>
             <div className="sup2-divider"><span>Your conversation with the team</span></div>
             {thread.length === 0 && !grouped.length ? (
-              <div className="sup2-row them"><Orb small /><div className="sup2-bubble bot">You're connected 🎧 Describe your issue in as much detail as you can — the team sees it immediately and you'll get a notification when they reply.</div></div>
+              accepted ? (
+                <div className="sup2-row them"><Orb small /><div className="sup2-bubble bot">You're connected 🎧 Describe your issue in as much detail as you can — the team will reply right here.</div></div>
+              ) : (
+                <div className="sup2-row them"><Orb small /><div className="sup2-bubble bot"><span className="spinner" style={{ width: 12, height: 12, display: 'inline-block', marginRight: 8, verticalAlign: -1 }} />Connecting you to the team — an agent will join shortly. You can describe your issue now; they'll see it the moment they join.</div></div>
+              )
             ) : null}
             {grouped.map((m) => (
               m.divider ? (
