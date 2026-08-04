@@ -330,14 +330,22 @@ export default function SupportChatTab() {
             ) : null}
             {humanMode && thread.length === 0 ? (
               accepted ? (
-                <View style={[c.row, c.rowThem]}><Orb /><View style={[c.bubble, c.bubBot]}><Text style={c.bubTxt}>You're connected 🎧 Describe your issue — the team will reply right here.</Text></View></View>
-              ) : (
-                <View style={[c.row, c.rowThem]}><Orb /><View style={[c.bubble, c.bubBot]}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <ActivityIndicator size="small" color="#a855f7" />
-                    <Text style={[c.bubTxt, { flex: 1 }]}>Connecting you to the team — an agent will join shortly. You can describe your issue now.</Text>
+                <View style={[c.row, c.rowThem]}>
+                  <Orb />
+                  <View style={{ maxWidth: '80%' }}>
+                    <View style={[c.bubble, c.bubBot]}><Text style={c.bubTxt}>You're connected 🎧 Describe your issue — the team will reply right here.</Text></View>
                   </View>
-                </View></View>
+                </View>
+              ) : (
+                <View style={[c.row, c.rowThem]}>
+                  <Orb />
+                  <View style={{ maxWidth: '80%' }}>
+                    <View style={[c.bubble, c.bubBot, { flexDirection: 'row', alignItems: 'center', gap: 8 }]}>
+                      <ActivityIndicator size="small" color="#a855f7" />
+                      <Text style={[c.bubTxt, { flexShrink: 1 }]}>Connecting you to the team — an agent will join shortly. You can describe your issue now.</Text>
+                    </View>
+                  </View>
+                </View>
               )
             ) : null}
           </>
