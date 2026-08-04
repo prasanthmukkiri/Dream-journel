@@ -22,12 +22,18 @@ const globalLimiter = rateLimit({
   skipSuccessfulRequests: false,
 });
 
+// A single signup already costs 3 auth calls (send-OTP → verify → register), and
+// real users resend codes, mistype an OTP, or retry a taken username — so a limit
+// of 5 locked people out mid-signup. It's also per-IP, and on mobile carrier NAT
+// (esp. India) many users share one IP. 30/15min stops scripted abuse and slow
+// brute-force (8+ char passwords make 30 guesses meaningless) while leaving real
+// onboarding plenty of headroom.
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: process.env.NODE_ENV === 'development' ? 1000 : 5,
+  max: process.env.NODE_ENV === 'development' ? 1000 : 30,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { error: 'Too many requests' },
+  message: { error: 'Too many attempts. Please wait a few minutes and try again.' },
   keyGenerator: (req) => `auth:${clientIp(req)}`,
 });
 
