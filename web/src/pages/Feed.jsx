@@ -2,8 +2,13 @@ import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { Search as SearchIcon } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
+import { readCache, writeCache, cacheAge } from '../utils/dataCache';
 import DreamCard from '../components/DreamCard.jsx';
 import TopShowcase from '../components/TopShowcase.jsx';
+
+// How long a cached feed is served instantly before we quietly re-fetch. Keeps
+// navigating back snappy without re-churning the "For You" feed on every hop.
+const FEED_TTL = 90_000;
 
 // Two tabs only: Feed (personalized "For You" recommendations, default) and Top
 // (the curated Top-Dreams showcase). Kept in sync with the Android feed.
@@ -22,28 +27,43 @@ export default function Feed() {
   const sentinel = useRef(null);
   const loadedSort = useRef(null); // guards against a double initial load (React StrictMode / re-mounts)
 
-  const load = useCallback(async (s) => {
-    setLoading(true); setError(false); setPosts([]); setCursor(null); setHasMore(false); setCold(false);
+  const load = useCallback(async (s, { background = false } = {}) => {
+    setError(false);
+    // On a background refresh keep the current posts on screen (no skeleton flash).
+    if (!background) { setLoading(true); setPosts([]); setCursor(null); setHasMore(false); setCold(false); }
     if (s === 'top') { setLoading(false); return; } // Top tab is the curated showcase only
     try {
       if (s === 'foryou') {
         const d = await api.forYou();
-        setPosts(d.posts || []); setHasMore(!!d.hasMore); setCold(!!d.cold);
+        const posts = d.posts || [];
+        setPosts(posts); setHasMore(!!d.hasMore); setCold(!!d.cold);
+        writeCache(`feed:${s}`, { posts, cursor: null, hasMore: !!d.hasMore, cold: !!d.cold });
       } else {
         const d = await api.feed(s, 0);
-        setPosts(d.posts || []); setCursor(d.nextCursor); setHasMore(!!d.nextCursor);
+        const posts = d.posts || [];
+        setPosts(posts); setCursor(d.nextCursor); setHasMore(!!d.nextCursor);
+        writeCache(`feed:${s}`, { posts, cursor: d.nextCursor, hasMore: !!d.nextCursor, cold: false });
       }
-    } catch { setError(true); }
+    } catch { if (!background) setError(true); } // a failed background refresh keeps the cached feed
     finally { setLoading(false); }
   }, []);
 
-  // Load once per sort. For You marks dreams as "seen" server-side, so a
-  // double-fire (StrictMode in dev, or a quick re-mount) would burn the first
-  // page and blank the feed — the ref makes the initial fetch idempotent.
+  // Load once per sort. On re-mount (navigating back to the feed) we hydrate
+  // instantly from the cached first page — no skeleton — and only re-fetch in
+  // the background once it's gone stale. For You marks dreams "seen" server-side,
+  // so this also avoids churning the feed on every hop; the ref keeps the initial
+  // fetch idempotent against a double-fire (StrictMode / quick re-mount).
   useEffect(() => {
     if (loadedSort.current === sort) return;
     loadedSort.current = sort;
-    load(sort);
+    const cached = sort !== 'top' ? readCache(`feed:${sort}`) : null;
+    if (cached) {
+      setPosts(cached.posts || []); setCursor(cached.cursor ?? null);
+      setHasMore(!!cached.hasMore); setCold(!!cached.cold); setLoading(false);
+      if (cacheAge(`feed:${sort}`) > FEED_TTL) load(sort, { background: true });
+    } else {
+      load(sort);
+    }
   }, [sort, load]);
 
   const loadMore = useCallback(async () => {

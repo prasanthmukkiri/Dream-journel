@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { api, getToken, setToken, clearToken, getStoredUser, setStoredUser } from './lib/api';
 import { getSocket, disconnectSocket } from './lib/socket';
 import { setAdminToken, setStoredAdmin } from './admin/adminApi';
+import { clearCache } from './utils/dataCache';
 import { ensureWebPush } from './lib/webPush';
 
 const AuthCtx = createContext(null);
@@ -27,7 +28,7 @@ export function AuthProvider({ children }) {
 
   // A refresh failure (expired/invalid session) forces a clean logout everywhere.
   useEffect(() => {
-    const onForcedLogout = () => { disconnectSocket(); setStoredUser(null); setUser(null); };
+    const onForcedLogout = () => { disconnectSocket(); clearCache(); setStoredUser(null); setUser(null); };
     window.addEventListener('echo:logout', onForcedLogout);
     return () => window.removeEventListener('echo:logout', onForcedLogout);
   }, []);
@@ -86,7 +87,7 @@ export function AuthProvider({ children }) {
 
   const logout = () => {
     api.logout().catch(() => {}); // clear the server refresh cookie too
-    disconnectSocket(); clearToken(); setStoredUser(null); setUser(null);
+    disconnectSocket(); clearCache(); clearToken(); setStoredUser(null); setUser(null);
   };
 
   return <AuthCtx.Provider value={{ user, setUser, ready, login, register, loginWithGoogle, loginWithPhone, handoffLogin, logout }}>{children}</AuthCtx.Provider>;

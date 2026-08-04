@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { Coins, Bookmark } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
+import { readCache, writeCache } from '../utils/dataCache';
 import { useAuth } from '../auth.jsx';
 import JournalCard from '../components/JournalCard.jsx';
 
@@ -93,18 +94,22 @@ const getZodiac = (dob) => {
 export default function Profile() {
   const navigate = useNavigate();
   const { setUser: setAuthUser } = useAuth();
-  const [user, setUser] = useState(null);
-  const [dreams, setDreams] = useState([]);
-  const [coins, setCoins] = useState(null);
+  // Hydrate instantly from the last visit's snapshot so returning to the profile
+  // is immediate (no spinner); load() then revalidates quietly in the background.
+  const [user, setUser] = useState(() => readCache('profile:me')?.user || null);
+  const [dreams, setDreams] = useState(() => readCache('profile:me')?.dreams || []);
+  const [coins, setCoins] = useState(() => readCache('profile:me')?.coins ?? null);
   const [filter, setFilter] = useState('all'); // all | public | private
   const [openMonth, setOpenMonth] = useState(null); // 'YYYY-MM' → drill into that month
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !readCache('profile:me')?.user);
   const [toast, setToast] = useState('');
 
   const load = useCallback(async () => {
+    let u = readCache('profile:me')?.user || null;
+    let ds = readCache('profile:me')?.dreams || [];
     try {
       const meRes = await api.me();
-      let u = meRes.user || {};
+      u = meRes.user || {};
       try {
         const p = await api.profile(u.username);
         u = { ...u, followers: p.user?.followers, following: p.user?.following, dreamCount: p.user?.dreamCount, bio: p.user?.bio };
@@ -112,18 +117,30 @@ export default function Profile() {
       setUser(u);
       if (setAuthUser) setAuthUser((prev) => ({ ...prev, ...u }));
     } catch { /* ignore */ }
-    try { const d = await api.myDreams(); setDreams(d.dreams || []); } catch { /* ignore */ }
-    api.wallet().then((r) => setCoins(r.balance ?? 0)).catch(() => {});
+    try { const d = await api.myDreams(); ds = d.dreams || []; setDreams(ds); } catch { /* ignore */ }
     setLoading(false);
+    // Snapshot user + dreams now; fold in the coin balance when it lands.
+    writeCache('profile:me', { user: u, dreams: ds, coins: readCache('profile:me')?.coins ?? null });
+    api.wallet().then((r) => {
+      const bal = r.balance ?? 0;
+      setCoins(bal);
+      writeCache('profile:me', { ...(readCache('profile:me') || {}), user: u, dreams: ds, coins: bal });
+    }).catch(() => {});
   }, [setAuthUser]);
 
   useEffect(() => { load(); }, [load]);
 
   const handleDelete = useCallback(async (id) => {
     const prev = dreams;
-    setDreams((ds) => ds.filter((d) => d.id !== id)); // optimistic
+    const next = prev.filter((d) => d.id !== id);
+    setDreams(next); // optimistic
+    writeCache('profile:me', { ...(readCache('profile:me') || {}), dreams: next });
     try { await api.deleteDream(id); }
-    catch { setDreams(prev); setToast('Could not delete. Try again.'); setTimeout(() => setToast(''), 2500); }
+    catch {
+      setDreams(prev);
+      writeCache('profile:me', { ...(readCache('profile:me') || {}), dreams: prev });
+      setToast('Could not delete. Try again.'); setTimeout(() => setToast(''), 2500);
+    }
   }, [dreams]);
 
   const openPost = (d) => navigate(`/dream/${d.id}`);
