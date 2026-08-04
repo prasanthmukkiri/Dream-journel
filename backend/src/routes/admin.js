@@ -361,14 +361,24 @@ router.get('/support/threads', async (req, res, next) => {
   try {
     // `triage` = the most urgent UNANSWERED escalation in this thread, so the
     // inbox can lead with billing/safety instead of strict recency.
+    // Include users who are WAITING (tapped "Talk to the team", open session) even
+    // before they've typed a message — otherwise a waiting user is invisible here
+    // and the agent can only catch the fleeting popup. `waiting` sorts them first.
     const { rows } = await pool.query(
       `SELECT u.id AS user_id, u.username, u.avatar_url,
               last.body AS last_body, last.created_at AS last_at, last.sender AS last_sender,
               (SELECT COUNT(*) FROM support_messages m2 WHERE m2.user_id = u.id AND m2.sender = 'user' AND m2.read_by_admin = false) AS unread,
+              s.status AS session_status, s.accepted_at,
+              (s.status = 'open' AND s.accepted_at IS NULL) AS waiting,
               tri.bot_reason, tri.bot_priority, tri.bot_sources, tri.bot_top_score
-       FROM (SELECT DISTINCT user_id FROM support_messages) t
+       FROM (
+         SELECT user_id FROM support_messages
+         UNION
+         SELECT user_id FROM support_sessions WHERE status = 'open'
+       ) t
        JOIN users u ON u.id = t.user_id
-       JOIN LATERAL (SELECT body, created_at, sender FROM support_messages m WHERE m.user_id = u.id ORDER BY created_at DESC LIMIT 1) last ON true
+       LEFT JOIN LATERAL (SELECT body, created_at, sender FROM support_messages m WHERE m.user_id = u.id ORDER BY created_at DESC LIMIT 1) last ON true
+       LEFT JOIN LATERAL (SELECT status, accepted_at, started_at FROM support_sessions ss WHERE ss.user_id = u.id ORDER BY started_at DESC LIMIT 1) s ON true
        LEFT JOIN LATERAL (
          SELECT bot_reason, bot_priority, bot_sources, bot_top_score
            FROM support_messages m3
@@ -377,7 +387,9 @@ router.get('/support/threads', async (req, res, next) => {
           ORDER BY m3.bot_priority DESC, m3.created_at ASC
           LIMIT 1
        ) tri ON true
-       ORDER BY COALESCE(tri.bot_priority, -1) DESC, last.created_at DESC`
+       ORDER BY (s.status = 'open' AND s.accepted_at IS NULL) DESC,
+                COALESCE(tri.bot_priority, -1) DESC,
+                COALESCE(last.created_at, s.started_at) DESC`
     );
     res.json({ threads: rows });
   } catch (err) { next(err); }
@@ -387,7 +399,7 @@ router.get('/support/threads/:userId', async (req, res, next) => {
   try {
     // Show the CURRENT conversation (latest session) so "ended" reflects here too.
     const sess = await pool.query(
-      'SELECT id, status FROM support_sessions WHERE user_id = $1 ORDER BY started_at DESC LIMIT 1',
+      'SELECT id, status, accepted_at FROM support_sessions WHERE user_id = $1 ORDER BY started_at DESC LIMIT 1',
       [req.params.userId]
     );
     const session = sess.rows[0] || null;
@@ -397,7 +409,8 @@ router.get('/support/threads/:userId', async (req, res, next) => {
           [session.id])).rows
       : [];
     await pool.query('UPDATE support_messages SET read_by_admin = true WHERE user_id = $1 AND sender = $2', [req.params.userId, 'user']);
-    res.json({ messages, sessionStatus: session?.status || 'none' });
+    // waiting = open but no agent has accepted yet → the inbox shows "Accept".
+    res.json({ messages, sessionStatus: session?.status || 'none', accepted: !!session?.accepted_at });
   } catch (err) { next(err); }
 });
 

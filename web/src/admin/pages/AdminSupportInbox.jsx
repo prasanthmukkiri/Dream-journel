@@ -27,6 +27,7 @@ export default function AdminSupportInbox() {
   const [threads, setThreads] = useState([]);
   const [sel, setSel] = useState(null);           // selected thread (user)
   const [sessionStatus, setSessionStatus] = useState('none'); // open | closed | none
+  const [accepted, setAccepted] = useState(false);            // has an agent accepted this open chat?
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(true);
@@ -65,14 +66,22 @@ export default function AdminSupportInbox() {
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [messages]);
 
   const openThread = async (t) => {
-    setSel(t); setMsgLoading(true); setSessionStatus('none');
+    setSel(t); setMsgLoading(true); setSessionStatus('none'); setAccepted(false);
     try {
       const d = await adminApi.supportThread(t.user_id);
       setMessages(d.messages || []);
       setSessionStatus(d.sessionStatus || 'none');
+      setAccepted(!!d.accepted);
       setThreads((ts) => ts.map((x) => (x.user_id === t.user_id ? { ...x, unread: 0 } : x)));
     } catch { /* ignore */ }
     finally { setMsgLoading(false); }
+  };
+
+  // Accept a waiting user → they flip from "connecting…" to connected. Then reply.
+  const acceptChat = async () => {
+    if (!sel) return;
+    try { await adminApi.acceptSupport(sel.user_id); setAccepted(true); loadThreads(); }
+    catch { /* ignore */ }
   };
 
   // End the live chat → the user is told it's closed and gets a fresh one; the
@@ -102,7 +111,7 @@ export default function AdminSupportInbox() {
     try {
       const r = await adminApi.replySupport(sel.user_id, body);
       setMessages((m) => [...m, r.message]);
-      setSessionStatus('open'); // replying (re)opens the live conversation
+      setSessionStatus('open'); setAccepted(true); // replying (re)opens + accepts
       loadThreads();
     } catch { setText(body); }
     finally { setSending(false); }
@@ -126,11 +135,12 @@ export default function AdminSupportInbox() {
                   <span className="adm-thread-time">{timeAgo(t.last_at)}</span>
                 </div>
                 <div className={'adm-mini-sub' + (Number(t.unread) ? ' unread' : '')}>
-                  {t.last_sender === 'admin' ? 'You: ' : ''}{t.last_body}
+                  {t.last_body ? <>{t.last_sender === 'admin' ? 'You: ' : ''}{t.last_body}</> : <em style={{ color: '#c4b5fd' }}>Waiting to connect…</em>}
                 </div>
-                {/* Why the assistant handed this over — lets an agent triage at
-                    a glance instead of opening every thread to find out. */}
-                {t.bot_reason ? (
+                {/* A user who tapped "Talk to the team" and is waiting for an agent. */}
+                {t.waiting ? (
+                  <div className="adm-triage p2">⏳ Waiting for an agent</div>
+                ) : t.bot_reason ? (
                   <div className={'adm-triage p' + (t.bot_priority ?? 0)}>
                     {TRIAGE_LABEL[t.bot_reason] || 'Needs a human'}
                   </div>
@@ -150,7 +160,9 @@ export default function AdminSupportInbox() {
               <div className="adm-inbox-head">
                 {sel.avatar_url ? <img className="adm-mini-av img" src={sel.avatar_url} alt="" /> : <div className="adm-mini-av">{(sel.username || '?')[0].toUpperCase()}</div>}
                 <div className="adm-mini-name">@{sel.username}</div>
-                {sessionStatus === 'open' ? (
+                {sessionStatus === 'open' && !accepted ? (
+                  <button className="adm-btn adm-btn-primary" style={{ marginLeft: 'auto' }} onClick={acceptChat}>✓ Accept</button>
+                ) : sessionStatus === 'open' && accepted ? (
                   <button className="adm-btn" style={{ marginLeft: 'auto', color: '#f87171', borderColor: 'rgba(248,113,113,0.4)' }} onClick={endChat}>End chat</button>
                 ) : sessionStatus === 'closed' ? (
                   <span style={{ marginLeft: 'auto', fontSize: 12, color: '#9a93bd', fontWeight: 700 }}>● Ended</span>
@@ -164,6 +176,9 @@ export default function AdminSupportInbox() {
                     <div className="adm-stime">{m.sender === 'admin' ? 'Support' : `@${sel.username}`} · {timeShort(m.created_at)}</div>
                   </div>
                 ))}
+                {sessionStatus === 'open' && !accepted && messages.length === 0 ? (
+                  <div style={{ textAlign: 'center', fontSize: 13, color: '#c4b5fd', padding: '14px 0' }}>⏳ This user is waiting to talk — click <b>Accept</b> to connect them.</div>
+                ) : null}
                 {sessionStatus === 'closed' ? (
                   <div style={{ textAlign: 'center', fontSize: 12, color: '#9a93bd', padding: '10px 0' }}>Conversation ended · a reply starts a new one</div>
                 ) : null}
