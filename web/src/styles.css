@@ -669,6 +669,13 @@ button.rc-act:hover { border-color: var(--border-bright); color: #fff; }
   color: var(--text-dim); background: var(--surface); border: 1px solid var(--hairline);
 }
 
+/* First-run — an invitation, not a dead end. */
+.feed-empty { display: grid; place-items: center; text-align: center; gap: 4px; padding: 72px 24px; max-width: 460px; margin: 0 auto; }
+.feed-empty-moon { font-size: 66px; filter: drop-shadow(0 0 36px rgba(168, 85, 247, .55)); margin-bottom: 10px; animation: lux-float 4.5s ease-in-out infinite; }
+.feed-empty-title { font-family: var(--font-display); font-optical-sizing: auto; font-size: 30px; font-weight: 600; letter-spacing: -0.01em; margin: 0; }
+.feed-empty-sub { color: var(--text-dim); font-size: 15px; line-height: 1.65; margin: 6px 0 22px; }
+@media (prefers-reduced-motion: reduce) { .feed-empty-moon { animation: none; } }
+
 @media (max-width: 560px) { .rc-thumb { width: 92px; height: 80px; } .rc-mood { display: none; } }
 
 /* ── Onboarding (interest picker) ────────────────────────────────────────── */

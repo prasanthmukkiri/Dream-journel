@@ -121,7 +121,12 @@ export default function Feed() {
       ) : error ? (
         <div className="state"><div style={{ fontSize: 34 }}>😴</div><div>Couldn’t load the feed.</div><button className="btn" onClick={() => load(sort)}>Retry</button></div>
       ) : posts.length === 0 ? (
-        <div className="state"><div style={{ fontSize: 34 }}>🌙</div><div>No dreams yet.</div></div>
+        <div className="feed-empty">
+          <div className="feed-empty-moon">🌙</div>
+          <h2 className="feed-empty-title">The night is young.</h2>
+          <p className="feed-empty-sub">No dreams here yet. Record your first — watch it come to life with AI, and find the dreamers who share it.</p>
+          <button className="btn btn-primary btn-lg" onClick={() => navigate('/create')}>🎙 Record your first dream</button>
+        </div>
       ) : (
         <>
           {sort === 'foryou' && cold ? (
