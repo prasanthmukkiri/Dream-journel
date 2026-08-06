@@ -11,11 +11,11 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getProfile, followUser, getFollowStatus } from '../services/api';
 import Stars from '../components/Stars';
 import JournalCard from '../components/JournalCard';
-import { colors, fontSize } from '../utils/theme';
+import { colors, fontSize, fonts } from '../utils/theme';
 import haptics from '../utils/haptics';
 
 const { width } = Dimensions.get('window');
-const SERIF = Platform.select({ ios: 'Georgia', android: 'serif', default: 'serif' });
+const SERIF = fonts.display; // Fraunces — shared display serif with web
 const STATUS_TOP = Platform.OS === 'android' ? (StatusBar.currentHeight || 24) : 52;
 const GAP = 6;
 const TILE = (width - 32 - GAP * 2) / 3;

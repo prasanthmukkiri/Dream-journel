@@ -4,7 +4,7 @@ import {
   Modal, ScrollView, Alert, KeyboardAvoidingView, Platform, RefreshControl,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons , FontAwesome5 } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import {
   adminGetUsers, adminGetUser, adminBanUser, adminUnbanUser,
   adminSetAiLimit, adminDeleteUser, adminCreateUser, adminUpdateUserCredentials,
@@ -204,7 +204,7 @@ function UserDetailModal({ detail, role, onClose, onChanged }) {
                 <>
                   <Text style={s.section}>Wallet (coins)</Text>
                   <View style={s.walletCard}>
-                    <FontAwesome5 name="coins" size={20} color="#fbbf24" />
+                    <MaterialCommunityIcons name="circle-multiple-outline" size={22} color="#fbbf24" />
                     <Text style={s.walletBal}>{wallet ? wallet.balance.toLocaleString() : '…'} <Text style={s.walletUnit}>coins</Text></Text>
                     {wallet && wallet.reconciled === false ? <Text style={s.walletWarn}>⚠ ledger mismatch</Text> : null}
                   </View>
@@ -372,7 +372,7 @@ function WalletsList({ onOpen }) {
                 <Text style={s.userName} numberOfLines={1}>@{item.username}</Text>
                 <Text style={s.userMeta} numberOfLines={1}>{item.email || 'no email'}</Text>
               </View>
-              <View style={s.coinPill}><FontAwesome5 name="coins" size={11} color="#fbbf24" /><Text style={s.coinPillTxt}>{item.balance.toLocaleString()}</Text></View>
+              <View style={s.coinPill}><MaterialCommunityIcons name="circle-multiple-outline" size={13} color="#fbbf24" /><Text style={s.coinPillTxt}>{item.balance.toLocaleString()}</Text></View>
             </TouchableOpacity>
           )}
         />

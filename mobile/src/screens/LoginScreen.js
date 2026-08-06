@@ -11,7 +11,8 @@ import { GoogleSignin, statusCodes, isGoogleAvailable } from '../services/google
 import Stars from '../components/Stars';
 import { loginEmail, loginGoogle } from '../services/api';
 import { setToken } from '../utils/tokenStore';
-import { colors, spacing, fontSize, borderRadius } from '../utils/theme';
+import { colors, spacing, fontSize, borderRadius, fonts } from '../utils/theme';
+import Rise from '../components/Rise';
 
 // Configure once when module loads
 GoogleSignin.configure({
@@ -134,8 +135,8 @@ export default function LoginScreen({ navigation }) {
       <Stars />
       <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
 
-        {/* Logo */}
-        <View style={s.logoWrap}>
+        {/* Logo + hero */}
+        <Rise style={s.logoWrap}>
           <Text style={s.logo}>Hallune</Text>
           <View style={s.brandLine}>
             <LinearGradient
@@ -145,10 +146,12 @@ export default function LoginScreen({ navigation }) {
               style={{ flex: 1, borderRadius: 2 }}
             />
           </View>
-          <Text style={s.tagline}>AI Dream <Text style={s.italic}>Journal</Text></Text>
-        </View>
+          <Text style={s.eyebrow}>AI DREAM JOURNAL</Text>
+          <Text style={s.hero}>Your dreams,{'\n'}brought to light.</Text>
+        </Rise>
 
         {/* Card */}
+        <Rise delay={120} style={{ alignSelf: 'stretch' }}>
         <LinearGradient
           colors={['rgba(139,92,246,0.45)', 'rgba(236,72,153,0.18)']}
           start={{ x: 0, y: 0 }}
@@ -157,7 +160,7 @@ export default function LoginScreen({ navigation }) {
         >
           <View style={s.card}>
             <Text style={s.heading}>Welcome back</Text>
-            <Text style={s.sub}>Sign in to your account</Text>
+            <Text style={s.sub}>Sign in to continue to Hallune.</Text>
 
           <Field
             label="EMAIL ADDRESS"
@@ -267,6 +270,7 @@ export default function LoginScreen({ navigation }) {
             </TouchableOpacity>
           </View>
         </LinearGradient>
+        </Rise>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -275,14 +279,14 @@ export default function LoginScreen({ navigation }) {
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.background },
   scroll: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, paddingVertical: 60 },
-  logoWrap: { alignItems: 'center', marginBottom: 36 },
-  logo: { fontSize: 46, fontWeight: '900', color: '#fff', letterSpacing: 3, paddingLeft: 3, textShadowColor: '#8b5cf6', textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 18 },
-  brandLine: { width: 130, height: 2, marginTop: 8, marginBottom: 8 },
-  tagline: { color: colors.subtitle, fontSize: 13, letterSpacing: 1, marginTop: 2 },
-  italic: { color: '#22d3ee', fontStyle: 'italic', fontWeight: '600' },
+  logoWrap: { alignItems: 'center', marginBottom: 32 },
+  logo: { fontFamily: fonts.display, fontSize: 44, color: colors.magenta, letterSpacing: 0.5, paddingLeft: 2, textShadowColor: 'rgba(139,92,246,0.75)', textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 22 },
+  brandLine: { width: 130, height: 2, marginTop: 8, marginBottom: 10 },
+  eyebrow: { color: colors.champagne, fontSize: 11, fontWeight: '800', letterSpacing: 3, marginTop: 2, opacity: 0.92 },
+  hero: { fontFamily: fonts.displayMed, color: colors.text, fontSize: 21, lineHeight: 28, textAlign: 'center', letterSpacing: -0.2, marginTop: 14 },
   cardBorder: { alignSelf: 'stretch', borderRadius: 25, padding: 1.5 },
   card: { width: '100%', backgroundColor: '#0c0a17', borderRadius: 24, padding: 24 },
-  heading: { color: '#fff', fontSize: 24, fontWeight: '900', marginBottom: 4 },
+  heading: { fontFamily: fonts.display, color: '#fff', fontSize: 26, marginBottom: 4 },
   sub: { color: colors.subtitle, fontSize: 13, marginBottom: 24 },
   forgot: { alignSelf: 'flex-end', marginTop: -8, marginBottom: 20 },
   forgotTxt: { color: colors.accent, fontSize: 12 },

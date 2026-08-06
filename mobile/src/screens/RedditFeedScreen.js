@@ -2,19 +2,39 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, StyleSheet, FlatList, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl, StatusBar, Platform } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
+import Animated from 'react-native-reanimated';
 import PostCard from '../components/PostCard';
 import ErrorRetry from '../components/ErrorRetry';
 import { FeedSkeleton } from '../components/Skeleton';
 import CoinsBadge from '../components/CoinsBadge';
 import TopDreamsShowcase from '../components/TopDreamsShowcase';
+import Rise, { useFloat } from '../components/Rise';
 import { fetchFeed, getForYouFeed } from '../services/api';
-import { colors } from '../utils/theme';
+import { colors, fonts } from '../utils/theme';
 import haptics from '../utils/haptics';
 import { onPostDeleted } from '../utils/postEvents';
 import useCachedData from '../hooks/useCachedData';
 
 // Two tabs only: Feed (personalized "For You", default) and Top (curated showcase).
 const SORTS = [['foryou', 'Feed', 'compass'], ['top', 'Top', 'trophy']];
+
+// First-run / empty feed — the mobile echo of web's .feed-empty: a slowly
+// floating moon, a Fraunces invitation, and a single clear next step.
+function FeedEmpty({ navigation }) {
+  const floatStyle = useFloat(7, 3600);
+  return (
+    <Rise style={s.emptyWrap}>
+      <Animated.Text style={[s.emptyMoon, floatStyle]}>🌙</Animated.Text>
+      <Text style={s.emptyTitle}>The night is young.</Text>
+      <Text style={s.emptySub}>No dreams here yet. Record your first — watch it come to life with AI, and find the dreamers who share it.</Text>
+      <TouchableOpacity style={s.emptyCta} activeOpacity={0.85} onPress={() => navigation.navigate('CreatePost')}>
+        <LinearGradient colors={['#7c3aed', '#ec4899']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={s.emptyCtaGrad}>
+          <Text style={s.emptyCtaTxt}>🎙  Record your first dream</Text>
+        </LinearGradient>
+      </TouchableOpacity>
+    </Rise>
+  );
+}
 
 export default function RedditFeedScreen({ navigation, route }) {
   const [sort, setSort] = useState('foryou');
@@ -145,7 +165,7 @@ export default function RedditFeedScreen({ navigation, route }) {
           ListFooterComponent={loadingMore ? <ActivityIndicator color="#a855f7" style={{ marginVertical: 18 }} /> : null}
           ListEmptyComponent={error
             ? <ErrorRetry onRetry={() => refresh()} />
-            : <View style={s.center}><Ionicons name="cloud-outline" size={40} color={colors.muted} /><Text style={s.empty}>No dreams yet. Be the first to post.</Text></View>}
+            : <FeedEmpty navigation={navigation} />}
         />
       )}
 
@@ -164,7 +184,7 @@ const s = StyleSheet.create({
   header: { paddingTop: Platform.OS === 'ios' ? 56 : 42, paddingBottom: 12, paddingHorizontal: 16 },
   brandRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
   brandRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  brand: { color: '#fff', fontSize: 22, fontWeight: '900', letterSpacing: 3 },
+  brand: { fontFamily: fonts.display, color: colors.magenta, fontSize: 25, letterSpacing: 0.3 },
   searchBtn: { width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(255,255,255,0.08)', alignItems: 'center', justifyContent: 'center' },
   sortRow: { flexDirection: 'row', gap: 8 },
   sortTab: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 14, paddingVertical: 7, borderRadius: 50, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border },
@@ -173,8 +193,13 @@ const s = StyleSheet.create({
   sortTxtActive: { color: '#fff' },
   foryouNote: { marginHorizontal: 12, marginBottom: 8, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 12, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border },
   foryouNoteTxt: { color: colors.subtitle, fontSize: 13, fontWeight: '600', lineHeight: 18 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, paddingTop: 60 },
-  empty: { color: colors.subtitle, fontSize: 14 },
+  emptyWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 34, paddingTop: 40 },
+  emptyMoon: { fontSize: 62, marginBottom: 14, textShadowColor: 'rgba(168,85,247,0.55)', textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 30 },
+  emptyTitle: { fontFamily: fonts.display, color: colors.text, fontSize: 27, letterSpacing: -0.3, textAlign: 'center' },
+  emptySub: { color: colors.subtitle, fontSize: 14, lineHeight: 21, textAlign: 'center', marginTop: 10, marginBottom: 24 },
+  emptyCta: { borderRadius: 50, overflow: 'hidden', shadowColor: '#a855f7', shadowOpacity: 0.5, shadowRadius: 16, shadowOffset: { width: 0, height: 6 }, elevation: 9 },
+  emptyCtaGrad: { paddingVertical: 15, paddingHorizontal: 26, alignItems: 'center', justifyContent: 'center' },
+  emptyCtaTxt: { color: '#fff', fontSize: 15, fontWeight: '800', letterSpacing: 0.2 },
   fab: { position: 'absolute', right: 18, bottom: 24, borderRadius: 30, overflow: 'hidden', shadowColor: '#a855f7', shadowOpacity: 0.6, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 10 },
   fabGrad: { width: 60, height: 60, borderRadius: 30, alignItems: 'center', justifyContent: 'center' },
 });

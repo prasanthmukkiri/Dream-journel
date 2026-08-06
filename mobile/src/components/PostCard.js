@@ -219,6 +219,7 @@ const s = StyleSheet.create({
   authorLink: { color: colors.accent, fontSize: 12, fontWeight: '700' },
   title: { color: colors.text, fontSize: 17, fontWeight: '800', lineHeight: 23 },
   // Dream body reads like a journal excerpt — serif, roomy, a touch bigger.
+  // Mirrors web's .rc-preview serif stack (Iowan/Palatino/Georgia).
   body: { color: colors.textDim, fontFamily: Platform.select({ ios: 'Georgia', android: 'serif' }), fontSize: 15, lineHeight: 23, marginTop: 6 },
   actions: { flexDirection: 'row', gap: 18, marginTop: 13 },
   action: { flexDirection: 'row', alignItems: 'center', gap: 6 },

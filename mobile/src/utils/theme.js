@@ -20,6 +20,11 @@ export const colors = {
   magenta: '#d946ef',
   gold: '#fbbf24',
 
+  // Champagne — a warm metallic (distinct from coin gold). Premium touches only:
+  // hairline glints, eyebrow labels, hero glow. Mirrors web --champagne.
+  champagne: '#e8cfa4',
+  champagneSoft: 'rgba(232,207,164,0.16)',
+
   // Text ramp
   text: '#f5f3ff',
   textDim: '#cdc6e8',
@@ -93,6 +98,20 @@ export const fontSize = {
   xl: 22,
   xxl: 28,
   xxxl: 38,
+};
+
+// Type families — the mobile mirror of the web tokens (--font-display / --font-body).
+// Loaded via @expo-google-fonts in App.js; each name is a real loaded fontFamily.
+// Fraunces = literary display serif (hero numbers, titles, brand); Manrope = the
+// body grotesk (applied globally by installGlobalFont). Use these names directly.
+export const fonts = {
+  display: 'Fraunces_600SemiBold',   // primary display — titles, big numbers
+  displayMed: 'Fraunces_500Medium',  // lighter display — softer headings
+  body: 'Manrope_400Regular',
+  bodyMed: 'Manrope_500Medium',
+  bodySemi: 'Manrope_600SemiBold',
+  bodyBold: 'Manrope_700Bold',
+  bodyHeavy: 'Manrope_800ExtraBold',
 };
 
 // Consistent weight names so type hierarchy reads the same everywhere

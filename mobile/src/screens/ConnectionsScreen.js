@@ -9,11 +9,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { getConnections, respondConnection } from '../services/api';
 import Stars from '../components/Stars';
-import { colors, fontSize } from '../utils/theme';
+import { colors, fontSize, fonts } from '../utils/theme';
 import haptics from '../utils/haptics';
 import useCachedData from '../hooks/useCachedData';
 
-const SERIF = Platform.select({ ios: 'Georgia', android: 'serif', default: 'serif' });
+const SERIF = fonts.display; // Fraunces — shared display serif with web
 const STATUS_TOP = Platform.OS === 'android' ? (StatusBar.currentHeight || 24) : 52;
 
 const Row = ({ item, onRespond, onChat }) => {

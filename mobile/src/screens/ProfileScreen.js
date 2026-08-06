@@ -6,7 +6,7 @@ import {
 } from 'react-native';
 import { Image as FastImage } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons , FontAwesome5 } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
 import { getProfile, getMyDreams, deleteDream, getUnreadCount, getWallet } from '../services/api';
@@ -14,11 +14,11 @@ import { onPostDeleted, emitPostDeleted } from '../utils/postEvents';
 import Stars from '../components/Stars';
 import { Skeleton, JournalSkeleton } from '../components/Skeleton';
 import DreamCalendar from '../components/DreamCalendar';
-import { colors, fontSize, borderRadius } from '../utils/theme';
+import { colors, fontSize, borderRadius, fonts } from '../utils/theme';
 import haptics from '../utils/haptics';
 import useCachedData from '../hooks/useCachedData';
 
-const SERIF = Platform.select({ ios: 'Georgia', android: 'serif', default: 'serif' });
+const SERIF = fonts.display; // Fraunces — shared display serif with web
 const STATUS_TOP = Platform.OS === 'android' ? (StatusBar.currentHeight || 24) : 52;
 
 const COVERS = [
@@ -244,7 +244,7 @@ export default function ProfileScreen({ navigation }) {
       {/* Floating top actions over the cover */}
       <View style={s.topActions}>
         <TouchableOpacity onPress={() => { haptics.light(); navigation.navigate('CoinStore'); }} style={s.coinsPill} activeOpacity={0.85}>
-          <FontAwesome5 name="coins" size={13} color="#fbbf24" />
+          <MaterialCommunityIcons name="circle-multiple-outline" size={14} color="#fbbf24" />
           <Text style={s.coinsTxt}>{coins == null ? '—' : coins.toLocaleString()}</Text>
         </TouchableOpacity>
         <TouchableOpacity onPress={() => { haptics.light(); setUnread(0); navigation.navigate('Notifications'); }} style={s.topBtn} activeOpacity={0.8}>

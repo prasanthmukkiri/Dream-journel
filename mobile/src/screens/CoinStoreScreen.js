@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Alert, Platform, StatusBar, Linking, AppState } from 'react-native';
-import { Ionicons , FontAwesome5 } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getWallet, getCoinPacks, createRazorpayOrder, verifyRazorpayPayment, createCheckoutHandoff } from '../services/api';
 import { openRazorpayCheckout } from '../services/razorpayCheckout';
-import { colors } from '../utils/theme';
+import { colors, fonts } from '../utils/theme';
 import Stars from '../components/Stars';
+import Rise from '../components/Rise';
 import haptics from '../utils/haptics';
 
 const TOP = (Platform.OS === 'android' ? StatusBar.currentHeight || 24 : 52) + 6;
@@ -104,16 +105,18 @@ export default function CoinStoreScreen({ navigation }) {
       </View>
 
       {/* Balance banner */}
-      <LinearGradient colors={['#f59e0b', '#b45309']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.balanceCard}>
-        <FontAwesome5 name="coins" size={24} color="#fff" />
-        <View style={{ marginLeft: 10 }}>
-          <Text style={s.balLbl}>YOUR BALANCE</Text>
-          <Text style={s.balVal}>{balance == null ? '—' : balance.toLocaleString()} coins</Text>
-        </View>
-        <TouchableOpacity style={s.histBtn} onPress={() => navigation.navigate('TransactionHistory')} activeOpacity={0.8}>
-          <Ionicons name="receipt-outline" size={18} color="#fff" />
-        </TouchableOpacity>
-      </LinearGradient>
+      <Rise>
+        <LinearGradient colors={['#f59e0b', '#b45309']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.balanceCard}>
+          <MaterialCommunityIcons name="circle-multiple-outline" size={25} color="#fff" />
+          <View style={{ marginLeft: 10 }}>
+            <Text style={s.balLbl}>YOUR BALANCE</Text>
+            <Text style={s.balVal}>{balance == null ? '—' : balance.toLocaleString()} coins</Text>
+          </View>
+          <TouchableOpacity style={s.histBtn} onPress={() => navigation.navigate('TransactionHistory')} activeOpacity={0.8}>
+            <Ionicons name="receipt-outline" size={18} color="#fff" />
+          </TouchableOpacity>
+        </LinearGradient>
+      </Rise>
 
       {loading ? (
         <ActivityIndicator color="#f59e0b" style={{ marginTop: 50 }} />
@@ -136,7 +139,7 @@ export default function CoinStoreScreen({ navigation }) {
                 activeOpacity={0.85}
               >
                 {pack.badge ? <View style={s.badgeWrap}><View style={s.badge}><Text style={s.badgeTxt}>{pack.badge}</Text></View></View> : null}
-                <View style={s.coinBadge}><FontAwesome5 name="coins" size={20} color="#fbbf24" /></View>
+                <View style={s.coinBadge}><MaterialCommunityIcons name="circle-multiple-outline" size={22} color="#fbbf24" /></View>
                 <Text style={s.packCoins}>{pack.coin_amount.toLocaleString()}</Text>
                 <Text style={s.packCoinsLbl}>coins</Text>
                 <Text style={s.perCoin}>{perCoin(pack.price_cents, pack.coin_amount, pack.currency)}</Text>
@@ -172,7 +175,7 @@ const s = StyleSheet.create({
   title: { flex: 1, color: colors.text, fontSize: 17, fontWeight: '800', textAlign: 'center' },
   balanceCard: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 16, marginTop: 6, padding: 16, borderRadius: 18 },
   balLbl: { color: 'rgba(255,255,255,0.8)', fontSize: 10, fontWeight: '800', letterSpacing: 1 },
-  balVal: { color: '#fff', fontSize: 22, fontWeight: '900', marginTop: 2 },
+  balVal: { color: '#fff', fontFamily: fonts.display, fontSize: 25, marginTop: 2 },
   histBtn: { marginLeft: 'auto', width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.2)', alignItems: 'center', justifyContent: 'center' },
   sectionLabel: { color: colors.subtitle, fontSize: 11, fontWeight: '800', letterSpacing: 1, marginBottom: 12 },
   packGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
@@ -182,7 +185,7 @@ const s = StyleSheet.create({
   badge: { backgroundColor: '#7c3aed', paddingHorizontal: 9, paddingVertical: 3, borderRadius: 10 },
   badgeTxt: { color: '#fff', fontSize: 9, fontWeight: '900', letterSpacing: 0.5 },
   coinBadge: { width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(251,191,36,0.15)', alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
-  packCoins: { color: colors.text, fontSize: 22, fontWeight: '900' },
+  packCoins: { color: colors.text, fontFamily: fonts.display, fontSize: 25 },
   packCoinsLbl: { color: colors.subtitle, fontSize: 12, marginTop: 1 },
   perCoin: { color: colors.muted, fontSize: 11, fontWeight: '700', marginTop: 4, marginBottom: 12 },
   buyBtn: { backgroundColor: '#7c3aed', borderRadius: 12, paddingHorizontal: 18, paddingVertical: 10, minWidth: 90, alignItems: 'center' },

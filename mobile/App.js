@@ -4,15 +4,21 @@ import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as SplashScreen from 'expo-splash-screen';
+import { useFonts, Fraunces_500Medium, Fraunces_600SemiBold } from '@expo-google-fonts/fraunces';
+import {
+  Manrope_400Regular, Manrope_500Medium, Manrope_600SemiBold, Manrope_700Bold, Manrope_800ExtraBold,
+} from '@expo-google-fonts/manrope';
 import AppNavigator from './src/navigation/AppNavigator';
 import WebFrame from './src/components/WebFrame';
 import AlertHost from './src/components/AlertHost';
 import MaintenanceScreen from './src/components/MaintenanceScreen';
 import { initSentry, captureError } from './src/config/sentry';
 import { installAlertBridge } from './src/utils/alertBridge';
+import { installGlobalFont } from './src/utils/fonts';
 
 initSentry(); // no-op unless a DSN is configured (see src/config/sentry.js)
 installAlertBridge(); // routes Alert.alert to the themed <AlertHost/> (native + web)
+installGlobalFont(); // Manrope as the app-wide default body font (weight-aware)
 SplashScreen.preventAutoHideAsync();
 
 // Catches any render/runtime error so the app shows a recovery screen
@@ -52,7 +58,18 @@ const eb = StyleSheet.create({
 });
 
 export default function App() {
-  useEffect(() => { SplashScreen.hideAsync(); }, []);
+  // Fraunces (display) + Manrope (body) — the Ethereal Luxe type system, shared
+  // with web. Splash stays up until they're ready so no text flashes in a
+  // fallback face first.
+  const [fontsLoaded, fontError] = useFonts({
+    Fraunces_500Medium, Fraunces_600SemiBold,
+    Manrope_400Regular, Manrope_500Medium, Manrope_600SemiBold, Manrope_700Bold, Manrope_800ExtraBold,
+  });
+  // Fail open: if a font ever fails to load, boot anyway with system fonts rather
+  // than trapping the app on the splash screen forever.
+  useEffect(() => { if (fontsLoaded || fontError) SplashScreen.hideAsync(); }, [fontsLoaded, fontError]);
+
+  if (!fontsLoaded && !fontError) return null; // hold the native splash only while fonts are still loading
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>

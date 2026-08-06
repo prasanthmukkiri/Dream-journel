@@ -11,7 +11,7 @@ import Animated, {
   useSharedValue, useAnimatedStyle, withRepeat, withTiming, withSequence, Easing,
 } from 'react-native-reanimated';
 import { getMatches, getDream, likeDream, publishDream, deleteDream } from '../services/api';
-import { colors, spacing, fontSize, borderRadius } from '../utils/theme';
+import { colors, spacing, fontSize, borderRadius, fonts } from '../utils/theme';
 import haptics from '../utils/haptics';
 
 const { width } = Dimensions.get('window');
@@ -321,7 +321,7 @@ const styles = StyleSheet.create({
   moodBadge: { position: 'absolute', bottom: 12, right: 12, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, shadowColor: '#ec4899', shadowOpacity: 0.5, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 4 },
   moodText: { color: '#fff', fontSize: 11, fontWeight: '800', textTransform: 'capitalize' },
 
-  title: { fontSize: 28, fontWeight: '900', color: '#fbfaff', letterSpacing: 0.2, lineHeight: 34, marginTop: 22 },
+  title: { fontFamily: fonts.display, fontSize: 29, color: '#fbfaff', letterSpacing: -0.2, lineHeight: 35, marginTop: 22 },
 
   sourceRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 },
   sourceTxt: { color: '#c4b5fd', fontSize: 12, fontWeight: '600', letterSpacing: 0.3 },
