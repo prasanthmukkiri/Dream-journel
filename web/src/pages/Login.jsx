@@ -79,9 +79,10 @@ export default function Login() {
     <div className="auth">
       <div className="auth-hero">
         <div className="halo" />
-        <div className="brand-word" style={{ fontSize: 22, marginBottom: 26 }}>Hallune</div>
-        <h1>AI Dream<br />Journal.</h1>
-        <p>Record your dreams, watch them come to life with AI, and connect with people who dreamt the same thing.</p>
+        <div className="brand-word auth-wordmark">Hallune</div>
+        <div className="auth-eyebrow">AI Dream Journal</div>
+        <h1>Your dreams,<br />brought to light.</h1>
+        <p>Record a dream, watch it come to life with AI, and find the people who dreamt the same thing.</p>
       </div>
 
       <div className="auth-panel">
