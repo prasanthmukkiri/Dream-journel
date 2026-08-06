@@ -132,6 +132,12 @@ app.use(
 // Security Layer 3: Global Rate Limiter
 app.use(globalLimiter);
 
+// Razorpay webhook — its HMAC signature is computed over the RAW request body, so
+// it must see the raw bytes (mounted BEFORE express.json, which would consume them).
+// No auth (the signature IS the auth) and no maintenance gate (Razorpay must always
+// reach it). Give it the raw Buffer; the handler verifies + parses.
+app.use('/api/webhooks/razorpay', express.raw({ type: '*/*', limit: '1mb' }), require('./routes/razorpayWebhook'));
+
 // Body parsing (10MB limit for audio uploads)
 app.use(express.json({ limit: '12mb' }));
 app.use(express.urlencoded({ extended: true, limit: '12mb' }));
