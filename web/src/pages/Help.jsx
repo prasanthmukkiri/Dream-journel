@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api, API_BASE_URL } from '../lib/api';
+import { api } from '../lib/api';
 import { useAuth } from '../auth.jsx';
 
 const SUPPORT_EMAIL = 'support@pravshi.com';
@@ -23,7 +23,8 @@ export default function Help() {
   const { logout } = useAuth();
   const [confirm, setConfirm] = useState(false);
 
-  const openUrl = (path) => window.open(`${API_BASE_URL}${path}`, '_blank', 'noopener');
+  // Open a same-origin web route (the public legal pages) in a new tab.
+  const openUrl = (path) => window.open(path, '_blank', 'noopener');
   const contact = () => { window.location.href = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('Hallune Support')}`; };
 
   const doDelete = async () => {
@@ -56,8 +57,8 @@ export default function Help() {
 
       <div className="set-section">LEGAL</div>
       <div className="set-card">
-        <Row icon="🛡️" label="Privacy Policy" onClick={() => openUrl('/api/legal/privacy')} external />
-        <Row icon="📄" label="Terms of Service" onClick={() => openUrl('/api/legal/terms')} external />
+        <Row icon="🛡️" label="Privacy Policy" onClick={() => openUrl('/privacy')} external />
+        <Row icon="📄" label="Terms of Service" onClick={() => openUrl('/terms')} external />
         <Row icon="ℹ️" label="About" sub="Version & credits" onClick={() => navigate('/help/about')} />
       </div>
 

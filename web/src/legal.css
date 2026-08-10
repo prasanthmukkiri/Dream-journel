@@ -1,0 +1,217 @@
+/* ─────────────────────────────────────────────────────────────────────────
+   Legal pages (/privacy, /terms, /legal) — deliberately NOT the dark Hallune
+   app theme. These mirror the Pravshi studio site so the two read as one
+   company: strictly black & white, Space Grotesk headings + Inter body.
+
+   Everything is scoped under `.legal-page` and sets its own colours/fonts
+   explicitly, so the app's dark styles.css can't cascade in. The wrapper is
+   opaque and full-height to cover the app's dark body + `.nebula` layer.
+   ───────────────────────────────────────────────────────────────────────── */
+.legal-page {
+  --ink: #111111;      /* headings, strong text */
+  --body: #2a2a2a;     /* running text */
+  --secondary: #666666;/* meta, captions */
+  --line: #eeeeee;     /* borders / hairlines */
+  --muted: #fafafa;    /* panel fill */
+  --bg: #ffffff;
+
+  position: relative;
+  z-index: 1;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--body);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.7;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+.legal-page *,
+.legal-page *::before,
+.legal-page *::after { box-sizing: border-box; }
+
+/* ── Top bar ─────────────────────────────────────────────────────────────── */
+.legal-topbar {
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+.legal-topbar-inner {
+  max-width: 48rem;
+  margin: 0 auto;
+  padding: 18px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.legal-wordmark {
+  font-family: 'Space Grotesk', sans-serif;
+  font-weight: 700;
+  font-size: 18px;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  text-decoration: none;
+}
+.legal-topnav { display: flex; gap: 20px; }
+.legal-topnav a {
+  color: var(--secondary);
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 500;
+}
+.legal-topnav a:hover,
+.legal-topnav a[aria-current='page'] { color: var(--ink); }
+
+/* ── Page shell ──────────────────────────────────────────────────────────── */
+.legal-main {
+  max-width: 48rem;   /* ≈ max-w-3xl */
+  margin: 0 auto;
+  padding: 56px 24px 96px;
+}
+.legal-header { text-align: center; margin-bottom: 44px; }
+.legal-eyebrow {
+  font-family: 'Space Grotesk', sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--secondary);
+  margin: 0 0 14px;
+}
+.legal-title {
+  font-family: 'Space Grotesk', sans-serif;
+  font-weight: 700;
+  font-size: clamp(30px, 6vw, 44px);
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  margin: 0;
+  text-wrap: balance;
+}
+.legal-updated { color: var(--secondary); font-size: 14px; margin: 14px 0 0; }
+
+/* ── "In short" summary panel ────────────────────────────────────────────── */
+.legal-tldr {
+  border: 1px solid var(--line);
+  background: var(--muted);
+  border-radius: 16px;
+  padding: 24px 26px;
+  margin: 0 0 48px;
+}
+.legal-tldr h2 {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--secondary);
+  font-weight: 600;
+  margin: 0 0 14px;
+}
+.legal-tldr ul { margin: 0; padding: 0; list-style: none; }
+.legal-tldr li {
+  position: relative;
+  padding-left: 22px;
+  margin: 0 0 11px;
+  color: var(--ink);
+  font-size: 15px;
+}
+.legal-tldr li:last-child { margin-bottom: 0; }
+.legal-tldr li::before {
+  content: '';
+  position: absolute;
+  left: 2px; top: 10px;
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+
+/* ── Sections ────────────────────────────────────────────────────────────── */
+.legal-section { padding-top: 10px; scroll-margin-top: 16px; }
+.legal-section + .legal-section { margin-top: 30px; }
+.legal-section h2 {
+  font-family: 'Space Grotesk', sans-serif;
+  font-weight: 600;
+  font-size: 21px;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  margin: 0 0 12px;
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+}
+.legal-num {
+  color: var(--secondary);
+  font-weight: 600;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  min-width: 22px;
+}
+.legal-section h3 {
+  font-family: 'Space Grotesk', sans-serif;
+  font-weight: 600;
+  font-size: 15px;
+  color: var(--ink);
+  margin: 22px 0 6px;
+}
+.legal-section p { margin: 12px 0; color: var(--body); }
+.legal-section ul { margin: 12px 0; padding-left: 22px; }
+.legal-section li { margin: 8px 0; color: var(--body); }
+.legal-section strong { color: var(--ink); font-weight: 600; }
+.legal-page a { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+.legal-page a:hover { color: var(--secondary); }
+.legal-note { color: var(--secondary); font-size: 14px; }
+
+/* ── /legal index cards ──────────────────────────────────────────────────── */
+.legal-index-grid { display: grid; gap: 16px; margin-top: 8px; }
+.legal-card {
+  display: block;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 24px 26px;
+  text-decoration: none;
+  color: inherit;
+  transition: border-color .15s ease, transform .15s ease;
+}
+.legal-card:hover { border-color: #cfcfcf; transform: translateY(-1px); }
+.legal-card h2 {
+  font-family: 'Space Grotesk', sans-serif;
+  font-weight: 600;
+  font-size: 19px;
+  color: var(--ink);
+  margin: 0 0 6px;
+}
+.legal-card p { margin: 0; color: var(--secondary); font-size: 15px; }
+.legal-card-arrow { color: var(--ink); }
+
+/* ── Footer ──────────────────────────────────────────────────────────────── */
+.legal-footer {
+  border-top: 1px solid var(--line);
+  margin-top: 64px;
+  padding: 28px 0 4px;
+  color: var(--secondary);
+  font-size: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  align-items: center;
+  justify-content: space-between;
+}
+.legal-footer nav { display: flex; gap: 18px; }
+
+/* ── Accessibility: visible keyboard focus ───────────────────────────────── */
+.legal-page a:focus-visible,
+.legal-page button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+
+/* ── Responsive ──────────────────────────────────────────────────────────── */
+@media (max-width: 560px) {
+  .legal-main { padding: 40px 20px 72px; }
+  .legal-topbar-inner { padding: 16px 20px; }
+  .legal-tldr { padding: 20px; }
+  .legal-footer { flex-direction: column; align-items: flex-start; }
+}

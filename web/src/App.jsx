@@ -6,6 +6,9 @@ import AppShell from './components/AppShell.jsx';
 import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
 import ForgotPassword from './pages/ForgotPassword.jsx';
+import Privacy from './pages/Privacy.jsx';
+import Terms from './pages/Terms.jsx';
+import Legal from './pages/Legal.jsx';
 import Feed from './pages/Feed.jsx';
 import Onboarding from './pages/Onboarding.jsx';
 import CompleteProfile from './pages/CompleteProfile.jsx';
@@ -63,6 +66,11 @@ export default function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
+        {/* Legal — PUBLIC on purpose: Google's OAuth review and any prospective user must be
+            able to read these while signed out, so they live outside <Protected>. */}
+        <Route path="/privacy" element={<Privacy />} />
+        <Route path="/terms" element={<Terms />} />
+        <Route path="/legal" element={<Legal />} />
         {/* Mobile → web coin checkout bridge (exchanges a one-time token, then → /coins) */}
         <Route path="/pay" element={<PayHandoff />} />
         {/* Onboarding — authenticated but full-screen (outside the app shell) */}

@@ -1,13 +1,12 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { API_BASE_URL } from '../lib/api';
 
 const VERSION = '1.0.1';
 const BUILD = '2';
 
 export default function About() {
   const navigate = useNavigate();
-  const open = (path) => window.open(`${API_BASE_URL}${path}`, '_blank', 'noopener');
+  const open = (path) => window.open(path, '_blank', 'noopener'); // same-origin legal pages
 
   return (
     <div className="settings">
@@ -25,12 +24,12 @@ export default function About() {
       </div>
 
       <div className="set-card">
-        <button className="set-row" onClick={() => open('/api/legal/privacy')}>
+        <button className="set-row" onClick={() => open('/privacy')}>
           <span className="set-ico">🛡️</span>
           <span className="set-body"><span className="set-lbl">Privacy Policy</span></span>
           <span className="set-chev">↗</span>
         </button>
-        <button className="set-row" onClick={() => open('/api/legal/terms')}>
+        <button className="set-row" onClick={() => open('/terms')}>
           <span className="set-ico">📄</span>
           <span className="set-body"><span className="set-lbl">Terms of Service</span></span>
           <span className="set-chev">↗</span>
