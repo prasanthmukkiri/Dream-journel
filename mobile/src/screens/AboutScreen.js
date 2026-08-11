@@ -6,15 +6,16 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
 import Stars from '../components/Stars';
-import { API_BASE_URL } from '../services/api';
 import { colors, fontSize } from '../utils/theme';
 import haptics from '../utils/haptics';
 
 const version = Constants?.expoConfig?.version || '1.0.1';
 const build = Constants?.expoConfig?.android?.versionCode || Constants?.expoConfig?.ios?.buildNumber || '2';
+// Legal pages live on the web app (up-to-date, DPDP-aware).
+const WEB_URL = 'https://hallune.pravshi.com';
 
 export default function AboutScreen({ navigation }) {
-  const open = (path) => Linking.openURL(`${API_BASE_URL}${path}`).catch(() => {});
+  const open = (path) => Linking.openURL(`${WEB_URL}${path}`).catch(() => {});
   return (
     <View style={s.root}>
       <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
@@ -40,12 +41,12 @@ export default function AboutScreen({ navigation }) {
         </View>
 
         <View style={s.card}>
-          <TouchableOpacity style={s.linkRow} onPress={() => open('/api/legal/privacy')}>
+          <TouchableOpacity style={s.linkRow} onPress={() => open('/privacy')}>
             <Ionicons name="shield-checkmark-outline" size={19} color={colors.accent} />
             <Text style={s.linkTxt}>Privacy Policy</Text>
             <Ionicons name="open-outline" size={16} color={colors.muted} />
           </TouchableOpacity>
-          <TouchableOpacity style={s.linkRow} onPress={() => open('/api/legal/terms')}>
+          <TouchableOpacity style={s.linkRow} onPress={() => open('/terms')}>
             <Ionicons name="document-text-outline" size={19} color={colors.accent} />
             <Text style={s.linkTxt}>Terms of Service</Text>
             <Ionicons name="open-outline" size={16} color={colors.muted} />

@@ -5,11 +5,12 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import Stars from '../components/Stars';
-import { API_BASE_URL } from '../services/api';
 import { colors, fontSize } from '../utils/theme';
 import haptics from '../utils/haptics';
 
 const SUPPORT_EMAIL = 'support@pravshi.com';
+// The web app serves the up-to-date legal pages (DPDP-aware). Mobile links out to them.
+const WEB_URL = 'https://hallune.pravshi.com';
 
 const Row = ({ icon, label, sub, color, danger, onPress, external }) => (
   <TouchableOpacity style={r.row} onPress={() => { haptics.select(); onPress(); }} activeOpacity={0.75}>
@@ -25,7 +26,7 @@ const Row = ({ icon, label, sub, color, danger, onPress, external }) => (
 );
 
 export default function HelpSupportScreen({ navigation }) {
-  const openUrl = (path) => Linking.openURL(`${API_BASE_URL}${path}`).catch(() => {});
+  const openUrl = (path) => Linking.openURL(`${WEB_URL}${path}`).catch(() => {});
 
   const contact = () => {
     Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('Hallune Support')}`)
@@ -64,8 +65,8 @@ export default function HelpSupportScreen({ navigation }) {
 
         <Text style={s.section}>LEGAL</Text>
         <View style={s.card}>
-          <Row icon="shield-checkmark-outline" label="Privacy Policy" onPress={() => openUrl('/api/legal/privacy')} external />
-          <Row icon="document-text-outline" label="Terms of Service" onPress={() => openUrl('/api/legal/terms')} external />
+          <Row icon="shield-checkmark-outline" label="Privacy Policy" onPress={() => openUrl('/privacy')} external />
+          <Row icon="document-text-outline" label="Terms of Service" onPress={() => openUrl('/terms')} external />
           <Row icon="information-circle-outline" label="About" sub="Version & credits" onPress={() => navigation.navigate('About')} />
         </View>
 

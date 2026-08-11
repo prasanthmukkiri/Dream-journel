@@ -10,7 +10,7 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getProfile, followUser, getFollowStatus } from '../services/api';
 import Stars from '../components/Stars';
-import JournalCard from '../components/JournalCard';
+import DreamCalendar from '../components/DreamCalendar';
 import { colors, fontSize, fonts } from '../utils/theme';
 import haptics from '../utils/haptics';
 
@@ -225,11 +225,7 @@ export default function UserProfileScreen({ route, navigation }) {
             <Text style={s.emptyTxt}>No public dreams yet</Text>
           </View>
         ) : (
-          <View style={s.journalList}>
-            {dreams.map(item => (
-              <JournalCard key={item.id} item={item} onPress={(d) => navigation.navigate('PostDetail', { postId: d.id })} />
-            ))}
-          </View>
+          <DreamCalendar dreams={dreams} onPress={(d) => navigation.navigate('PostDetail', { postId: d.id })} />
         )}
       </ScrollView>
 
