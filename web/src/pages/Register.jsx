@@ -5,6 +5,7 @@ import { api, needsProfileCompletion } from '../lib/api';
 import { COUNTRIES } from '../lib/countries';
 import CountrySelect from '../components/CountrySelect';
 import { sanitizeUsername, validateUsername, USERNAME_MAX, USERNAME_HINT } from '../lib/username';
+import { MIN_AGE, isAdult, maxDob } from '../lib/age';
 import GoogleButton from '../components/GoogleButton.jsx';
 
 const SEX_OPTIONS = ['Male', 'Female', 'Non-binary', 'Prefer not to say'];
@@ -103,6 +104,7 @@ export default function Register() {
     if (unameErr) errs.username = unameErr;
     else if (usernameStatus === 'taken') errs.username = 'Username already taken';
     if (!dob) errs.dob = 'Required';
+    else if (!isAdult(dob)) errs.dob = `You must be at least ${MIN_AGE} to use Hallune`;
     if (!country) errs.country = 'Required';
     if (!sex) errs.sex = 'Required';
     if (Object.keys(errs).length) { setErrors(errs); return; }
@@ -250,7 +252,7 @@ export default function Register() {
               {errors.username ? <div className="field-err">{errors.username}</div> : <div className="field-hint">{USERNAME_HINT}</div>}
 
               <label className="label">Date of birth</label>
-              <input className={'input' + (errors.dob ? ' input-err' : '')} type="date" value={dob} max={new Date().toISOString().slice(0, 10)} min="1920-01-01" onChange={(e) => setDob(e.target.value)} />
+              <input className={'input' + (errors.dob ? ' input-err' : '')} type="date" value={dob} max={maxDob()} min="1920-01-01" onChange={(e) => setDob(e.target.value)} />
               {errors.dob ? <div className="field-err">{errors.dob}</div> : null}
 
               <label className="label">Country</label>

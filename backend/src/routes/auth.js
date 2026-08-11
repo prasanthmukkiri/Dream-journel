@@ -9,6 +9,7 @@ const { OAuth2Client } = require('google-auth-library');
 const googleClient = new OAuth2Client(process.env.GOOGLE_WEB_CLIENT_ID);
 
 const { v4: uuidv4 } = require('uuid');
+const { MIN_AGE, isAdult } = require('../utils/age');
 const DEV_MODE = process.env.NODE_ENV === 'development';
 const isDevDB = !process.env.DATABASE_URL || process.env.DATABASE_URL.includes('[password]') || process.env.DATABASE_URL.includes('[project]');
 const pool = isDevDB ? require('../config/devDatabase') : require('../config/database');
@@ -356,6 +357,13 @@ router.post('/register', authLimiter, [
   body('username').trim().custom((v) => {
     const err = validateUsername(v);
     if (err) throw new Error(err);
+    return true;
+  }),
+  // Age gate — DPDP Act: under-18s are children needing verifiable parental
+  // consent (which we don't collect), so accounts are 18+.
+  body('dob').custom((v) => {
+    if (!v) throw new Error('Date of birth is required');
+    if (!isAdult(v)) throw new Error(`You must be at least ${MIN_AGE} years old to use Hallune`);
     return true;
   }),
 ], async (req, res, next) => {

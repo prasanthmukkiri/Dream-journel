@@ -6,6 +6,7 @@ const redis = require('../config/redis');
 const { authenticateToken } = require('../middleware/auth');
 const { canonicalUsername, isReservedUsername, usernameChangeBlock, validateUsername } = require('../utils/username');
 const { purgeUser } = require('../services/purgeService');
+const { MIN_AGE, isAdult } = require('../utils/age');
 const { optimize, thumb } = require('../utils/cloudinaryUrl');
 
 // Add feed/grid-optimized Cloudinary variants to a raw dream row.
@@ -297,7 +298,11 @@ router.put(
       if (req.body.avatarUrl != null) updates.avatar_url = req.body.avatarUrl;
       if (req.body.bio       != null) updates.bio        = req.body.bio;
       if (req.body.links     != null) updates.links      = JSON.stringify(req.body.links);
-      if (req.body.dob       != null) updates.dob        = req.body.dob;
+      if (req.body.dob       != null) {
+        // Age gate — same 18+ rule as registration (DPDP Act, under-18 = child).
+        if (!isAdult(req.body.dob)) return res.status(403).json({ error: `You must be at least ${MIN_AGE} years old to use Hallune` });
+        updates.dob = req.body.dob;
+      }
       if (req.body.country   != null) updates.country    = req.body.country;
       if (req.body.sex       != null) updates.sex        = req.body.sex;
 

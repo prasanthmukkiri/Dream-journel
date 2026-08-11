@@ -4,6 +4,7 @@ import { useAuth } from '../auth.jsx';
 import { api } from '../lib/api';
 import CountrySelect from '../components/CountrySelect';
 import { sanitizeUsername, validateUsername, USERNAME_MAX, USERNAME_HINT } from '../lib/username';
+import { MIN_AGE, isAdult, maxDob } from '../lib/age';
 
 const SEX_OPTIONS = ['Male', 'Female', 'Non-binary', 'Prefer not to say'];
 
@@ -56,6 +57,7 @@ export default function CompleteProfile() {
     if (unameErr) e.username = unameErr;
     else if (usernameStatus === 'taken') e.username = 'Username already taken';
     if (!dob) e.dob = 'Required';
+    else if (!isAdult(dob)) e.dob = `You must be at least ${MIN_AGE} to use Hallune`;
     if (!country) e.country = 'Required';
     if (!sex) e.sex = 'Required';
     if (Object.keys(e).length) { setErrors(e); return; }
@@ -97,7 +99,7 @@ export default function CompleteProfile() {
             : (errors.username ? <div className="field-err">{errors.username}</div> : <div className="field-hint">{USERNAME_HINT}</div>)}
 
           <label className="label">Date of birth</label>
-          <input className={'input' + (errors.dob ? ' input-err' : '')} type="date" value={dob} max={new Date().toISOString().slice(0, 10)} min="1920-01-01" onChange={(e) => setDob(e.target.value)} />
+          <input className={'input' + (errors.dob ? ' input-err' : '')} type="date" value={dob} max={maxDob()} min="1920-01-01" onChange={(e) => setDob(e.target.value)} />
           {errors.dob ? <div className="field-err">{errors.dob}</div> : null}
 
           <label className="label">Country</label>

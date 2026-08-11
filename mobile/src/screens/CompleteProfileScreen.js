@@ -4,6 +4,7 @@ import {
   KeyboardAvoidingView, Platform, ScrollView, Modal, FlatList, StatusBar,
 } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
+import { MIN_AGE, isAdult, maxDobDate } from '../utils/age';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -110,6 +111,7 @@ export default function CompleteProfileScreen({ navigation, route }) {
     if (unameErr) e.username = unameErr;
     else if (usernameStatus === 'taken') e.username = 'Username already taken';
     if (!dob) e.dob = 'Required';
+    else if (!isAdult(dob)) e.dob = `You must be at least ${MIN_AGE}`;
     if (!country) e.country = 'Required';
     if (!sex) e.sex = 'Required';
     return e;
@@ -204,7 +206,7 @@ export default function CompleteProfileScreen({ navigation, route }) {
             <DateTimePicker
               value={dob || new Date(2000, 0, 1)}
               mode="date" display="calendar"
-              maximumDate={new Date()} minimumDate={new Date(1920, 0, 1)}
+              maximumDate={maxDobDate()} minimumDate={new Date(1920, 0, 1)}
               onChange={(e, d) => { setShowDob(false); if (d) { setDob(d); setErrors(v => ({ ...v, dob: null })); } }}
             />
           )}
@@ -297,7 +299,7 @@ export default function CompleteProfileScreen({ navigation, route }) {
               <DateTimePicker
                 value={dob || new Date(2000, 0, 1)}
                 mode="date" display="spinner"
-                maximumDate={new Date()} minimumDate={new Date(1920, 0, 1)}
+                maximumDate={maxDobDate()} minimumDate={new Date(1920, 0, 1)}
                 onChange={(e, d) => { if (d) { setDob(d); setErrors(v => ({ ...v, dob: null })); } }}
                 textColor="#fff"
               />

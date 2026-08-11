@@ -259,11 +259,11 @@ export default function Privacy() {
           collect personal data from anyone under 18. If you believe someone under 18 has created an
           account, contact us and we will remove it.
         </p>
-        {/* TODO(owner): DECIDE + ENFORCE the minimum age. There is currently NO age check in the
-            signup code. Under the DPDP Act, anyone under 18 is a "child" and processing their data
-            requires verifiable parental consent, which Hallune does not implement — so 18+ is the
-            safest stance. If you keep 18+, add an age gate to registration; if you choose a lower
-            age, you must build a parental-consent flow. */}
+        {/* Age gate is ENFORCED at 18+ on registration AND profile completion — server-side
+            (backend/src/utils/age.js) and client-side (capped date picker + validation). DPDP
+            Act: under-18s are children needing verifiable parental consent, which Hallune does
+            not collect — hence 18+. To change the minimum, update MIN_AGE in
+            backend/src/utils/age.js (and web/src/lib/age.js, mobile/src/utils/age.js). */}
       </section>
 
       {/* ── 16 ───────────────────────────────────────────────────────────────── */}

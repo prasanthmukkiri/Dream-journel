@@ -5,6 +5,7 @@ import {
   StatusBar, Dimensions, Image,
 } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
+import { MIN_AGE, isAdult, maxDobDate } from '../utils/age';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -238,6 +239,7 @@ export default function RegisterScreen({ navigation }) {
     if (unameErr) errs.username = unameErr;
     else if (usernameStatus === 'taken') errs.username = 'Username already taken';
     if (!dob) errs.dob = 'Required';
+    else if (!isAdult(dob)) errs.dob = `You must be at least ${MIN_AGE}`;
     if (!country) errs.country = 'Required';
     if (!sex) errs.sex = 'Required';
     if (Object.keys(errs).length) { setErrors(errs); return; }
@@ -482,7 +484,7 @@ export default function RegisterScreen({ navigation }) {
       {/* DOB Picker */}
       {Platform.OS === 'android' && showDob && (
         <DateTimePicker value={dob || new Date(2000, 0, 1)} mode="date" display="calendar"
-          maximumDate={new Date()} minimumDate={new Date(1920, 0, 1)}
+          maximumDate={maxDobDate()} minimumDate={new Date(1920, 0, 1)}
           onChange={(e, d) => { setShowDob(false); if (e.type !== 'dismissed' && d) setDob(d); }} />
       )}
       {Platform.OS === 'ios' && (
@@ -495,7 +497,7 @@ export default function RegisterScreen({ navigation }) {
                 <TouchableOpacity onPress={() => setShowDob(false)}><Text style={{ color: '#8b5cf6', fontSize: 15, fontWeight: '700' }}>Done</Text></TouchableOpacity>
               </View>
               <DateTimePicker value={dob || new Date(2000, 0, 1)} mode="date" display="spinner"
-                maximumDate={new Date()} minimumDate={new Date(1920, 0, 1)}
+                maximumDate={maxDobDate()} minimumDate={new Date(1920, 0, 1)}
                 onChange={(e, d) => { if (d) setDob(d); }}
                 style={{ backgroundColor: '#1a1b2e' }} textColor="#fff" />
             </View>
