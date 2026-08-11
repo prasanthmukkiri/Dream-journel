@@ -119,7 +119,7 @@ export default function Register() {
         country,
         sex,
       });
-      navigate('/onboarding'); // new account → pick interests to seed the feed
+      navigate('/onboarding', { replace: true }); // new account → pick interests to seed the feed
     } catch (err) {
       setErrors({ submit: err.message || 'Registration failed. Try again.' });
     } finally { setLoading(false); }
@@ -130,7 +130,7 @@ export default function Register() {
     try {
       const d = await loginWithGoogle(credential);
       // New Google users must finish their profile first; returning users go home.
-      navigate(needsProfileCompletion(d?.user) ? '/complete-profile' : (d?.alreadyExists ? '/' : '/onboarding'));
+      navigate(needsProfileCompletion(d?.user) ? '/complete-profile' : (d?.alreadyExists ? '/' : '/onboarding'), { replace: true });
     }
     catch (e2) { setErrors({ submit: e2.message || 'Google sign-up failed.' }); }
     finally { setLoading(false); }

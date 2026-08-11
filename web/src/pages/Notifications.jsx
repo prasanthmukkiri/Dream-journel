@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { smartBack } from '../utils/smartBack';
 import { api } from '../lib/api';
 import { timeAgo } from '../components/JournalCard.jsx';
 
@@ -49,7 +50,7 @@ export default function Notifications() {
   return (
     <div className="notifs">
       <div className="editp-head">
-        <button className="ep-back" onClick={() => navigate(-1)}>‹</button>
+        <button className="ep-back" onClick={() => smartBack(navigate, '/')}>‹</button>
         <h1 className="page-title" style={{ fontSize: 22 }}>Notifications</h1>
         {unread > 0 ? <span className="msg-badge">{unread}</span> : <span style={{ width: 38 }} />}
       </div>

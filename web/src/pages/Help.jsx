@@ -30,7 +30,7 @@ export default function Help() {
   const doDelete = async () => {
     try { await api.deleteAccount(); } catch { /* ignore */ }
     logout();
-    navigate('/login');
+    navigate('/login', { replace: true });
   };
 
   return (

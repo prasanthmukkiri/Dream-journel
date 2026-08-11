@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { smartBack } from '../utils/smartBack';
 import { api } from '../lib/api';
 import { useAuth } from '../auth.jsx';
 import { promptJoin } from '../utils/joinPrompt';
@@ -65,7 +66,7 @@ export default function UserProfile() {
   return (
     <div className="profile">
       <div className="editp-head" style={{ maxWidth: 640, margin: '0 auto' }}>
-        <button className="ep-back" onClick={() => navigate(-1)}>‹</button>
+        <button className="ep-back" onClick={() => smartBack(navigate, '/')}>‹</button>
         <h1 className="page-title" style={{ fontSize: 20 }}>@{u.username}</h1>
         <span style={{ width: 38 }} />
       </div>

@@ -106,7 +106,7 @@ export default function AppShell({ children }) {
                   <div className="sf-handle">@{user?.username || 'you'}</div>
                 </div>
               </div>
-              <button className="btn logout" onClick={() => { logout(); navigate('/login'); }}>Log out</button>
+              <button className="btn logout" onClick={() => { logout(); navigate('/login', { replace: true }); }}>Log out</button>
             </div>
           </>
         )}

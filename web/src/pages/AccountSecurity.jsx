@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { smartBack } from '../utils/smartBack';
 import { Lock, Mail } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../auth.jsx';
@@ -70,7 +71,7 @@ export default function AccountSecurity() {
   return (
     <div className="create">
       <div className="editp-head">
-        <button className="ep-back" onClick={() => navigate(-1)}>‹</button>
+        <button className="ep-back" onClick={() => smartBack(navigate, '/settings')}>‹</button>
         <h1 className="page-title" style={{ fontSize: 22 }}>Account & Security</h1>
         <span style={{ width: 38 }} />
       </div>

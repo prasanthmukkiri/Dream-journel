@@ -33,8 +33,8 @@ export default function Login() {
       const r = await login(email.trim(), password, need2fa ? totp : undefined, adminOtpMode ? adminOtp : undefined);
       if (r?.twoFactorRequired) { setNeed2fa(true); setBusy(false); return; } // staff TOTP
       if (r?.adminOtpRequired) { setAdminOtpMode(true); if (r.devOtp) setAdminOtp(String(r.devOtp)); setBusy(false); return; } // super-admin email code
-      if (r?.isAdmin) { navigate('/admin'); return; }                          // route admins to the panel
-      navigate('/');
+      if (r?.isAdmin) { navigate('/admin', { replace: true }); return; }       // route admins to the panel
+      navigate('/', { replace: true });
     } catch (e2) {
       setErr(e2.message || 'Could not sign in.');
     } finally { setBusy(false); }
@@ -59,14 +59,14 @@ export default function Login() {
     setErr(''); setBusy(true);
     try {
       await loginWithPhone(fullPhone(), otp.trim());
-      navigate('/');
+      navigate('/', { replace: true });
     } catch (e2) { setErr(e2.message || 'Invalid or expired code.'); }
     finally { setBusy(false); }
   };
 
   const onGoogle = useCallback(async (credential) => {
     setErr(''); setBusy(true);
-    try { const d = await loginWithGoogle(credential); navigate(needsProfileCompletion(d?.user) ? '/complete-profile' : '/'); }
+    try { const d = await loginWithGoogle(credential); navigate(needsProfileCompletion(d?.user) ? '/complete-profile' : '/', { replace: true }); }
     catch (e2) { setErr(e2.message || 'Google sign-in failed.'); }
     finally { setBusy(false); }
   }, [loginWithGoogle, navigate]);

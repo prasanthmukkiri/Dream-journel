@@ -172,7 +172,7 @@ export default function AdminShell({ title, subtitle, back, children }) {
             <div className="adm-status-row"><span className={'adm-dot ' + (apiOk ? 'ok' : 'bad')} /> API {apiOk ? 'operational' : 'down'}</div>
             <div className="adm-status-row"><span className={'adm-dot ' + (dbMs != null && dbMs < 400 ? 'ok' : dbMs == null ? 'warn' : 'bad')} /> Database {dbMs != null ? `${dbMs}ms` : '—'}</div>
           </div>
-          <button className="adm-btn adm-logout" onClick={() => { logout(); navigate('/login'); }}>Sign out</button>
+          <button className="adm-btn adm-logout" onClick={() => { logout(); navigate('/login', { replace: true }); }}>Sign out</button>
         </div>
       </aside>
 

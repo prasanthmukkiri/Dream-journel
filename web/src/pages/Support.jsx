@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { smartBack } from '../utils/smartBack';
 import { api } from '../lib/api';
 import { useAuth } from '../auth.jsx';
 import { onSocket } from '../lib/socket';
@@ -259,7 +260,7 @@ export default function Support() {
     <div className="sup2">
       {/* Header */}
       <div className="sup2-head">
-        <button className="ep-back" onClick={() => navigate(-1)}>‹</button>
+        <button className="ep-back" onClick={() => smartBack(navigate, '/help')}>‹</button>
         <div className="sup2-id">
           <Orb />
           <div>

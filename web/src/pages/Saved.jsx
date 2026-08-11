@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { smartBack } from '../utils/smartBack';
 import { api } from '../lib/api';
 import DreamCard from '../components/DreamCard.jsx';
 
@@ -15,7 +16,7 @@ export default function Saved() {
   return (
     <div className="feed">
       <div className="editp-head">
-        <button className="ep-back" onClick={() => navigate(-1)}>‹</button>
+        <button className="ep-back" onClick={() => smartBack(navigate, '/')}>‹</button>
         <h1 className="page-title" style={{ fontSize: 22 }}>🔖 Saved</h1>
         <span style={{ width: 38 }} />
       </div>

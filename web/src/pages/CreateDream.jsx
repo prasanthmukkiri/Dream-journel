@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { FileText, Image as ImageIcon, Clapperboard, Globe2, Lock, VenetianMask, MapPin, Mic, CheckCircle2, Circle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { smartBack } from '../utils/smartBack';
 import { api } from '../lib/api';
 import { useAuth } from '../auth.jsx';
 
@@ -168,7 +169,7 @@ export default function CreateDream() {
   return (
     <div className="create">
       <div className="editp-head">
-        <button className="ep-back" onClick={() => navigate(-1)}>‹</button>
+        <button className="ep-back" onClick={() => smartBack(navigate, '/')}>‹</button>
         <h1 className="page-title" style={{ fontSize: 22 }}>New Dream</h1>
         <span style={{ width: 38 }} />
       </div>

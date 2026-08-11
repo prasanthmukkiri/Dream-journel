@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Coins, Gift, Image as ImageIcon, Clapperboard } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { smartBack } from '../utils/smartBack';
 import { api } from '../lib/api';
 import { useAuth } from '../auth.jsx';
 
@@ -127,7 +128,7 @@ export default function CoinStore() {
     <div className="coins">
       {toast ? <div className="pf-toast">{toast}</div> : null}
       <div className="editp-head">
-        <button className="ep-back" onClick={() => navigate(-1)}>‹</button>
+        <button className="ep-back" onClick={() => smartBack(navigate, '/')}>‹</button>
         <h1 className="page-title" style={{ fontSize: 22 }}>Coin Store</h1>
         <span style={{ width: 38 }} />
       </div>

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { User, Sparkles, Lock, Bell, BarChart3, Globe2, Eye, Users, LifeBuoy, LogOut, Trash2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { smartBack } from '../utils/smartBack';
 import { api } from '../lib/api';
 import { useAuth } from '../auth.jsx';
 import { enableWebPush, disableWebPush } from '../lib/webPush';
@@ -92,11 +93,11 @@ export default function Settings() {
     }
   };
 
-  const doLogout = () => { logout(); navigate('/login'); };
+  const doLogout = () => { logout(); navigate('/login', { replace: true }); };
   const doDeleteAccount = async () => {
     setDeleting(true);
     try { await api.deleteAccount(); } catch { /* proceed to sign-out regardless */ }
-    logout(); navigate('/login');
+    logout(); navigate('/login', { replace: true });
   };
 
   const zodiac = getZodiac(user?.dob);
@@ -105,7 +106,10 @@ export default function Settings() {
   return (
     <div className="settings">
       {toast ? <div className="pf-toast">{toast}</div> : null}
-      <div className="page-head"><h1 className="page-title">Settings</h1></div>
+      <div className="page-head" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <button className="ep-back" onClick={() => smartBack(navigate, '/')}>‹</button>
+        <h1 className="page-title">Settings</h1>
+      </div>
 
       {/* Profile summary → edit */}
       <button className="set-profile" onClick={() => navigate('/profile/edit')}>
