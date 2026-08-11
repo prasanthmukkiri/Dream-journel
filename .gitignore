@@ -60,3 +60,6 @@ Thumbs.db
 /*.xml
 /_full.png
 /_shot.png
+.playwright-mcp/
+hs_err_pid*.log
+replay_pid*.log
