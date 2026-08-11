@@ -33,6 +33,7 @@ export default function WorldMap() {
   const [count, setCount] = useState(0);
   const [arcCount, setArcCount] = useState(0);
   const frameRef = useRef(null);
+  const dmapRef = useRef(null);
 
   // "View dream →" tapped inside the map iframe → open the post.
   useEffect(() => {
@@ -40,6 +41,32 @@ export default function WorldMap() {
     window.addEventListener('message', onMsg);
     return () => window.removeEventListener('message', onMsg);
   }, [navigate]);
+
+  // Mobile viewport fix: iOS Safari + the app's #root{zoom} + position:fixed make
+  // CSS viewport-height calcs unreliable (a grey gap appears under the map). Measure
+  // the real on-screen geometry and set the map height in pixels so it fills exactly
+  // from its top down to the bottom tab bar — no gap, on any browser.
+  useEffect(() => {
+    const fit = () => {
+      const el = dmapRef.current;
+      if (!el) return;
+      const zoom = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--zoom')) || 1;
+      const tab = document.querySelector('.tabbar');
+      const tabH = tab && getComputedStyle(tab).display !== 'none' ? tab.getBoundingClientRect().height : 0;
+      const top = el.getBoundingClientRect().top;
+      const rendered = Math.max(120, window.innerHeight - top - tabH);
+      el.style.height = `${rendered / zoom}px`; // CSS height, undoing the root zoom
+      // Nudge the inner map to repaint at the new size (in case its canvas
+      // initialised before the iframe reached its final height).
+      setTimeout(() => { try { frameRef.current?.contentWindow?.fixSize?.(); } catch (_) {} }, 60);
+    };
+    fit();
+    requestAnimationFrame(fit);
+    window.addEventListener('resize', fit);
+    const onOri = () => setTimeout(fit, 200);
+    window.addEventListener('orientationchange', onOri);
+    return () => { window.removeEventListener('resize', fit); window.removeEventListener('orientationchange', onOri); };
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -66,7 +93,7 @@ export default function WorldMap() {
   const ctl = (fn) => () => { try { frameRef.current.contentWindow[fn](); } catch { /* map still booting */ } };
 
   return (
-    <div className="dmap">
+    <div className="dmap" ref={dmapRef}>
       <div className="dmap-pill"><span className="dmap-live" /> LIVE · {count} dream{count === 1 ? '' : 's'} · {arcCount} match link{arcCount === 1 ? '' : 's'} · 7d</div>
 
       <div className="dmap-controls">
