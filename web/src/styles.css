@@ -1340,3 +1340,26 @@ button.rc-act:hover { border-color: var(--border-bright); color: #fff; }
 .maint-msg { color: var(--subtitle); font-size: 15px; line-height: 1.6; margin: 0 0 22px; }
 .maint-foot { color: var(--muted); font-size: 12px; margin: 16px 0 0; }
 .maint-card .btn { width: 100%; }
+
+/* ── Guest browsing (logged-out visitors on the public feed) ─────────────── */
+.guest-cta { padding: 6px 4px 2px; }
+.guest-cta-title { font-family: var(--font-display); font-size: 19px; font-weight: 600; color: #f6f4ff; letter-spacing: -0.01em; margin-bottom: 6px; }
+.guest-cta-sub { color: var(--subtitle); font-size: 12.5px; line-height: 1.5; margin-bottom: 14px; }
+.guest-banner { margin: 0 0 16px; padding: 12px 15px; border-radius: 14px; background: rgba(139, 92, 246, 0.10); border: 1px solid var(--border); color: var(--subtitle); font-size: 13.5px; line-height: 1.55; }
+.dd-guest-composer { display: flex; justify-content: center; text-align: center; color: var(--subtitle); font-size: 14px; padding: 15px 16px; }
+
+/* "Join Hallune" gate — shown in place when a guest opens a members-only route. */
+.guest-gate { min-height: 62vh; max-width: 460px; margin: 0 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 40px 24px; }
+.guest-gate-moon { font-size: 60px; filter: drop-shadow(0 0 32px rgba(168, 85, 247, 0.5)); margin-bottom: 14px; animation: lux-float 4.5s ease-in-out infinite; }
+.guest-gate-title { font-family: var(--font-display); font-size: clamp(28px, 6vw, 38px); font-weight: 600; letter-spacing: -0.01em; color: #fff; margin: 0 0 12px; }
+.guest-gate-sub { color: var(--subtitle); font-size: 15px; line-height: 1.6; margin: 0 0 26px; }
+.guest-gate-actions { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+
+/* "Join Hallune" prompt — popped when a guest taps a members-only action
+   (like, save, comment, follow, …). */
+.join-modal-scrim { position: fixed; inset: 0; z-index: 200; background: rgba(6, 5, 12, 0.72); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; padding: 20px; animation: lux-rise 0.22s ease both; }
+.join-modal { width: 100%; max-width: 380px; background: var(--bg-alt); border: 1px solid var(--border); border-radius: 22px; padding: 30px 26px 20px; text-align: center; box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6); }
+.join-modal-moon { font-size: 46px; filter: drop-shadow(0 0 26px rgba(168, 85, 247, 0.5)); margin-bottom: 10px; }
+.join-modal-title { font-family: var(--font-display); font-size: 26px; font-weight: 600; color: #fff; margin: 0 0 10px; }
+.join-modal-sub { color: var(--subtitle); font-size: 14px; line-height: 1.55; margin: 0 0 22px; }
+.join-modal-dismiss { display: block; margin: 14px auto 2px; color: var(--muted); }

@@ -3,7 +3,7 @@ const router = express.Router();
 const { body, param, validationResult } = require('express-validator');
 const pool = require('../config/database');
 const redis = require('../config/redis');
-const { authenticateToken } = require('../middleware/auth');
+const { authenticateToken, optionalAuth } = require('../middleware/auth');
 const { dreamCreateLimiter } = require('../middleware/rateLimiter');
 const { transcribeAudio, analyzeDream, generateDreamImage } = require('../services/aiService');
 const { uploadAudio, uploadImages } = require('../services/cloudinaryService');
@@ -331,8 +331,11 @@ router.get('/foryou', authenticateToken, async (req, res, next) => {
 
 // ── Live world map — public dreams from the last 24h with coordinates,
 // plus the viewer's accepted-connection arcs. Returns empty pre-migration.
-router.get('/map', authenticateToken, async (req, res, next) => {
+// optionalAuth: the world map is public. Guests see the same dots + match arcs;
+// they just don't get the "mine" flag or their own private connection arcs.
+router.get('/map', optionalAuth, async (req, res, next) => {
   try {
+    const uid = req.user?.id || null;
     // Dots: public, located, non-anonymous dreams from the last 7 days.
     const points = await pool.query(
       `SELECT d.id, d.lat, d.lng, d.mood, d.title, (d.emotions)[1] AS emotion, u.username,
@@ -344,7 +347,7 @@ router.get('/map', authenticateToken, async (req, res, next) => {
          AND d.created_at > NOW() - INTERVAL '7 days'
        ORDER BY d.created_at DESC
        LIMIT 1000`,
-      [req.user.id]
+      [uid]
     );
     // Lightning: every DREAM MATCH whose two dreams are both public + located
     // (the "two dreams matched → dots connect" effect), plus the viewer's own
@@ -378,7 +381,7 @@ router.get('/map', authenticateToken, async (req, res, next) => {
            AND da.lat IS NOT NULL AND db.lat IS NOT NULL
            AND da.created_at > NOW() - INTERVAL '7 days'
            AND db.created_at > NOW() - INTERVAL '7 days'`,
-        [req.user.id]
+        [uid]
       ).catch(() => ({ rows: [] })),
     ]);
     // De-dup identical arcs (a match pair may also be a connection).

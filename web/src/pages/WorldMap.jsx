@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
+import { useAuth } from '../auth.jsx';
 import { buildDreamMapHTML } from '../lib/dreamMapHtml';
 
 // Mapbox public token (pk.*) — paste yours in web/.env as VITE_MAPBOX_TOKEN.
@@ -27,6 +28,7 @@ const getFocus = () => new Promise((resolve) => {
 
 export default function WorldMap() {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [html, setHtml] = useState(null);
   const [count, setCount] = useState(0);
   const [arcCount, setArcCount] = useState(0);
@@ -43,7 +45,8 @@ export default function WorldMap() {
     let alive = true;
     (async () => {
       const [focus, data] = await Promise.all([
-        getFocus(),
+        // Guests just get the global view — never prompt a logged-out visitor for location.
+        user ? getFocus() : Promise.resolve(null),
         api.dreamMap().catch(() => ({ dreams: [], arcs: [] })),
       ]);
       if (!alive) return;
@@ -57,7 +60,7 @@ export default function WorldMap() {
       setHtml(buildDreamMapHTML({ points, arcs: data.arcs || [], focus, token: MAPBOX_TOKEN }));
     })();
     return () => { alive = false; };
-  }, []);
+  }, [user]);
 
   // srcDoc iframes are same-origin → call the template's window fns directly.
   const ctl = (fn) => () => { try { frameRef.current.contentWindow[fn](); } catch { /* map still booting */ } };
@@ -69,7 +72,7 @@ export default function WorldMap() {
       <div className="dmap-controls">
         <button onClick={ctl('zoomIn')} title="Zoom in">＋</button>
         <button onClick={ctl('zoomOut')} title="Zoom out">－</button>
-        <button onClick={ctl('flyToMe')} title="My location" className="cyan">◎</button>
+        {user ? <button onClick={ctl('flyToMe')} title="My location" className="cyan">◎</button> : null}
         <button onClick={ctl('resetView')} title="Globe view">🌐</button>
       </div>
 

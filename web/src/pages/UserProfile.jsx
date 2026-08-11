@@ -2,7 +2,8 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../auth.jsx';
-import JournalCard from '../components/JournalCard.jsx';
+import { promptJoin } from '../utils/joinPrompt';
+import DreamCalendar from '../components/DreamCalendar.jsx';
 
 const COVERS = [
   ['#3b1d8a', '#7c3aed', '#1a0830'], ['#7a1540', '#db2777', '#2a0a20'],
@@ -26,11 +27,14 @@ export default function UserProfile() {
     try {
       const d = await api.profile(username);
       setData(d);
-      const fs = await api.followStatus(username).catch(() => null);
-      if (fs) { setFollowing(!!fs.following); setTargetId(fs.userId); }
+      // Follow status is per-viewer + authed — skip it for logged-out guests.
+      if (me) {
+        const fs = await api.followStatus(username).catch(() => null);
+        if (fs) { setFollowing(!!fs.following); setTargetId(fs.userId); }
+      }
     } catch { setError(true); }
     finally { setLoading(false); }
-  }, [username]);
+  }, [username, me]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -38,6 +42,7 @@ export default function UserProfile() {
   useEffect(() => { if (me?.username && username === me.username) navigate('/profile', { replace: true }); }, [me, username, navigate]);
 
   const toggleFollow = async () => {
+    if (!me) { promptJoin('follow dreamers'); return; }
     if (!targetId) return;
     setBusy(true);
     const next = !following;
@@ -91,7 +96,7 @@ export default function UserProfile() {
         <button className={'btn pf-edit ' + (following ? '' : 'btn-primary')} onClick={toggleFollow} disabled={busy}>
           {following ? '✓ Following' : '＋ Follow'}
         </button>
-        <button className="btn" style={{ flex: 1 }} onClick={() => navigate(`/messages/${targetId || u.id}`, { state: { username: u.username, avatar: u.avatar_url } })}>💬 Message</button>
+        <button className="btn" style={{ flex: 1 }} onClick={() => (me ? navigate(`/messages/${targetId || u.id}`, { state: { username: u.username, avatar: u.avatar_url } }) : promptJoin('message dreamers'))}>💬 Message</button>
       </div>
 
       <div className="pf-rule" />
@@ -103,9 +108,7 @@ export default function UserProfile() {
       {dreams.length === 0 ? (
         <div className="pf-empty"><div className="pf-empty-ico">🌙</div><div className="pf-empty-txt">No public dreams yet</div></div>
       ) : (
-        <div className="pf-journal">
-          {dreams.map((item) => <JournalCard key={item.id} item={item} onPress={(d) => navigate(`/dream/${d.id}`)} />)}
-        </div>
+        <DreamCalendar dreams={dreams} onOpenDream={(d) => navigate(`/dream/${d.id}`)} />
       )}
     </div>
   );

@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { MessageCircle, Share2, Bookmark, ChevronUp, ChevronDown } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
+import { useAuth } from '../auth.jsx';
+import { promptJoin } from '../utils/joinPrompt';
 import { timeAgo } from './JournalCard.jsx';
 
 // A dream's mood → a colour + emoji, so the feed reads emotionally at a glance.
@@ -78,6 +80,7 @@ const symbolEmoji = (s) => {
 
 export default function DreamCard({ post }) {
   const navigate = useNavigate();
+  const { user } = useAuth(); // guests can open/read cards but not react
   const [score, setScore] = useState(post.score || 0);
   const [myVote, setMyVote] = useState(post.my_vote || 0);
   const [saved, setSaved] = useState(!!post.is_saved);
@@ -85,6 +88,7 @@ export default function DreamCard({ post }) {
 
   const toggleSave = (e) => {
     e.stopPropagation();
+    if (!user) { promptJoin('save dreams'); return; }
     const next = !saved;
     setSaved(next);
     api.toggleSave(post.id).then((r) => { if (typeof r.saved === 'boolean') setSaved(r.saved); }).catch(() => setSaved(!next));
@@ -112,6 +116,7 @@ export default function DreamCard({ post }) {
 
   const vote = (e, value) => {
     e.stopPropagation();
+    if (!user) { promptJoin('upvote dreams'); return; }
     const wasVote = myVote;
     const next = wasVote === value ? 0 : value;
     const delta = next - wasVote;
@@ -126,7 +131,7 @@ export default function DreamCard({ post }) {
     e.stopPropagation();
     const url = `${window.location.origin}/dream/${post.id}`;
     try { await navigator.clipboard.writeText(url); setFlash('Link copied!'); } catch { setFlash('Copy failed'); }
-    api.recordShare(post.id).catch(() => {});
+    if (user) api.recordShare(post.id).catch(() => {});
     setTimeout(() => setFlash(''), 1500);
   };
 

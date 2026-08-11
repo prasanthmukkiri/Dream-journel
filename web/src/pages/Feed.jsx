@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { Search as SearchIcon } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../auth.jsx';
 import { api } from '../lib/api';
 import { readCache, writeCache, cacheAge } from '../utils/dataCache';
 import DreamCard from '../components/DreamCard.jsx';
@@ -16,6 +17,8 @@ const SORTS = [['foryou', 'Feed'], ['top', 'Top']];
 
 export default function Feed() {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const guest = !user; // logged-out visitor → public feed, read-only, gated actions
   const [sort, setSort] = useState('foryou');
   const [posts, setPosts] = useState([]);
   const [cursor, setCursor] = useState(null);
@@ -27,56 +30,56 @@ export default function Feed() {
   const sentinel = useRef(null);
   const loadedSort = useRef(null); // guards against a double initial load (React StrictMode / re-mounts)
 
+  // Guests always read the public feed under one cache key (For You + Top need an account).
+  const cacheKey = (s) => (guest ? 'feed:public' : `feed:${s}`);
+
   const load = useCallback(async (s, { background = false } = {}) => {
     setError(false);
     // On a background refresh keep the current posts on screen (no skeleton flash).
     if (!background) { setLoading(true); setPosts([]); setCursor(null); setHasMore(false); setCold(false); }
-    if (s === 'top') { setLoading(false); return; } // Top tab is the curated showcase only
+    if (s === 'top' && !guest) { setLoading(false); return; } // Top tab is the curated showcase only
     try {
-      if (s === 'foryou') {
+      if (s === 'foryou' && !guest) {
         const d = await api.forYou();
-        const posts = d.posts || [];
-        setPosts(posts); setHasMore(!!d.hasMore); setCold(!!d.cold);
-        writeCache(`feed:${s}`, { posts, cursor: null, hasMore: !!d.hasMore, cold: !!d.cold });
+        const p = d.posts || [];
+        setPosts(p); setHasMore(!!d.hasMore); setCold(!!d.cold);
+        writeCache(cacheKey(s), { posts: p, cursor: null, hasMore: !!d.hasMore, cold: !!d.cold });
       } else {
-        const d = await api.feed(s, 0);
-        const posts = d.posts || [];
-        setPosts(posts); setCursor(d.nextCursor); setHasMore(!!d.nextCursor);
-        writeCache(`feed:${s}`, { posts, cursor: d.nextCursor, hasMore: !!d.nextCursor, cold: false });
+        // Public feed — used for guests, and for any explicit sort.
+        const d = await api.feed('hot', 0);
+        const p = d.posts || [];
+        setPosts(p); setCursor(d.nextCursor); setHasMore(!!d.nextCursor);
+        writeCache(cacheKey(s), { posts: p, cursor: d.nextCursor, hasMore: !!d.nextCursor, cold: false });
       }
     } catch { if (!background) setError(true); } // a failed background refresh keeps the cached feed
     finally { setLoading(false); }
-  }, []);
+  }, [guest]);
 
   // Load once per sort. On re-mount (navigating back to the feed) we hydrate
   // instantly from the cached first page — no skeleton — and only re-fetch in
-  // the background once it's gone stale. For You marks dreams "seen" server-side,
-  // so this also avoids churning the feed on every hop; the ref keeps the initial
-  // fetch idempotent against a double-fire (StrictMode / quick re-mount).
+  // the background once it's gone stale.
   useEffect(() => {
     if (loadedSort.current === sort) return;
     loadedSort.current = sort;
-    const cached = sort !== 'top' ? readCache(`feed:${sort}`) : null;
+    const cached = (sort !== 'top' || guest) ? readCache(cacheKey(sort)) : null;
     if (cached) {
       setPosts(cached.posts || []); setCursor(cached.cursor ?? null);
       setHasMore(!!cached.hasMore); setCold(!!cached.cold); setLoading(false);
-      if (cacheAge(`feed:${sort}`) > FEED_TTL) load(sort, { background: true });
+      if (cacheAge(cacheKey(sort)) > FEED_TTL) load(sort, { background: true });
     } else {
       load(sort);
     }
-  }, [sort, load]);
+  }, [sort, load, guest]);
 
   const loadMore = useCallback(async () => {
     if (loadingMore || !hasMore) return;
-    if (sort !== 'foryou' && cursor == null) return;
+    const usePublic = guest || sort !== 'foryou';
+    if (usePublic && cursor == null) return;
     setLoadingMore(true);
     try {
-      if (sort === 'foryou') {
+      if (!usePublic) {
         // For You paginates by re-fetching: the server marks shown dreams seen and
-        // returns the next batch, recycling the catalogue once you've seen it all
-        // so the feed never dead-ends. Each page is already distinct from the last,
-        // so append it directly (deduping only within the batch); a dream may
-        // re-surface a full cycle later, which the composite key handles.
+        // returns the next batch, recycling the catalogue once you've seen it all.
         const d = await api.forYou();
         setPosts((p) => {
           const seen = new Set();
@@ -85,13 +88,13 @@ export default function Feed() {
         });
         setHasMore(!!d.hasMore);
       } else {
-        const d = await api.feed(sort, cursor);
+        const d = await api.feed('hot', cursor);
         setPosts((p) => [...p, ...(d.posts || [])]);
         setCursor(d.nextCursor); setHasMore(!!d.nextCursor);
       }
     } catch { setHasMore(false); }
     finally { setLoadingMore(false); }
-  }, [sort, cursor, hasMore, loadingMore]);
+  }, [sort, cursor, hasMore, loadingMore, guest]);
 
   useEffect(() => {
     if (!hasMore) return;
@@ -106,15 +109,25 @@ export default function Feed() {
     <div className="feed">
       <div className="feed-head">
         <h1 className="page-title">Dream Feed</h1>
-        <div className="sorts">
-          {SORTS.map(([k, label]) => (
-            <button key={k} className={'sort' + (sort === k ? ' active' : '')} onClick={() => setSort(k)}>{label}</button>
-          ))}
-          <button className="feed-search-btn" title="Search dreams & people" onClick={() => navigate('/search')}><SearchIcon size={15} strokeWidth={2.2} /></button>
-        </div>
+        {guest ? (
+          <button className="btn btn-primary" onClick={() => navigate('/register')}>Join Hallune</button>
+        ) : (
+          <div className="sorts">
+            {SORTS.map(([k, label]) => (
+              <button key={k} className={'sort' + (sort === k ? ' active' : '')} onClick={() => setSort(k)}>{label}</button>
+            ))}
+            <button className="feed-search-btn" title="Search dreams & people" onClick={() => navigate('/search')}><SearchIcon size={15} strokeWidth={2.2} /></button>
+          </div>
+        )}
       </div>
 
-      {sort === 'top' ? (
+      {guest ? (
+        <div className="guest-banner">
+          You&rsquo;re browsing as a guest. <button className="linklike" onClick={() => navigate('/register')}>Create an account</button> to record dreams, react, and connect with people who dream like you.
+        </div>
+      ) : null}
+
+      {(sort === 'top' && !guest) ? (
         <TopShowcase />
       ) : loading ? (
         <div className="state"><div className="spinner" /><div>Loading dreams…</div></div>
@@ -124,12 +137,18 @@ export default function Feed() {
         <div className="feed-empty">
           <div className="feed-empty-moon">🌙</div>
           <h2 className="feed-empty-title">The night is young.</h2>
-          <p className="feed-empty-sub">No dreams here yet. Record your first — watch it come to life with AI, and find the dreamers who share it.</p>
-          <button className="btn btn-primary btn-lg" onClick={() => navigate('/create')}>🎙 Record your first dream</button>
+          <p className="feed-empty-sub">
+            No dreams here yet. {guest
+              ? 'Sign up to record the first one and watch it come to life with AI.'
+              : 'Record your first — watch it come to life with AI, and find the dreamers who share it.'}
+          </p>
+          <button className="btn btn-primary btn-lg" onClick={() => navigate(guest ? '/register' : '/create')}>
+            {guest ? 'Create your account' : '🎙 Record your first dream'}
+          </button>
         </div>
       ) : (
         <>
-          {sort === 'foryou' && cold ? (
+          {(sort === 'foryou' && cold && !guest) ? (
             <div className="foryou-note">✨ Fresh dreams picked for you — keep exploring and this feed learns what you love.</div>
           ) : null}
           <div className="feed-list">

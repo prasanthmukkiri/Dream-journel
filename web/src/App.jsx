@@ -3,6 +3,8 @@ import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './auth.jsx';
 import { needsProfileCompletion } from './lib/api';
 import AppShell from './components/AppShell.jsx';
+import GuestGate from './components/GuestGate.jsx';
+import JoinModal from './components/JoinModal.jsx';
 import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
 import ForgotPassword from './pages/ForgotPassword.jsx';
@@ -42,11 +44,24 @@ import Placeholder from './pages/Placeholder.jsx';
 import AdminApp from './admin/AdminApp.jsx';
 import MaintenanceScreen from './components/MaintenanceScreen.jsx';
 
+// Routes a logged-out visitor may browse without signing in: the public feed
+// (home), the Dream World map, an individual dream, and a public profile. Every
+// other route sends a guest to the login page. (Web-only "guest browsing" — the
+// mobile app is unchanged.)
+const GUEST_PATHS = [/^\/$/, /^\/map$/, /^\/dream\/[^/]+$/, /^\/u\/[^/]+$/];
+const isGuestPath = (p) => GUEST_PATHS.some((re) => re.test(p));
+
 function Protected({ children }) {
   const { user, ready } = useAuth();
   const location = useLocation();
   if (!ready) return <div className="full-center"><div className="spinner" /></div>;
-  if (!user) return <Navigate to="/login" replace />;
+  if (!user) {
+    // Let guests through to the public pages.
+    if (isGuestPath(location.pathname)) return children;
+    // Members-only route → a "Join Hallune" gate inside the shell, not a hard
+    // redirect. Tapping through takes them to sign in.
+    return <AppShell><GuestGate /></AppShell>;
+  }
   // Social/phone signups are created without a full profile — force them to
   // finish it (username + dob/sex/country) before any app route.
   if (needsProfileCompletion(user) && location.pathname !== '/complete-profile') {
@@ -60,6 +75,7 @@ export default function App() {
     <AuthProvider>
       <div className="nebula" />
       <MaintenanceScreen />
+      <JoinModal />
       <Routes>
         {/* Admin control center — its own auth, separate from the consumer app */}
         <Route path="/admin/*" element={<AdminApp />} />

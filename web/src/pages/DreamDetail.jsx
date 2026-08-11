@@ -3,6 +3,7 @@ import { MessageCircle, Share2, Moon, ChevronUp, ChevronDown, Lock, Globe2, Vene
 import { useParams, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../auth.jsx';
+import { promptJoin } from '../utils/joinPrompt';
 import { timeAgo } from '../components/JournalCard.jsx';
 
 // ── A single comment (with vote / reply / report) ─────────────────────────────
@@ -87,6 +88,8 @@ export default function DreamDetail() {
   const [toast, setToast] = useState('');
 
   const showToast = (m) => { setToast(m); setTimeout(() => setToast(''), 1800); };
+  // Guests can read a dream + its comments, but any action invites them to join.
+  const requireAuth = (reason) => { if (me) return true; promptJoin(reason); return false; };
 
   const load = useCallback(async () => {
     setLoading(true); setError(false);
@@ -101,6 +104,7 @@ export default function DreamDetail() {
   useEffect(() => { load(); }, [load]);
 
   const vote = async (value) => {
+    if (!requireAuth('upvote dreams')) return;
     if (!post) return;
     const wasVote = post.my_vote || 0;
     const next = wasVote === value ? 0 : value;
@@ -111,6 +115,7 @@ export default function DreamDetail() {
   };
 
   const voteComment = async (commentId, value) => {
+    if (!requireAuth('vote on comments')) return;
     setComments((cs) => cs.map((c) => {
       if (c.id !== commentId) return c;
       const was = c.my_vote || 0; const next = was === value ? 0 : value;
@@ -123,6 +128,7 @@ export default function DreamDetail() {
   };
 
   const reportComment = async (commentId) => {
+    if (!requireAuth('report content')) return;
     const reason = window.prompt('Report this comment — reason (optional):');
     if (reason === null) return;
     try { await api.reportComment(commentId, reason || ''); showToast('Comment reported'); } catch { showToast('Could not report'); }
@@ -130,6 +136,7 @@ export default function DreamDetail() {
 
   const reportDream = async () => {
     setMenu(false);
+    if (!requireAuth('report content')) return;
     const reason = window.prompt('Report this dream — reason (optional):');
     if (reason === null) return;
     try { await api.reportDream(id, reason || ''); showToast('Dream reported'); } catch { showToast('Could not report'); }
@@ -138,10 +145,11 @@ export default function DreamDetail() {
   const share = async () => {
     const url = `${window.location.origin}/dream/${id}`;
     try { await navigator.clipboard.writeText(url); showToast('Link copied!'); } catch { showToast(url); }
-    api.recordShare(id).catch(() => {});
+    if (me) api.recordShare(id).catch(() => {});
   };
 
   const dreamtToo = async () => {
+    if (!requireAuth('mark dreams you had too')) return;
     setDreamt((d) => ({ on: !d.on, count: (d.count || 0) + (d.on ? -1 : 1) }));
     try { const r = await api.dreamt(id); setDreamt({ on: !!r.dreamt, count: r.dreamt_count }); }
     catch { setDreamt((d) => ({ on: !d.on, count: (d.count || 0) + (d.on ? -1 : 1) })); }
@@ -153,6 +161,7 @@ export default function DreamDetail() {
   };
 
   const postComment = async (body, parentCommentId = null) => {
+    if (!requireAuth('join the conversation')) return false;
     try {
       const r = await api.addComment(id, body, { anonymous: anon, parentCommentId });
       setComments((c) => [...c, r.comment]);
@@ -244,17 +253,23 @@ export default function DreamDetail() {
         ) : null}
       </article>
 
-      {/* Comment composer */}
-      <div className="dd-composer">
-        <div className="dd-comment-box">
-          <input className="input" placeholder={anon ? 'Comment anonymously…' : 'Add a comment…'} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') submitTopLevel(); }} />
-          <button className="btn btn-primary dd-post" onClick={submitTopLevel} disabled={posting || !text.trim()}>{posting ? <span className="spinner" /> : 'Post'}</button>
+      {/* Comment composer — guests get a sign-in prompt instead */}
+      {me ? (
+        <div className="dd-composer">
+          <div className="dd-comment-box">
+            <input className="input" placeholder={anon ? 'Comment anonymously…' : 'Add a comment…'} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') submitTopLevel(); }} />
+            <button className="btn btn-primary dd-post" onClick={submitTopLevel} disabled={posting || !text.trim()}>{posting ? <span className="spinner" /> : 'Post'}</button>
+          </div>
+          <button className={'dd-anon-toggle' + (anon ? ' on' : '')} onClick={() => setAnon((a) => !a)} aria-pressed={anon}>
+            <VenetianMask size={14} strokeWidth={2} />
+            {anon ? 'Posting anonymously — name & avatar hidden' : 'Post anonymously'}
+          </button>
         </div>
-        <button className={'dd-anon-toggle' + (anon ? ' on' : '')} onClick={() => setAnon((a) => !a)} aria-pressed={anon}>
-          <VenetianMask size={14} strokeWidth={2} />
-          {anon ? 'Posting anonymously — name & avatar hidden' : 'Post anonymously'}
-        </button>
-      </div>
+      ) : (
+        <div className="dd-composer dd-guest-composer">
+          <span>Join the conversation — <button className="linklike" onClick={() => navigate('/register')}>create an account</button> or <button className="linklike" onClick={() => navigate('/login')}>log in</button>.</span>
+        </div>
+      )}
 
       <div className="dd-comments">
         <div className="dd-comments-head">{comments.length} {comments.length === 1 ? 'comment' : 'comments'}</div>

@@ -7,7 +7,7 @@ const express = require('express');
 const router = express.Router();
 const { body, param, validationResult } = require('express-validator');
 const pool = require('../config/database');
-const { authenticateToken } = require('../middleware/auth');
+const { authenticateToken, optionalAuth } = require('../middleware/auth');
 const { analyzeDream, generateDreamImage } = require('../services/aiService');
 const { uploadImages } = require('../services/cloudinaryService');
 const { generateDreamVideo } = require('../services/videoService');
@@ -96,11 +96,14 @@ router.get('/saved', authenticateToken, async (req, res, next) => {
 });
 
 // ── GET /api/posts?sort=hot|new|top&cursor=<offset> ──────────────────────────
-router.get('/', authenticateToken, async (req, res, next) => {
+// optionalAuth: signed-in users get their my_vote/my_save + block-filtering;
+// logged-out guests get the same public feed with those personalised bits blank.
+router.get('/', optionalAuth, async (req, res, next) => {
   try {
     const sort = ['hot', 'new', 'top'].includes(req.query.sort) ? req.query.sort : 'hot';
     const offset = Math.max(0, parseInt(req.query.cursor, 10) || 0);
-    const blocked = await getBlockedIds(req.user.id, pool);
+    const uid = req.user?.id || null;
+    const blocked = uid ? await getBlockedIds(uid, pool) : [];
 
     const orderBy = sort === 'new'
       ? 'd.created_at DESC'
@@ -125,17 +128,18 @@ router.get('/', authenticateToken, async (req, res, next) => {
          AND d.user_id <> ALL($2::uuid[])
        ORDER BY ${orderBy}
        LIMIT ${PAGE} OFFSET ${offset}`,
-      [req.user.id, blocked]
+      [uid, blocked]
     );
     res.json({ posts: rows.map(shapePost), nextCursor: rows.length === PAGE ? offset + PAGE : null });
   } catch (err) { next(err); }
 });
 
 // ── GET /api/posts/:id ───────────────────────────────────────────────────────
-router.get('/:id', authenticateToken, param('id').isUUID(), async (req, res, next) => {
+router.get('/:id', optionalAuth, param('id').isUUID(), async (req, res, next) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) return res.status(400).json({ error: 'Invalid id' });
   try {
+    const uid = req.user?.id || null;
     const { rows } = await pool.query(
       `SELECT d.id, d.user_id, d.title, d.transcript, d.image_url, d.video_url,
               d.score, d.comment_count, d.created_at, d.is_anonymous, d.is_public, u.username, u.avatar_url,
@@ -145,9 +149,11 @@ router.get('/:id', authenticateToken, param('id').isUUID(), async (req, res, nex
        LEFT JOIN votes v ON v.target_id = d.id AND v.target_type = 'post' AND v.user_id = $1
        LEFT JOIN saved_posts sp ON sp.dream_id = d.id AND sp.user_id = $1
        WHERE d.id = $2`,
-      [req.user.id, req.params.id]
+      [uid, req.params.id]
     );
     if (!rows[0]) return res.status(404).json({ error: 'Post not found' });
+    // Guests may only open PUBLIC dreams — never expose a private one by direct URL.
+    if (!req.user && !rows[0].is_public) return res.status(404).json({ error: 'Post not found' });
     res.json({ post: shapePost(rows[0]) });
   } catch (err) { next(err); }
 });
@@ -464,8 +470,9 @@ router.post('/:id/save', authenticateToken, param('id').isUUID(), async (req, re
 });
 
 // ── GET /api/posts/:id/comments — flat list (client builds the tree) ─────────
-router.get('/:id/comments', authenticateToken, param('id').isUUID(), async (req, res, next) => {
+router.get('/:id/comments', optionalAuth, param('id').isUUID(), async (req, res, next) => {
   try {
+    const uid = req.user?.id || null;
     const { rows } = await pool.query(
       `SELECT c.id, c.parent_comment_id, c.user_id, c.content AS body, c.score, c.created_at, c.is_anonymous,
               u.username AS author, u.avatar_url AS author_avatar,
@@ -476,7 +483,7 @@ router.get('/:id/comments', authenticateToken, param('id').isUUID(), async (req,
        WHERE c.dream_id = $2
        ORDER BY c.created_at ASC
        LIMIT 500`,
-      [req.user.id, req.params.id]
+      [uid, req.params.id]
     );
     // Anonymous comments never expose the author's id, name, or avatar.
     res.json({ comments: rows.map((c) => ({
