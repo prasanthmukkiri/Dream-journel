@@ -7,7 +7,7 @@
    paints at only 88% of the window and leaves a dead band below. Every
    viewport-height rule must use --vhx / --dvhx (pre-divided by the zoom);
    pixel offsets in calc() stay as-is because they're scaled like everything else. */
-:root { --zoom: 0.88; --vhx: calc(100vh / 0.88); --dvhx: calc(100dvh / 0.88); }
+:root { --zoom: 0.88; --vhx: calc(100vh / 0.88); --dvhx: calc(var(--win-h, 100dvh) / 0.88); }
 #root { zoom: var(--zoom); }
 
 :root {
