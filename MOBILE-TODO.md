@@ -4,14 +4,14 @@ Web features shipped that still need an Android counterpart. Mobile app lives in
 `mobile/` (Expo). Web ↔ Android parity is a hard rule (CLAUDE.md §3).
 
 ## To implement on mobile
-- [ ] **Legal pages.** Web now serves accurate Privacy / Terms / Legal at
+- [x] **Legal pages.** _(done — commit 742f924; Help/About open the web pages.)_ Web now serves accurate Privacy / Terms / Legal at
   `hallune.pravshi.com/privacy · /terms · /legal` (DPDP‑aware, honest AI section,
   correct sub‑processors). Mobile's **Help** & **About** still open the OLD backend
   `/api/legal/*` HTML, which is outdated (mentions Twilio, min‑age 13, no DPDP).
   → Point the mobile Help/About legal links at the new web pages (in‑app browser),
   or build native legal screens from the same copy.
   Source of truth: `web/src/pages/Privacy.jsx`, `web/src/pages/Terms.jsx`.
-- [ ] **Viewed profiles → month calendar.** Web now shows *another* user's dreams as
+- [x] **Viewed profiles → month calendar.** _(done — commit 742f924.)_ Web now shows *another* user's dreams as
   the month‑collage calendar (shared `web/src/components/DreamCalendar.jsx`),
   matching the own profile — not a flat list. Mobile `UserProfileScreen` still
   renders a flat `JournalCard` list (`mobile/src/screens/UserProfileScreen.js:230`);
