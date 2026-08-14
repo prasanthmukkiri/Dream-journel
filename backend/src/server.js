@@ -143,17 +143,26 @@ app.use(express.json({ limit: '12mb' }));
 app.use(express.urlencoded({ extended: true, limit: '12mb' }));
 app.use(cookieParser());
 
-// Health check. A shallow "ok" is worse than useless — Railway, Cloudflare and
-// uptime monitors would call a backend with a dead database "healthy". So this
-// actually pings Postgres and returns 503 if it can't, which is what those
-// systems key on to restart / alert. Kept fast (2s cap) so it never hangs.
-app.get('/health', async (req, res) => {
+// Liveness probe — deliberately does NOT touch Postgres. This is what Railway,
+// Cloudflare and uptime monitors poll, and a probe that queried the DB every
+// interval was enough on its own to stop Neon's compute from ever autosuspending.
+// It answers the question those systems actually act on: is this process up and
+// serving? A dead DB is an alerting concern, not a reason to restart the app —
+// see /health/db below for that.
+app.get('/health', (req, res) => {
+  res.json({ status: 'ok', timestamp: new Date().toISOString(), uptime: Math.round(process.uptime()) });
+});
+
+// Readiness / deep check — verifies Postgres is actually reachable and returns
+// 503 if not. Wakes Neon by design, so call it on demand or from a low-frequency
+// alerting check; do NOT point a short-interval healthcheck at it.
+app.get('/health/db', async (req, res) => {
   const out = { status: 'ok', timestamp: new Date().toISOString(), db: 'ok' };
   try {
     const pool = require('./config/database');
     await Promise.race([
       pool.query('SELECT 1'),
-      new Promise((_, rej) => setTimeout(() => rej(new Error('db timeout')), 2000)),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('db timeout')), 5000)),
     ]);
   } catch (e) {
     out.status = 'degraded'; out.db = 'down';
@@ -220,12 +229,12 @@ server.listen(PORT, '0.0.0.0', () => {
   // Bi-monthly Top-Dreams snapshot scheduler (seeds current period on boot).
   try { require('./services/topDreamsScheduler').startScheduler(); } catch (e) { logger.warn('top-dreams scheduler start failed', { error: e.message }); }
 
-  // Warm up the DB connection immediately on start, then ping every 4 minutes
-  // to prevent Neon from going to sleep between requests.
-  const pool = require('./config/database');
-  const warmUp = () => pool.query('SELECT 1').catch(() => {});
-  warmUp();
-  setInterval(warmUp, 4 * 60 * 1000);
+  // One warm-up so the first real request doesn't also pay for opening the pool.
+  // There is deliberately NO recurring ping: the old 4-minute keep-alive sat
+  // inside Neon's 5-minute autosuspend window, so the compute never once went
+  // to sleep and billed CU-hours around the clock. A cold start after genuine
+  // idle (roughly 0.5–3s on the first query) is expected and accepted.
+  require('./config/database').query('SELECT 1').catch(() => {});
 });
 
 // ── Graceful shutdown ────────────────────────────────────────────────────────

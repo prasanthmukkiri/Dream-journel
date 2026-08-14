@@ -1412,6 +1412,9 @@ router.put('/push/config', superOnly, async (req, res, next) => {
     const set = keys.map((k, i) => `${k} = $${i + 1}`).join(', ');
     const { rows } = await pool.query(`UPDATE push_config SET ${set} WHERE id = 1 RETURNING enabled, hour, minute, rotation`, [...Object.values(f)]);
     logAudit(req.admin, 'push_schedule_update', { detail: JSON.stringify(f) });
+    // The scheduler holds the schedule in memory (it no longer polls the table),
+    // so tell it to re-arm now rather than waiting for its next safety refresh.
+    require('../services/pushScheduler').reschedule();
     res.json({ config: rows[0] });
   } catch (err) { next(err); }
 });
