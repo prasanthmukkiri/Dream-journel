@@ -1,83 +1,44 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Alert, Platform, StatusBar, Linking, AppState } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Platform, StatusBar, AppState } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { getWallet, getCoinPacks, createCheckoutHandoff } from '../services/api';
+import { getWallet } from '../services/api';
 import { colors, fonts } from '../utils/theme';
 import Stars from '../components/Stars';
 import Rise from '../components/Rise';
-import haptics from '../utils/haptics';
 
 const TOP = (Platform.OS === 'android' ? StatusBar.currentHeight || 24 : 52) + 6;
-// price_cents is the smallest currency unit (paise for INR, cents for USD). ₹79 = 7900.
-const SYMBOL = { INR: '₹', USD: '$', EUR: '€', GBP: '£' };
-const money = (cents, cur) => {
-  const sym = SYMBOL[cur] || `${cur} `;
-  const major = cents / 100;
-  return `${sym}${Number.isInteger(major) ? major.toLocaleString('en-IN') : major.toFixed(2)}`;
-};
-// Unit price so packs are easy to compare (e.g. "₹1.63/coin").
-const perCoin = (cents, coins, cur) => {
-  const sym = SYMBOL[cur] || `${cur} `;
-  if (!coins) return '';
-  return `${sym}${(cents / 100 / coins).toFixed(2)}/coin`;
-};
 
+// Reader-app model (Play compliant): the Android app sells NOTHING in-app — no
+// packs, prices, purchase flow, or payment links. It only shows the balance and
+// what coins do. Buying happens entirely on the website, outside the app.
 export default function CoinStoreScreen({ navigation }) {
-  const [packs, setPacks] = useState([]);
   const [balance, setBalance] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [buying, setBuying] = useState(null);
 
   const load = useCallback(async () => {
-    try {
-      const [w, p] = await Promise.all([getWallet(), getCoinPacks()]);
-      setBalance(w.data.balance);
-      setPacks(p.data.packs || []);
-    } catch (_) {} finally { setLoading(false); }
+    try { const w = await getWallet(); setBalance(w.data.balance); }
+    catch (_) {} finally { setLoading(false); }
   }, []);
   useEffect(() => { load(); }, [load]);
 
-  // Coming back from the browser after paying on the web — refresh the balance so
-  // the newly-purchased coins show up without the user having to reopen the screen.
+  // Refresh the balance when the app returns to the foreground (e.g. after the
+  // user has topped up on the web) so it stays current.
   useEffect(() => {
     const sub = AppState.addEventListener('change', (st) => { if (st === 'active') load(); });
     return () => sub.remove();
   }, [load]);
-
-  // Coins are purchased on the Hallune WEBSITE only. Like Netflix, the Android app
-  // sells nothing in-app — no Razorpay, no Play Billing. Tapping a pack mints a
-  // one-time link that opens the web coin store (already signed in, this pack
-  // pre-selected) in the browser; payment happens entirely on the web and the
-  // balance syncs back here on return.
-  const buy = async (pack) => {
-    setBuying(pack.id);
-    try {
-      const { data } = await createCheckoutHandoff(pack.id);
-      if (data?.url) {
-        haptics.medium();
-        await Linking.openURL(data.url);
-      } else {
-        Alert.alert('Buy coins on the web', 'Open hallune.pravshi.com in your browser to top up.');
-      }
-    } catch (e) {
-      haptics.error();
-      Alert.alert('Could not open the web store', e?.response?.data?.error || 'Please try again, or buy coins at hallune.pravshi.com.');
-    } finally { setBuying(null); }
-  };
-
-  const isWeb = Platform.OS === 'web';
 
   return (
     <View style={s.container}>
       <Stars />
       <View style={s.header}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={s.back}><Ionicons name="arrow-back" size={23} color={colors.text} /></TouchableOpacity>
-        <Text style={s.title}>Coin Store</Text>
+        <Text style={s.title}>Coins</Text>
         <View style={{ width: 36 }} />
       </View>
 
-      {/* Balance banner */}
+      {/* Balance */}
       <Rise>
         <LinearGradient colors={['#f59e0b', '#b45309']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.balanceCard}>
           <MaterialCommunityIcons name="circle-multiple-outline" size={25} color="#fff" />
@@ -94,46 +55,18 @@ export default function CoinStoreScreen({ navigation }) {
       {loading ? (
         <ActivityIndicator color="#f59e0b" style={{ marginTop: 50 }} />
       ) : (
-        <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 60 }}>
-          {!isWeb && (
-            <View style={s.webNotice}>
-              <Ionicons name="globe-outline" size={16} color="#c4b5fd" />
-              <Text style={s.webNoticeTxt}>Tap a pack to pay securely on the Hallune website. Your balance syncs back here automatically.</Text>
-            </View>
-          )}
-          <Text style={s.sectionLabel}>{isWeb ? 'CHOOSE A PACK' : 'COIN PACKS'}</Text>
-          <View style={s.packGrid}>
-            {packs.map((pack, i) => (
-              <TouchableOpacity
-                key={pack.id}
-                style={[s.pack, i === 1 && s.packBest]}
-                onPress={() => buy(pack)}
-                disabled={buying === pack.id}
-                activeOpacity={0.85}
-              >
-                {pack.badge ? <View style={s.badgeWrap}><View style={s.badge}><Text style={s.badgeTxt}>{pack.badge}</Text></View></View> : null}
-                <View style={s.coinBadge}><MaterialCommunityIcons name="circle-multiple-outline" size={22} color="#fbbf24" /></View>
-                <Text style={s.packCoins}>{pack.coin_amount.toLocaleString()}</Text>
-                <Text style={s.packCoinsLbl}>coins</Text>
-                <Text style={s.perCoin}>{perCoin(pack.price_cents, pack.coin_amount, pack.currency)}</Text>
-                {isWeb ? (
-                  <View style={s.buyBtn}>
-                    {buying === pack.id
-                      ? <ActivityIndicator size="small" color="#fff" />
-                      : <Text style={s.buyTxt}>{money(pack.price_cents, pack.currency)}</Text>}
-                  </View>
-                ) : (
-                  <View style={s.priceTag}>
-                    {buying === pack.id
-                      ? <ActivityIndicator size="small" color={colors.text} />
-                      : <Text style={s.priceTagTxt}>{money(pack.price_cents, pack.currency)}</Text>}
-                  </View>
-                )}
-              </TouchableOpacity>
-            ))}
+        <View style={s.infoWrap}>
+          <View style={s.infoCard}>
+            <View style={s.infoIcon}><MaterialCommunityIcons name="circle-multiple-outline" size={26} color="#fbbf24" /></View>
+            <Text style={s.infoTitle}>What coins do</Text>
+            <Text style={s.infoBody}>
+              Coins power your AI dream visuals — each image you create uses a few, and you get a free allowance every day.
+            </Text>
+            <Text style={s.infoNote}>
+              Coins are managed through your Hallune account on the web. Your balance here updates automatically.
+            </Text>
           </View>
-          <Text style={s.note}>Coins are purchased on the Hallune website — tapping a pack opens it securely in your browser. Your balance updates here automatically once the payment is complete.</Text>
-        </ScrollView>
+        </View>
       )}
     </View>
   );
@@ -148,22 +81,10 @@ const s = StyleSheet.create({
   balLbl: { color: 'rgba(255,255,255,0.8)', fontSize: 10, fontWeight: '800', letterSpacing: 1 },
   balVal: { color: '#fff', fontFamily: fonts.display, fontSize: 25, marginTop: 2 },
   histBtn: { marginLeft: 'auto', width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.2)', alignItems: 'center', justifyContent: 'center' },
-  sectionLabel: { color: colors.subtitle, fontSize: 11, fontWeight: '800', letterSpacing: 1, marginBottom: 12 },
-  packGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
-  pack: { width: '48.5%', alignItems: 'center', backgroundColor: colors.card, borderRadius: 16, paddingVertical: 18, paddingHorizontal: 12, marginBottom: 12, borderWidth: 1, borderColor: colors.border, position: 'relative' },
-  packBest: { borderColor: 'rgba(245,158,11,0.6)', backgroundColor: 'rgba(245,158,11,0.08)' },
-  badgeWrap: { position: 'absolute', top: -8, left: 0, right: 0, alignItems: 'center', zIndex: 2 },
-  badge: { backgroundColor: '#7c3aed', paddingHorizontal: 9, paddingVertical: 3, borderRadius: 10 },
-  badgeTxt: { color: '#fff', fontSize: 9, fontWeight: '900', letterSpacing: 0.5 },
-  coinBadge: { width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(251,191,36,0.15)', alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
-  packCoins: { color: colors.text, fontFamily: fonts.display, fontSize: 25 },
-  packCoinsLbl: { color: colors.subtitle, fontSize: 12, marginTop: 1 },
-  perCoin: { color: colors.muted, fontSize: 11, fontWeight: '700', marginTop: 4, marginBottom: 12 },
-  buyBtn: { backgroundColor: '#7c3aed', borderRadius: 12, paddingHorizontal: 18, paddingVertical: 10, minWidth: 90, alignItems: 'center' },
-  buyTxt: { color: '#fff', fontSize: 15, fontWeight: '800' },
-  priceTag: { borderRadius: 12, paddingHorizontal: 16, paddingVertical: 10, minWidth: 90, alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.06)', borderWidth: 1, borderColor: colors.border },
-  priceTagTxt: { color: colors.text, fontSize: 15, fontWeight: '800' },
-  webNotice: { flexDirection: 'row', alignItems: 'center', gap: 9, backgroundColor: 'rgba(139,92,246,0.12)', borderWidth: 1, borderColor: 'rgba(139,92,246,0.3)', borderRadius: 14, padding: 12, marginBottom: 16 },
-  webNoticeTxt: { flex: 1, color: '#d4cde6', fontSize: 12.5, lineHeight: 18, fontWeight: '600' },
-  note: { color: colors.muted, fontSize: 11.5, lineHeight: 17, marginTop: 14, fontStyle: 'italic' },
+  infoWrap: { padding: 16 },
+  infoCard: { backgroundColor: colors.card, borderRadius: 18, borderWidth: 1, borderColor: colors.border, padding: 22, alignItems: 'center' },
+  infoIcon: { width: 52, height: 52, borderRadius: 26, backgroundColor: 'rgba(251,191,36,0.15)', alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
+  infoTitle: { color: colors.text, fontFamily: fonts.display, fontSize: 19, marginBottom: 8 },
+  infoBody: { color: colors.textDim, fontSize: 14, lineHeight: 21, textAlign: 'center' },
+  infoNote: { color: colors.muted, fontSize: 12.5, lineHeight: 18, textAlign: 'center', marginTop: 14 },
 });
