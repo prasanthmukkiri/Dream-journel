@@ -180,7 +180,6 @@ export const api = {
   dreamMap: () => request('/api/dreams/map'),
   // Dream reactions
   dreamt: (id) => request(`/api/dreams/${id}/dreamt`, { method: 'POST' }),
-  publishDream: (id) => request(`/api/dreams/${id}/publish`, { method: 'POST' }),
   // Matches
   matches: () => request('/api/dreams/matches'),
   // Messages
