@@ -12,11 +12,11 @@ const runDreamMatching = async (dreamId, symbols, windowDays = 30, notify = true
   if (!symbols || symbols.length === 0) return;
 
   try {
-    const mine = (await pool.query('SELECT user_id, title FROM dreams WHERE id = $1', [dreamId])).rows[0];
+    const mine = (await pool.query('SELECT user_id, title, is_anonymous FROM dreams WHERE id = $1', [dreamId])).rows[0];
     if (!mine) return;
 
     const { rows } = await pool.query(
-      `SELECT id, symbols, user_id
+      `SELECT id, symbols, user_id, is_anonymous
          FROM dreams
         WHERE id <> $1
           AND user_id <> $4
@@ -35,6 +35,7 @@ const runDreamMatching = async (dreamId, symbols, windowDays = 30, notify = true
       matches.push({
         dream_id_2: other.id,
         other_user: other.user_id,
+        other_anonymous: other.is_anonymous === true,
         similarity_score: parseFloat(score.toFixed(4)),
         matched_symbols: shared,
       });
@@ -52,18 +53,29 @@ const runDreamMatching = async (dreamId, symbols, windowDays = 30, notify = true
     if (!notify) return matches.length; // backfill: create matches without notifying
 
     // Notify each matched dreamer, and give the poster one summary.
+    //
+    // An anonymous dream must not name its author here. The notification's actor
+    // is what the apps render as a username + avatar (and tap through to), so an
+    // anonymous match would otherwise reveal exactly what the poster chose to
+    // hide. Blank the actor on both sides: the poster stays hidden from the
+    // people they matched, and an anonymous match stays hidden from the poster.
     const push = require('./pushService');
+    const meAsActor = mine.is_anonymous ? null : mine.user_id;
     for (const m of matches) {
       const symText = m.matched_symbols.slice(0, 2).join(', ');
       await pool.query(
         `INSERT INTO notifications (user_id, actor_id, type, dream_id, message) VALUES ($1,$2,'match',$3,$4)`,
-        [m.other_user, mine.user_id, dreamId, `Someone else dreamt about ${symText} — you matched!`]
+        [m.other_user, meAsActor, dreamId, `Someone else dreamt about ${symText} — you matched!`]
       ).catch(() => {});
-      push.pushToUser(m.other_user, { title: 'Dream match ✨', body: `You matched on ${symText}`, data: { type: 'match', from: mine.user_id } }).catch(() => {});
+      // `from` is a deep-link target — omit it for an anonymous dream so the
+      // push itself can't be used to open the author's profile.
+      const data = mine.is_anonymous ? { type: 'match' } : { type: 'match', from: mine.user_id };
+      push.pushToUser(m.other_user, { title: 'Dream match ✨', body: `You matched on ${symText}`, data }).catch(() => {});
     }
+    const namedMatch = matches.find((m) => !m.other_anonymous) || null;
     await pool.query(
       `INSERT INTO notifications (user_id, actor_id, type, dream_id, message) VALUES ($1,$2,'match',$3,$4)`,
-      [mine.user_id, matches[0].other_user, dreamId,
+      [mine.user_id, namedMatch ? namedMatch.other_user : null, dreamId,
        `Your dream matched ${matches.length} ${matches.length === 1 ? 'dreamer' : 'dreamers'} ✨`]
     ).catch(() => {});
 

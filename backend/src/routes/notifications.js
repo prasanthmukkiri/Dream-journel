@@ -25,11 +25,14 @@ router.delete('/push-token', authenticateToken, async (req, res, next) => {
 router.get('/', authenticateToken, async (req, res, next) => {
   try {
     const { rows } = await pool.query(
+      // Actor is blanked in two cases: upvotes are anonymous (never expose who
+      // liked), and any notification about an anonymous dream — naming the
+      // author there would undo the anonymity they chose. The second guard is
+      // applied on read as well as on write so rows created before it stay safe.
       `SELECT n.id, n.user_id, n.type, n.dream_id, n.message, n.read, n.created_at,
-              -- Upvotes are anonymous: never expose who liked (actor blanked for 'like').
-              CASE WHEN n.type = 'like' THEN NULL ELSE n.actor_id END   AS actor_id,
-              CASE WHEN n.type = 'like' THEN NULL ELSE u.username END   AS actor_username,
-              CASE WHEN n.type = 'like' THEN NULL ELSE u.avatar_url END AS actor_avatar,
+              CASE WHEN n.type = 'like' OR d.is_anonymous THEN NULL ELSE n.actor_id END   AS actor_id,
+              CASE WHEN n.type = 'like' OR d.is_anonymous THEN NULL ELSE u.username END   AS actor_username,
+              CASE WHEN n.type = 'like' OR d.is_anonymous THEN NULL ELSE u.avatar_url END AS actor_avatar,
               d.image_url AS dream_image, d.title AS dream_title
        FROM notifications n
        LEFT JOIN users u ON n.actor_id = u.id
