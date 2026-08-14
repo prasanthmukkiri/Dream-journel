@@ -9,7 +9,7 @@ import { promptJoin } from '../utils/joinPrompt';
 import { timeAgo } from '../components/JournalCard.jsx';
 
 // ── A single comment (with vote / reply / report) ─────────────────────────────
-function CommentItem({ c, replies, onVote, onReport, onReply, anon }) {
+function CommentItem({ c, replies, onVote, onReport, onReply, onDelete, canDelete, anon }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -37,6 +37,7 @@ function CommentItem({ c, replies, onVote, onReport, onReply, anon }) {
           </div>
           <button className="dd-c-link" onClick={() => setOpen((o) => !o)}>Reply</button>
           <button className="dd-c-link" onClick={() => onReport(c.id)}>Report</button>
+          {canDelete(c) ? <button className="dd-c-link dd-c-del" onClick={() => onDelete(c.id)}>Delete</button> : null}
         </div>
 
         {open ? (
@@ -63,6 +64,7 @@ function CommentItem({ c, replies, onVote, onReport, onReply, anon }) {
                       <button className={r.my_vote === -1 ? 'on-down' : ''} onClick={() => onVote(r.id, -1)}><ChevronDown size={14} strokeWidth={2.6} /></button>
                     </div>
                     <button className="dd-c-link" onClick={() => onReport(r.id)}>Report</button>
+                    {canDelete(r) ? <button className="dd-c-link dd-c-del" onClick={() => onDelete(r.id)}>Delete</button> : null}
                   </div>
                 </div>
               </div>
@@ -127,6 +129,24 @@ export default function DreamDetail() {
       const r = await api.vote(commentId, 'comment', value);
       setComments((cs) => cs.map((c) => (c.id === commentId ? { ...c, my_vote: r.my_vote, score: r.score } : c)));
     } catch { /* best-effort; reload keeps truth */ }
+  };
+
+  // You can delete your own comment; the dream's owner can delete any comment
+  // on their dream. Replies go with their parent, so the list is filtered on
+  // both id and parent_comment_id rather than refetched.
+  const canDeleteComment = (c) => !!me && (c.user_id === me.id || post?.user_id === me.id);
+  const deleteComment = async (commentId) => {
+    if (!window.confirm('Delete this comment? This cannot be undone.')) return;
+    const prev = comments;
+    setComments((cs) => cs.filter((c) => c.id !== commentId && c.parent_comment_id !== commentId));
+    try {
+      const r = await api.deleteComment(commentId);
+      setPost((p) => (p ? { ...p, comment_count: r.commentCount } : p));
+      showToast('Comment deleted');
+    } catch (e) {
+      setComments(prev); // put it back — the delete didn't happen
+      showToast(e.message || 'Could not delete the comment');
+    }
   };
 
   const reportComment = async (commentId) => {
@@ -283,7 +303,7 @@ export default function DreamDetail() {
         {topLevel.length === 0 ? (
           <div className="dd-empty">Be the first to comment.</div>
         ) : topLevel.map((c) => (
-          <CommentItem key={c.id} c={c} replies={repliesOf(c.id)} onVote={voteComment} onReport={reportComment} onReply={postComment} anon={anon} />
+          <CommentItem key={c.id} c={c} replies={repliesOf(c.id)} onVote={voteComment} onReport={reportComment} onReply={postComment} onDelete={deleteComment} canDelete={canDeleteComment} anon={anon} />
         ))}
       </div>
     </div>

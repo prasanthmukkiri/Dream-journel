@@ -227,6 +227,14 @@ export const deleteDream = (dreamId) =>
 export const publishDream = (dreamId, body = {}) =>
   api.post(`/api/dreams/${dreamId}/publish`, body);
 
+// Edit title/description. `regenerateImage: true` makes a new AI visual and
+// costs the same as generating one in the composer.
+export const updateDream = (dreamId, body) =>
+  api.put(`/api/dreams/${dreamId}`, body);
+
+export const deleteComment = (commentId) =>
+  api.delete(`/api/posts/comments/${commentId}`);
+
 export const likeDream = (dreamId) =>
   api.post(`/api/dreams/${dreamId}/like`);
 

@@ -488,6 +488,101 @@ router.post('/:id/publish', authenticateToken, param('id').isUUID(),
   }
 );
 
+// ── PUT /api/dreams/:id — edit your own dream ────────────────────────────────
+// Title and description are editable by the author. The AI visual can also be
+// regenerated, and it costs exactly what generating one in the composer costs —
+// same price lookup, same debit, same refund-on-failure, same image moderation.
+// Editing must not become a cheaper back door to a generation.
+router.put('/:id', authenticateToken, param('id').isUUID(),
+  [
+    body('title').optional().trim().isLength({ min: 1, max: 100 }),
+    body('body').optional().trim().isLength({ max: 10000 }),
+    body('regenerateImage').optional().isBoolean(),
+  ],
+  async (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ error: 'Invalid input' });
+    try {
+      const owned = (await pool.query(
+        'SELECT user_id, title, transcript, is_public, image_url, symbols FROM dreams WHERE id = $1',
+        [req.params.id]
+      )).rows[0];
+      if (!owned) return res.status(404).json({ error: 'Dream not found' });
+      if (owned.user_id !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
+
+      const editsText = req.body.title !== undefined || req.body.body !== undefined;
+      const regenerate = req.body.regenerateImage === true || req.body.regenerateImage === 'true';
+      if (!editsText && !regenerate) return res.status(400).json({ error: 'Nothing to update' });
+
+      const title = req.body.title !== undefined ? req.body.title : owned.title;
+      const transcript = req.body.body !== undefined ? req.body.body : owned.transcript;
+
+      // An edit to a public dream passes the same safety check the composer
+      // applies — otherwise editing is a way to publish anything after approval.
+      if (owned.is_public && editsText) {
+        const mod = await isTextSafe(`${title}\n${transcript || ''}`);
+        if (!mod.safe) return res.status(403).json({ error: 'That edit can’t be published — it was held for review.' });
+      }
+
+      let imageUrl = owned.image_url;
+      if (regenerate) {
+        const action = 'image';
+        const jobId = crypto.randomUUID();
+        let coinJob = null;
+        try {
+          const spent = await spendCoins({
+            userId: req.user.id, action, txType: 'spend_generation',
+            referenceId: jobId, metadata: { kind: 'image', regenerate: true },
+          });
+          coinJob = { jobId, cost: spent.cost };
+        } catch (e) {
+          if (e instanceof CoinError && e.code === 'INSUFFICIENT') {
+            return res.status(402).json({ error: 'Not enough coins to regenerate the visual.', needed: await getPrice(action), action });
+          }
+          if (e instanceof CoinError) return res.status(503).json({ error: 'AI generation is temporarily unavailable.' });
+          throw e;
+        }
+        try {
+          const analysis = await analyzeDream(transcript || title).catch(() => ({}));
+          const buffers = await generateDreamImage({ ...analysis, transcript: transcript || title });
+          const mod = buffers[0] ? await isImageSafe(buffers[0]) : { safe: true };
+          if (!mod.safe) throw new Error('image failed moderation');
+          const uploaded = await uploadImages(buffers);
+          if (!uploaded[0]?.url) throw new Error('no image produced');
+          imageUrl = uploaded[0].url;
+        } catch (_) {
+          // Nothing was produced — put the user back exactly where they started.
+          await refund({
+            userId: req.user.id, amount: coinJob.cost, referenceId: coinJob.jobId,
+            metadata: { reason: 'regenerate_failed' },
+          }).catch(() => {});
+          return res.status(502).json({ error: 'Could not regenerate the visual — your coins were refunded.' });
+        }
+      }
+
+      const { rows } = await pool.query(
+        `UPDATE dreams SET title = $2, transcript = $3, image_url = $4
+          WHERE id = $1 AND user_id = $5
+          RETURNING id, title, transcript, image_url, symbols, themes, mood, is_public`,
+        [req.params.id, title, transcript, imageUrl, req.user.id]
+      );
+      const d = rows[0];
+
+      // The text changed, so the embedding behind feed ranking and matching is
+      // stale. Re-embed, then re-match (background — the response doesn't wait).
+      if (editsText) {
+        (async () => {
+          const vec = await embedText(dreamEmbeddingText(d));
+          if (vec) await pool.query('UPDATE dreams SET embedding = $1::vector WHERE id = $2', [toVectorLiteral(vec), d.id]);
+          if (d.is_public) await runDreamMatching(d.id, d.symbols);
+        })().catch(() => {});
+      }
+
+      res.json({ dream: { id: d.id, title: d.title, body: d.transcript, image_url: d.image_url } });
+    } catch (err) { next(err); }
+  }
+);
+
 router.delete(
   '/:id',
   authenticateToken,

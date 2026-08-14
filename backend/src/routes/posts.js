@@ -534,4 +534,34 @@ router.post('/:id/comments', authenticateToken,
   }
 );
 
+// ── DELETE /api/posts/comments/:id — remove a comment ────────────────────────
+// The comment's author can delete it, and so can the owner of the dream it sits
+// on (your dream, your thread). Replies cascade via comments.parent_comment_id,
+// so the count is recomputed rather than decremented — deleting a thread of
+// four would otherwise leave comment_count three too high forever.
+router.delete('/comments/:id', authenticateToken, param('id').isUUID(), async (req, res, next) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ error: 'Invalid comment id' });
+  try {
+    const c = (await pool.query(
+      `SELECT c.id, c.user_id, c.dream_id, d.user_id AS dream_owner
+         FROM comments c JOIN dreams d ON d.id = c.dream_id
+        WHERE c.id = $1`,
+      [req.params.id]
+    )).rows[0];
+    if (!c) return res.status(404).json({ error: 'Comment not found' });
+    if (c.user_id !== req.user.id && c.dream_owner !== req.user.id) {
+      return res.status(403).json({ error: 'You can only delete your own comments.' });
+    }
+
+    await pool.query('DELETE FROM comments WHERE id = $1', [req.params.id]);
+    const { rows } = await pool.query(
+      `UPDATE dreams SET comment_count = (SELECT COUNT(*) FROM comments WHERE dream_id = $1)
+        WHERE id = $1 RETURNING comment_count`,
+      [c.dream_id]
+    );
+    res.json({ deleted: true, commentCount: rows[0]?.comment_count ?? 0 });
+  } catch (err) { next(err); }
+});
+
 module.exports = router;

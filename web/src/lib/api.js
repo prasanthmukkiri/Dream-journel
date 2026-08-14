@@ -110,6 +110,7 @@ export const api = {
   post: (id) => request(`/api/posts/${id}`),
   comments: (id) => request(`/api/posts/${id}/comments`),
   addComment: (id, body, { anonymous = false, parentCommentId = null } = {}) => request(`/api/posts/${id}/comments`, { method: 'POST', body: { body, anonymous, ...(parentCommentId ? { parentCommentId } : {}) } }),
+  deleteComment: (commentId) => request(`/api/posts/comments/${commentId}`, { method: 'DELETE' }),
   recordShare: (id) => request(`/api/posts/${id}/share`, { method: 'POST' }),
   vote: (targetId, targetType, value) => request('/api/posts/vote', { method: 'POST', body: { targetId, targetType, value } }),
   reportDream: (id, reason) => request(`/api/dreams/${id}/report`, { method: 'POST', body: { reason } }),
@@ -121,6 +122,8 @@ export const api = {
   createDream: (payload) => request('/api/posts', { method: 'POST', body: payload }),
   // Publish a private draft to the public feed (after the review step)
   publishDream: (id, body = {}) => request(`/api/dreams/${id}/publish`, { method: 'POST', body }),
+  // Edit title/description; regenerateImage costs the same as a composer generation.
+  updateDream: (id, body) => request(`/api/dreams/${id}`, { method: 'PUT', body }),
   aiStatus: () => request('/api/coins/ai-status'),
   // Coins / Razorpay
   coinPacks: () => request('/api/coins/packs'),
