@@ -63,7 +63,7 @@ export default function WorldMapScreen({ navigation }) {
     <View style={s.container}>
       <View style={s.livePill} pointerEvents="none">
         <View style={s.liveDot} />
-        <Text style={s.liveText}>LIVE · {dreamCount} dream{dreamCount === 1 ? '' : 's'} · 7d</Text>
+        <Text style={s.liveText}>LIVE · {dreamCount} dream{dreamCount === 1 ? '' : 's'} · 48h</Text>
       </View>
 
       {!webReady && (

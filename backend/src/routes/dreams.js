@@ -325,7 +325,7 @@ router.get('/foryou', authenticateToken, async (req, res, next) => {
 router.get('/map', optionalAuth, async (req, res, next) => {
   try {
     const uid = req.user?.id || null;
-    // Dots: public, located, non-anonymous dreams from the last 7 days.
+    // Dots: public, located, non-anonymous dreams from the last 48 hours.
     const points = await pool.query(
       `SELECT d.id, d.lat, d.lng, d.mood, d.title, (d.emotions)[1] AS emotion, u.username,
               (d.user_id = $1) AS mine
@@ -333,7 +333,7 @@ router.get('/map', optionalAuth, async (req, res, next) => {
        WHERE d.is_public = true AND d.lat IS NOT NULL
          AND d.is_anonymous = false
          AND u.public_profile = true
-         AND d.created_at > NOW() - INTERVAL '7 days'
+         AND d.created_at > NOW() - INTERVAL '48 hours'
        ORDER BY d.created_at DESC
        LIMIT 1000`,
       [uid]
@@ -343,8 +343,8 @@ router.get('/map', optionalAuth, async (req, res, next) => {
     // accepted connections.
     const [matchArcs, connArcs] = await Promise.all([
       pool.query(
-        // A connection lasts a week, just like the dots: both dreams must be
-        // within the same 7-day window, so an arc fades out when its dreams do
+        // An arc lasts 48 hours, just like the dots: both dreams must be within
+        // the same 48-hour window, so an arc fades out when its dreams do
         // instead of lingering on the map forever.
         `SELECT da.lat AS s_lat, da.lng AS s_lng, db.lat AS e_lat, db.lng AS e_lng
          FROM dream_matches dm
@@ -353,13 +353,13 @@ router.get('/map', optionalAuth, async (req, res, next) => {
          WHERE da.lat IS NOT NULL AND db.lat IS NOT NULL
            AND da.is_public = true AND db.is_public = true
            AND da.is_anonymous = false AND db.is_anonymous = false
-           AND da.created_at > NOW() - INTERVAL '7 days'
-           AND db.created_at > NOW() - INTERVAL '7 days'
+           AND da.created_at > NOW() - INTERVAL '48 hours'
+           AND db.created_at > NOW() - INTERVAL '48 hours'
          ORDER BY dm.similarity_score DESC
          LIMIT 300`
       ).catch(() => ({ rows: [] })),
       pool.query(
-        // Same 7-day window — the connection relationship persists (chat etc.),
+        // Same 48-hour window — the connection relationship persists (chat etc.),
         // but its map arc only shows while both dreams are recent, so no line
         // lingers over dots that have already aged off the map.
         `SELECT da.lat AS s_lat, da.lng AS s_lng, db.lat AS e_lat, db.lng AS e_lng
@@ -368,8 +368,8 @@ router.get('/map', optionalAuth, async (req, res, next) => {
          JOIN dreams db ON db.id = c.dream_b
          WHERE c.status = 'accepted' AND (c.user_a = $1 OR c.user_b = $1)
            AND da.lat IS NOT NULL AND db.lat IS NOT NULL
-           AND da.created_at > NOW() - INTERVAL '7 days'
-           AND db.created_at > NOW() - INTERVAL '7 days'`,
+           AND da.created_at > NOW() - INTERVAL '48 hours'
+           AND db.created_at > NOW() - INTERVAL '48 hours'`,
         [uid]
       ).catch(() => ({ rows: [] })),
     ]);

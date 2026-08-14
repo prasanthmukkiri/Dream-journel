@@ -94,7 +94,7 @@ export default function WorldMap() {
 
   return (
     <div className="dmap" ref={dmapRef}>
-      <div className="dmap-pill"><span className="dmap-live" /> LIVE · {count} dream{count === 1 ? '' : 's'} · {arcCount} match link{arcCount === 1 ? '' : 's'} · 7d</div>
+      <div className="dmap-pill"><span className="dmap-live" /> LIVE · {count} dream{count === 1 ? '' : 's'} · {arcCount} match link{arcCount === 1 ? '' : 's'} · 48h</div>
 
       <div className="dmap-controls">
         <button onClick={ctl('zoomIn')} title="Zoom in">＋</button>

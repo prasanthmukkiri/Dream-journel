@@ -180,7 +180,7 @@ const ARTICLES = [
     title: 'The Dream Map and controlling your pin',
     question_variants: ['what is the dream map', 'remove my dream from the map', 'map pin', 'dont show my location', 'opt out of map'],
     keywords: ['map', 'location', 'pin', 'globe', 'gps'],
-    answer: "The Dream Map shows public, named dreams as glowing dots near where they were posted. When you create a public dream you can toggle \"Pin on the Dream Map\" on or off. Anonymous and private dreams are never pinned. Pins (and the match arcs between them) fade off the map after 7 days.",
+    answer: "The Dream Map shows public, named dreams as glowing dots near where they were posted. When you create a public dream you can toggle \"Pin on the Dream Map\" on or off. Anonymous and private dreams are never pinned. Pins (and the match arcs between them) fade off the map after 48 hours.",
     action_label: 'Open the map', action_route: 'map',
   },
   {
