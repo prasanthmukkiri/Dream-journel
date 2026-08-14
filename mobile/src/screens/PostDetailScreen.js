@@ -10,7 +10,7 @@ import CommentThread from '../components/CommentThread';
 import { getPost, fetchComments, createComment, deleteDream, deleteComment, updateDream, getAiStatus } from '../services/api';
 import { colors } from '../utils/theme';
 import haptics from '../utils/haptics';
-import { emitPostDeleted } from '../utils/postEvents';
+import { emitPostDeleted, emitPostUpdated } from '../utils/postEvents';
 
 export default function PostDetailScreen({ route, navigation }) {
   const { postId, post: initialPost } = route.params || {};
@@ -123,6 +123,8 @@ export default function PostDetailScreen({ route, navigation }) {
     try {
       const { data } = await updateDream(postId, { title: t, body: eBody.trim(), regenerateImage: regen });
       setPost((p) => (p ? { ...p, title: data.dream.title, body: data.dream.body, image_url: data.dream.image_url } : p));
+      // Feed / profile / saved cache their own copy — push the edit to them.
+      emitPostUpdated({ id: postId, title: data.dream.title, body: data.dream.body, image_url: data.dream.image_url });
       setEditing(false); haptics.success();
     } catch (e) {
       const msg = e.response?.status === 402

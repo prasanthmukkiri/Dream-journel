@@ -7,7 +7,7 @@ import ErrorRetry from '../components/ErrorRetry';
 import { colors } from '../utils/theme';
 import haptics from '../utils/haptics';
 import { fetchSavedPosts } from '../services/api';
-import { onPostDeleted } from '../utils/postEvents';
+import { onPostDeleted, onPostUpdated } from '../utils/postEvents';
 import useCachedData from '../hooks/useCachedData';
 
 // The user's bookmarked posts. Uses the same PostCard as the feed.
@@ -23,6 +23,8 @@ export default function SavedScreen({ navigation }) {
   useEffect(() => navigation.addListener('focus', () => refresh()), [navigation, refresh]);
   // Drop a post if it's deleted anywhere.
   useEffect(() => onPostDeleted((id) => setData((p) => (p ? p.filter((x) => x.id !== id) : p))), [setData]);
+  // Apply an edit made elsewhere so a saved card doesn't keep the old title.
+  useEffect(() => onPostUpdated((patch) => setData((p) => (p ? p.map((x) => (x.id === patch.id ? { ...x, ...patch } : x)) : p))), [setData]);
 
   return (
     <View style={s.root}>

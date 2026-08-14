@@ -10,7 +10,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
 import { getProfile, getMyDreams, deleteDream, getUnreadCount, getWallet } from '../services/api';
-import { onPostDeleted, emitPostDeleted } from '../utils/postEvents';
+import { onPostDeleted, onPostUpdated, emitPostDeleted } from '../utils/postEvents';
 import Stars from '../components/Stars';
 import { Skeleton, JournalSkeleton } from '../components/Skeleton';
 import DreamCalendar from '../components/DreamCalendar';
@@ -82,6 +82,8 @@ export default function ProfileScreen({ navigation }) {
 
   // Keep the journal in sync when a post is deleted elsewhere (e.g. PostDetail).
   useEffect(() => onPostDeleted((id) => setData(prev => prev && { ...prev, dreams: prev.dreams.filter(d => d.id !== id) })), [setData]);
+  // …and when one is edited, so the journal shows the new title/visual.
+  useEffect(() => onPostUpdated((patch) => setData(prev => prev && { ...prev, dreams: prev.dreams.map(d => (d.id === patch.id ? { ...d, ...patch } : d)) })), [setData]);
 
   const handleDelete = useCallback((id) => {
     Alert.alert('Delete Dream', 'Permanently delete this dream and its images?', [

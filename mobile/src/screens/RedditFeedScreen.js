@@ -12,7 +12,7 @@ import Rise, { useFloat } from '../components/Rise';
 import { fetchFeed, getForYouFeed } from '../services/api';
 import { colors, fonts } from '../utils/theme';
 import haptics from '../utils/haptics';
-import { onPostDeleted } from '../utils/postEvents';
+import { onPostDeleted, onPostUpdated } from '../utils/postEvents';
 import useCachedData from '../hooks/useCachedData';
 
 // Two tabs only: Feed (personalized "For You", default) and Top (curated showcase).
@@ -73,6 +73,12 @@ export default function RedditFeedScreen({ navigation, route }) {
   useEffect(() => onPostDeleted((id) => {
     setData((prev) => prev && { ...prev, posts: prev.posts.filter((x) => x.id !== id) });
     setPinned((pp) => (pp && pp.id === id ? null : pp));
+  }), [setData]);
+
+  // Apply an edit made in PostDetail without refetching the whole feed.
+  useEffect(() => onPostUpdated((patch) => {
+    setData((prev) => prev && { ...prev, posts: prev.posts.map((x) => (x.id === patch.id ? { ...x, ...patch } : x)) });
+    setPinned((pp) => (pp && pp.id === patch.id ? { ...pp, ...patch } : pp));
   }), [setData]);
 
   // Pinned-on-top list (deduped so the feed copy doesn't show twice).
