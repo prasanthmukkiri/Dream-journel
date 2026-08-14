@@ -3,6 +3,7 @@ import { FileText, Image as ImageIcon, Globe2, Lock, VenetianMask, MapPin, Mic, 
 import { useNavigate } from 'react-router-dom';
 import { smartBack } from '../utils/smartBack';
 import { api } from '../lib/api';
+import { clearCache } from '../utils/dataCache';
 import { useAuth } from '../auth.jsx';
 
 const SR = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
@@ -92,6 +93,9 @@ export default function CreateDream() {
         if (loc) { payload.lat = loc.lat; payload.lng = loc.lng; }
       }
       await api.publishDream(result.id, payload);
+      // The feed is served from a 90s cache; drop it so the dream you just
+      // posted is waiting at the top instead of appearing a minute later.
+      clearCache('feed:foryou'); clearCache('feed:public');
       navigate(`/dream/${result.id}`);
     } catch (e) { setErr(e.message || 'Could not post your dream. Try again.'); setPosting(false); }
   };

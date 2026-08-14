@@ -230,6 +230,42 @@ async function backfill(userId, pool, excludeIds, blockedIds, limit) {
   return rows.map(shapePost);
 }
 
+// The viewer's own dreams from the last MINE_WINDOW_HOURS, newest first.
+//
+// Every other candidate source excludes the viewer (BASE carries
+// `d.user_id <> $1`), which is right for recommendations but meant a dream you
+// had just posted showed up in no feed you could reach — the Feed tab is For
+// You, and your own dream was filtered out of it. Posting should put your dream
+// in front of you first, so these get pinned to the top of the page.
+//
+// Unseen-only, and marked seen with the rest of the page, so a dream pins once
+// and doesn't reappear as you scroll on.
+const MINE_WINDOW_HOURS = 24;
+const MINE_MAX = 3;
+
+async function ownFresh(userId, pool) {
+  const { rows } = await pool.query(
+    `SELECT d.id, d.user_id, d.title, d.transcript, d.image_url, d.video_url,
+            d.score, d.comment_count, d.created_at, d.is_anonymous,
+            d.mood, d.symbols, COALESCE(d.dreamt_count, 0) AS dreamt_count,
+            u.username, u.avatar_url,
+            COALESCE(v.value, 0) AS my_vote,
+            (sp.user_id IS NOT NULL) AS my_save
+       FROM dreams d
+       JOIN users u ON u.id = d.user_id
+       LEFT JOIN votes v ON v.target_id = d.id AND v.target_type = 'post' AND v.user_id = $1
+       LEFT JOIN saved_posts sp ON sp.dream_id = d.id AND sp.user_id = $1
+      WHERE d.user_id = $1
+        AND d.is_public = true
+        AND d.created_at > NOW() - ($2 || ' hours')::interval
+        AND NOT EXISTS (SELECT 1 FROM dream_impressions di WHERE di.user_id = $1 AND di.dream_id = d.id)
+      ORDER BY d.created_at DESC
+      LIMIT $3`,
+    [userId, String(MINE_WINDOW_HOURS), MINE_MAX]
+  ).catch(() => ({ rows: [] })); // never let this break the feed
+  return rows.map(shapePost);
+}
+
 // ── Entry point ─────────────────────────────────────────────────────────────
 async function buildForYouPage(userId, pool) {
   const viewer = await loadViewer(userId, pool);
@@ -259,20 +295,26 @@ async function buildForYouPage(userId, pool) {
   }
 
   const pageSize = feedConfig.forYou.pageSize;
-  const page = ranked.slice(0, pageSize);
+
+  // Your own fresh dreams ride at the top; recommendations fill the rest.
+  const mine = await ownFresh(userId, pool);
+  const mineIds = mine.map(p => p.id);
+
+  const page = ranked.slice(0, Math.max(0, pageSize - mine.length));
   const ids = page.map(d => d.id);
 
-  try { await markSeen(userId, ids, pool); }
+  try { await markSeen(userId, [...mineIds, ...ids], pool); }
   catch (err) { logger.warn('markSeen failed', { error: err.message }); }
 
   // Shape through the shared normalizer so For You cards are byte-identical to
   // the Hot/New/Top feed (anonymity rules, media, votes, mood, symbols).
-  let posts = page.map(shapePost);
+  // `mine` is already shaped; BASE excludes the viewer, so the two can't overlap.
+  let posts = [...mine, ...page.map(shapePost)];
 
   // If this cycle's tail is short, top up the page with recent public dreams so
   // every page arrives full.
   if (posts.length < pageSize) {
-    const fill = await backfill(userId, pool, ids, blockedIds, pageSize - posts.length);
+    const fill = await backfill(userId, pool, [...mineIds, ...ids], blockedIds, pageSize - posts.length);
     if (fill.length) posts = posts.concat(fill);
   }
 

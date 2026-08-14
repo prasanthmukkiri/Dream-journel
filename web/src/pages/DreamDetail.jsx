@@ -3,6 +3,7 @@ import { MessageCircle, Share2, Moon, ChevronUp, ChevronDown, Lock, Globe2, Vene
 import { useParams, useNavigate } from 'react-router-dom';
 import { smartBack } from '../utils/smartBack';
 import { api } from '../lib/api';
+import { clearCache } from '../utils/dataCache';
 import { useAuth } from '../auth.jsx';
 import { promptJoin } from '../utils/joinPrompt';
 import { timeAgo } from '../components/JournalCard.jsx';
@@ -157,7 +158,12 @@ export default function DreamDetail() {
   };
 
   const publish = async () => {
-    try { await api.publishDream(id); setPost((p) => ({ ...p, is_public: true })); showToast('Published to the feed 🌐'); }
+    try {
+      await api.publishDream(id);
+      setPost((p) => ({ ...p, is_public: true }));
+      clearCache('feed:foryou'); clearCache('feed:public'); // so it's in the feed on the way back
+      showToast('Published to the feed 🌐');
+    }
     catch (e) { showToast(e.message || 'Could not publish'); }
   };
 
