@@ -316,14 +316,14 @@ router.post('/', authenticateToken, postCreateLimiter, aiGenerateLimiter,
         pool.query(`INSERT INTO reports (reporter_id, dream_id, reported_user_id, reason) VALUES ($1,$2,$1,$3)`,
           [req.user.id, dream.id, reason]).catch(() => {});
       }
-      // Dream matching: find public dreams that share ≥2 symbols (background).
-      if (isPublic && Array.isArray(dream.symbols) && dream.symbols.length >= 2) {
-        runDreamMatching(dream.id, dream.symbols).catch(() => {});
-      }
-      // Embed for feed ranking / matching (background, degrades quietly)
+      // Embed for feed ranking + matching, THEN match (background, degrades
+      // quietly). Order matters: matching is semantic — it compares embeddings —
+      // so running it first would find no vector and quietly fall back to
+      // symbol overlap. The response doesn't wait for either.
       (async () => {
         const vec = await embedText(dreamEmbeddingText(dream));
         if (vec) await pool.query('UPDATE dreams SET embedding = $1::vector WHERE id = $2', [toVectorLiteral(vec), dream.id]);
+        if (isPublic) await runDreamMatching(dream.id, dream.symbols);
       })().catch(() => {});
 
       res.status(201).json({ post: shapePost({ ...dream, username: req.user.username, my_vote: 0 }), moderated: !moderation.safe || !imageModeration.safe });

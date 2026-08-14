@@ -29,7 +29,9 @@ const AVATAR_GRADIENTS = [
 
 // Highlight shared keywords in "also dreamt of X · Y"
 const HighlightedKeywords = ({ symbols = [] }) => {
-  if (!symbols.length) return <Text style={kw.base}>No shared symbols</Text>;
+  // Matches are found by meaning, so a strong one often shares no symbols at
+  // all. "No shared symbols" read like a failure — say what actually happened.
+  if (!symbols.length) return <Text style={kw.base}>a dream a lot like yours</Text>;
   return (
     <Text style={kw.base}>
       also dreamt of{' '}

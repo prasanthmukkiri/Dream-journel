@@ -480,8 +480,9 @@ router.post('/:id/publish', authenticateToken, param('id').isUUID(),
         'UPDATE dreams SET is_public = true, is_anonymous = $2, lat = $3, lng = $4 WHERE id = $1 AND user_id = $5',
         [req.params.id, anon, lat, lng, req.user.id]
       );
-      // Symbol matching only runs once a dream is public.
-      if (Array.isArray(d.symbols) && d.symbols.length >= 2) runDreamMatching(req.params.id, d.symbols).catch(() => {});
+      // Matching only runs once a dream is public. No symbol minimum — matching
+      // is semantic now, so a dream with few (or no) symbols can still match.
+      runDreamMatching(req.params.id, d.symbols).catch(() => {});
       res.json({ published: true, id: req.params.id });
     } catch (err) { next(err); }
   }

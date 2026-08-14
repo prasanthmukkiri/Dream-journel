@@ -64,11 +64,15 @@ export default function Matches() {
                       <div className="msg-preview">matched {timeAgo(m.matched_at)}</div>
                     </div>
                   </div>
+                  {/* Matches are found by meaning, so a strong one often shares
+                      no symbols at all — say what happened rather than nothing. */}
                   {Array.isArray(m.matched_symbols) && m.matched_symbols.length ? (
                     <div className="match-symbols">
                       {m.matched_symbols.slice(0, 5).map((s, i) => <span key={i} className="match-sym">{s}</span>)}
                     </div>
-                  ) : null}
+                  ) : (
+                    <div className="msg-preview" style={{ marginBottom: 10 }}>a dream a lot like yours</div>
+                  )}
                   <button className="btn btn-primary btn-block" onClick={() => message(m)}><MessageCircle size={14} style={{ verticalAlign: -2, marginRight: 6 }} /> Message {m.matched_username}</button>
                 </div>
               </div>
