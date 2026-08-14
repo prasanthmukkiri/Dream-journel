@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FileText, Image as ImageIcon, Clapperboard, Globe2, Lock, VenetianMask, MapPin, Mic, CheckCircle2, Circle } from 'lucide-react';
+import { FileText, Image as ImageIcon, Globe2, Lock, VenetianMask, MapPin, Mic, CheckCircle2, Circle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { smartBack } from '../utils/smartBack';
 import { api } from '../lib/api';
@@ -12,12 +12,12 @@ export default function CreateDream() {
   const { setUser } = useAuth();
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
-  const [visual, setVisual] = useState('image'); // none | image | video
+  const [visual, setVisual] = useState('image'); // none | image
   const [visibility, setVisibility] = useState('public'); // public | anonymous | private
   const isPublic = visibility !== 'private';
   const anonymous = visibility === 'anonymous';
   const [onMap, setOnMap] = useState(true); // pin this dream on the Dream Map
-  const [ai, setAi] = useState(null); // { image:{cost,freeRemaining}, video:{cost} }
+  const [ai, setAi] = useState(null); // { image:{cost,freeRemaining} }
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [needCoins, setNeedCoins] = useState(null);
@@ -27,16 +27,6 @@ export default function CreateDream() {
   const recogRef = useRef(null);
 
   useEffect(() => { api.aiStatus().then(setAi).catch(() => {}); }, []);
-
-  // Poll for the AI video (renders server-side after the image) and swap it in.
-  useEffect(() => {
-    if (!result || result.video_url || visual !== 'video') return;
-    const iv = setInterval(async () => {
-      try { const d = await api.post(result.id); if (d.post?.video_url) { setResult((r) => ({ ...r, video_url: d.post.video_url })); } } catch { /* keep polling */ }
-    }, 5000);
-    const stop = setTimeout(() => clearInterval(iv), 90000);
-    return () => { clearInterval(iv); clearTimeout(stop); };
-  }, [result, visual]);
 
   const toggleVoice = () => {
     if (!SR) return;
@@ -57,7 +47,6 @@ export default function CreateDream() {
     if (!ai) return '';
     if (kind === 'none') return 'Free';
     if (kind === 'image') return ai.image?.freeRemaining > 0 ? `Free today · ${ai.image.freeRemaining} left` : `${ai.image?.cost || 0} coins`;
-    if (kind === 'video') return `${ai.video?.cost || 0} coins`;
     return '';
   };
 
@@ -70,8 +59,7 @@ export default function CreateDream() {
       const r = await api.createDream({
         title: title.trim(),
         body: body.trim(),
-        withImage: visual === 'image' || visual === 'video',
-        withVideo: visual === 'video',
+        withImage: visual === 'image',
         isPublic: false,   // draft — nothing goes public until they hit Post
         anonymous: false,
       });
@@ -120,12 +108,9 @@ export default function CreateDream() {
       <div className="create">
         <div className="cd-reveal">
           <div className="cd-reveal-badge">✨ Your dream is ready — review it</div>
-          {(result.video_url || result.image_url) ? (
+          {result.image_url ? (
             <div className="cd-reveal-media">
-              {result.video_url
-                ? <video src={result.video_url} autoPlay loop muted playsInline />
-                : <img src={result.image_url} alt={result.title} />}
-              {visual === 'video' && !result.video_url ? <div className="cd-reveal-vidnote"><span className="spinner" style={{ width: 16, height: 16 }} /> Your video is rendering — it’ll appear here shortly.</div> : null}
+              <img src={result.image_url} alt={result.title} />
             </div>
           ) : null}
           <h2 className="cd-reveal-title">{result.title}</h2>
@@ -160,7 +145,7 @@ export default function CreateDream() {
         <div className="cd-generating">
           <div className="cd-orb" />
           <h2>{visual === 'none' ? 'Creating your dream…' : 'Bringing your dream to life…'}</h2>
-          <p className="dim">{visual === 'video' ? 'Generating your AI image + video. This can take up to a minute.' : visual === 'image' ? 'Generating your AI visual — just a few seconds.' : 'Almost there.'}</p>
+          <p className="dim">{visual === 'image' ? 'Generating your AI visual — just a few seconds.' : 'Almost there.'}</p>
         </div>
       </div>
     );
@@ -185,7 +170,7 @@ export default function CreateDream() {
 
       <label className="label">AI visual</label>
       <div className="cd-visuals">
-        {[['none', FileText, 'Text only'], ['image', ImageIcon, 'AI Image'], ['video', Clapperboard, 'Image + Video']].map(([k, Ico, lbl]) => (
+        {[['none', FileText, 'Text only'], ['image', ImageIcon, 'AI Image']].map(([k, Ico, lbl]) => (
           <button key={k} className={'cd-visual' + (visual === k ? ' on' : '')} onClick={() => setVisual(k)}>
             <span className="cd-visual-ico"><Ico size={22} strokeWidth={1.9} /></span>
             <span className="cd-visual-lbl">{lbl}</span>

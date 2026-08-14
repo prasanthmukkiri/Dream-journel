@@ -9,7 +9,6 @@ const { transcribeAudio, analyzeDream, generateDreamImage } = require('../servic
 const { uploadAudio, uploadImages } = require('../services/cloudinaryService');
 const { purgeDream } = require('../services/purgeService');
 const { runDreamMatching } = require('../services/matchingService');
-const { generateDreamVideo } = require('../services/videoService');
 const { spendCoins, refund, getPrice, CoinError } = require('../services/coinService');
 const crypto = require('crypto');
 const { embedText, dreamEmbeddingText, toVectorLiteral } = require('../services/embeddingService');
@@ -80,12 +79,12 @@ router.post(
       const [analysis, moderation] = await Promise.all([analyzeDream(transcript), isTextSafe(transcript)]);
       const effectivePublic = isPublic && moderation.safe;
 
-      // Coins pay for AI generation (this path always renders image + video → video price).
-      const coinAction = 'spend_generation_video';
+      // Coins pay for AI generation (image only — video generation was removed).
+      const coinAction = 'spend_generation_image';
       const coinJobId = crypto.randomUUID();
       try {
         await spendCoins({ userId: req.user.id, action: coinAction, txType: 'spend_generation',
-          referenceId: coinJobId, metadata: { kind: 'video', legacy: true } });
+          referenceId: coinJobId, metadata: { kind: 'image', legacy: true } });
       } catch (e) {
         if (e instanceof CoinError && e.code === 'INSUFFICIENT') {
           const cost = await getPrice(coinAction);
@@ -175,16 +174,6 @@ router.post(
           .catch((e) => logger.warn('Dream location skipped', { error: e.message }));
       }
 
-      // Generate video in background — doesn't block the response
-      generateDreamVideo(dream.id, imageUrl, pool).catch(async () => {
-        // Video failed but image delivered — refund the video premium.
-        try {
-          const img = await getPrice('spend_generation_image');
-          const vid = await getPrice('spend_generation_video');
-          const premium = Math.max(0, (vid || 0) - (img || 0));
-          if (premium > 0) await refund({ userId: req.user.id, amount: premium, referenceId: coinJobId, metadata: { reason: 'video_failed_partial_refund' } });
-        } catch (_) {}
-      });
 
       // Embed the dream → taste vector → ≥90% connection check (background).
       // Degrades quietly if GEMINI_API_KEY / pgvector columns aren't ready.

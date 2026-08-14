@@ -10,7 +10,7 @@ import { Video, ResizeMode } from 'expo-av';
 import Animated, {
   useSharedValue, useAnimatedStyle, withRepeat, withTiming, withSequence, Easing,
 } from 'react-native-reanimated';
-import { getMatches, getDream, likeDream, publishDream, deleteDream } from '../services/api';
+import { getMatches, likeDream, publishDream, deleteDream } from '../services/api';
 import { colors, spacing, fontSize, borderRadius, fonts } from '../utils/theme';
 import haptics from '../utils/haptics';
 
@@ -32,25 +32,10 @@ export default function DreamResultScreen({ route, navigation }) {
   const [posted, setPosted] = useState(dream.is_public || false);
   const [posting, setPosting] = useState(false);
   const [discarding, setDiscarding] = useState(false);
-  const [videoUrl, setVideoUrl] = useState(dream.video_url || null);
+  // Video generation was removed; only legacy dreams may still carry a video_url.
+  const videoUrl = dream.video_url || null;
 
   const isVoice = !!dream.audio_duration;
-
-  // The dream video renders in the background server-side (Stability SVD).
-  // Poll for it and swap the still image → playing film once it's ready.
-  useEffect(() => {
-    if (videoUrl || !dream.id) return;
-    let tries = 0;
-    const iv = setInterval(async () => {
-      tries++;
-      try {
-        const { data } = await getDream(dream.id);
-        if (data?.dream?.video_url) { setVideoUrl(data.dream.video_url); clearInterval(iv); }
-      } catch (_) {}
-      if (tries >= 24) clearInterval(iv); // ~3 min @ 8s
-    }, 8000);
-    return () => clearInterval(iv);
-  }, [videoUrl, dream.id]);
 
   // ── "Dream film": slow Ken-Burns drift on the visual + a soft shimmer ──
   const kb = useSharedValue(0);

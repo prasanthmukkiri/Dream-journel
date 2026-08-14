@@ -10,7 +10,6 @@ const pool = require('../config/database');
 const { authenticateToken, optionalAuth } = require('../middleware/auth');
 const { analyzeDream, generateDreamImage } = require('../services/aiService');
 const { uploadImages } = require('../services/cloudinaryService');
-const { generateDreamVideo } = require('../services/videoService');
 const { embedText, dreamEmbeddingText, toVectorLiteral } = require('../services/embeddingService');
 const { getBlockedIds } = require('../services/moderation');
 const { isTextSafe, isImageSafe } = require('../services/moderationAI');
@@ -179,7 +178,7 @@ router.post('/', authenticateToken, postCreateLimiter, aiGenerateLimiter,
       const bodyText = (req.body.body || '').trim();
       const truthy = (v) => v === true || v === 'true';
       const legacy = truthy(req.body.withMedia);
-      const withVideo = legacy || truthy(req.body.withVideo);
+      const withVideo = false; // video generation removed — dreams are image-only now
       // A video needs a poster image, so video implies image.
       const withImage = withVideo || legacy || truthy(req.body.withImage);
       const withMedia = withImage; // any AI visual triggers the generation path
@@ -317,16 +316,6 @@ router.post('/', authenticateToken, postCreateLimiter, aiGenerateLimiter,
         pool.query(`INSERT INTO reports (reporter_id, dream_id, reported_user_id, reason) VALUES ($1,$2,$1,$3)`,
           [req.user.id, dream.id, reason]).catch(() => {});
       }
-      if (withVideo && imageUrl) generateDreamVideo(dream.id, imageUrl, pool).catch(async () => {
-        // Video failed but the user got the image — refund the video premium
-        // (what was ACTUALLY debited minus the image cost they effectively used).
-        try {
-          const img = await getPrice('spend_generation_image');
-          const paid = coinJob?.cost || (await getPrice('spend_generation_video')) || 0;
-          const premium = Math.max(0, paid - (img || 0));
-          if (premium > 0) await refund({ userId: req.user.id, amount: premium, referenceId: coinJob?.jobId, metadata: { reason: 'video_failed_partial_refund' } });
-        } catch (_) {}
-      });
       // Dream matching: find public dreams that share ≥2 symbols (background).
       if (isPublic && Array.isArray(dream.symbols) && dream.symbols.length >= 2) {
         runDreamMatching(dream.id, dream.symbols).catch(() => {});

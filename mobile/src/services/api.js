@@ -167,8 +167,8 @@ export const getDream = (dreamId) =>
 export const fetchFeed = (sort = 'hot', cursor = 0) =>
   api.get(`/api/posts?sort=${sort}&cursor=${cursor ?? 0}`);
 export const getPost = (id) => api.get(`/api/posts/${id}`);
-export const createPost = ({ title, body, withImage = false, withVideo = false, isPublic = true, anonymous = false, lat = null, lng = null }) =>
-  api.post('/api/posts', { title, body, withImage, withVideo, isPublic, anonymous, lat, lng }, { timeout: (withImage || withVideo) ? 120000 : 30000 });
+export const createPost = ({ title, body, withImage = false, isPublic = true, anonymous = false, lat = null, lng = null }) =>
+  api.post('/api/posts', { title, body, withImage, isPublic, anonymous, lat, lng }, { timeout: withImage ? 120000 : 30000 });
 export const transcribeDream = (audio, mimeType) =>
   api.post('/api/dreams/transcribe', { audio, ...(mimeType ? { mimeType } : {}) }, { timeout: 60000 });
 export const vote = (targetId, targetType, value) =>

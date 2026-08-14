@@ -14,29 +14,25 @@ export default function CreatePostScreen({ navigation, route }) {
   const [title, setTitle] = useState('');
   const [body, setBody] = useState(route.params?.body || '');
   const [withImage, setWithImage] = useState(false);
-  const [withVideo, setWithVideo] = useState(false);
   const [visibility, setVisibility] = useState('public'); // 'public' | 'anonymous' | 'private'
   const [onMap, setOnMap] = useState(true); // pin on the Dream Map (public + named only)
   const isPublic = visibility !== 'private';
   const anonymous = visibility === 'anonymous';
   const [busy, setBusy] = useState(false);
   const [me, setMe] = useState(null);
-  const [ai, setAi] = useState(null); // { image:{cost,freeRemaining}, video:{cost} }
+  const [ai, setAi] = useState(null); // { image:{cost,freeRemaining} }
   const fromVoice = route.params?.fromVoice;
 
   useEffect(() => { AsyncStorage.getItem('user').then((r) => r && setMe(JSON.parse(r))); }, []);
   useEffect(() => { getAiStatus().then((r) => setAi(r.data)).catch(() => {}); }, []);
   const canPost = title.trim().length > 0 && !busy;
 
-  // Either / or: pick Image, OR Video, OR neither. Tapping one clears the other.
-  const toggleImage = () => { haptics.select(); setWithVideo(false); setWithImage((v) => !v); };
-  const toggleVideo = () => { haptics.select(); setWithImage(false); setWithVideo((v) => !v); };
+  const toggleImage = () => { haptics.select(); setWithImage((v) => !v); };
 
   const imgFree = (ai?.image?.freeRemaining ?? 0) > 0;
   const imgCost = ai?.image?.cost ?? 10;
-  const vidCost = ai?.video?.cost ?? 30;
   // What this generation will actually cost in coins (0 = covered by free quota)
-  const aiCost = withVideo ? vidCost : withImage ? (imgFree ? 0 : imgCost) : 0;
+  const aiCost = withImage ? (imgFree ? 0 : imgCost) : 0;
 
   const doSubmit = async () => {
     haptics.medium();
@@ -45,14 +41,14 @@ export default function CreatePostScreen({ navigation, route }) {
       // Generate privately first — the user reviews the AI result on the next
       // screen, then Posts (public/anonymous) or Discards. The Dream Map location
       // is captured at publish time, not here.
-      const { data } = await createPost({ title: title.trim(), body: body.trim(), withImage, withVideo, isPublic: false, anonymous: false, lat: null, lng: null });
+      const { data } = await createPost({ title: title.trim(), body: body.trim(), withImage, isPublic: false, anonymous: false, lat: null, lng: null });
       // Map the shaped post → the fields the review screen reads (it uses `transcript`).
       const dream = { ...data.post, transcript: data.post.body || data.post.transcript || '' };
       navigation.replace('DreamResult', { dream, visibility, onMap });
     } catch (e) {
       setBusy(false);
       if (e.response?.status === 402) {
-        Alert.alert('Not enough coins', `You need ${e.response.data?.needed ?? ''} coins to generate this AI ${withVideo ? 'video' : 'image'}.`, [
+        Alert.alert('Not enough coins', `You need ${e.response.data?.needed ?? ''} coins to generate this AI image.`, [
           { text: 'Cancel', style: 'cancel' },
           { text: 'Get coins', onPress: () => navigation.navigate('CoinStore') },
         ]);
@@ -65,8 +61,8 @@ export default function CreatePostScreen({ navigation, route }) {
   const submit = () => {
     if (!title.trim()) { Alert.alert('Add a title', 'Give your dream a title.'); return; }
     // Only confirm when it actually costs coins; free-quota generations just proceed.
-    if ((withImage || withVideo) && aiCost > 0) {
-      Alert.alert('Use coins?', `Generating an AI ${withVideo ? 'video' : 'image'} will use ${aiCost} coins.`, [
+    if (withImage && aiCost > 0) {
+      Alert.alert('Use coins?', `Generating an AI image will use ${aiCost} coins.`, [
         { text: 'Cancel', style: 'cancel' },
         { text: `Use ${aiCost} coins`, onPress: doSubmit },
       ]);
@@ -125,8 +121,8 @@ export default function CreatePostScreen({ navigation, route }) {
             value={body} onChangeText={setBody} maxLength={10000} multiline textAlignVertical="top"
           />
 
-          {/* Add AI visuals — image and/or video, user's choice */}
-          <Text style={s.sectionLabel}>ADD AI VISUALS (OPTIONAL)</Text>
+          {/* Add an AI image (optional) */}
+          <Text style={s.sectionLabel}>ADD AN AI IMAGE (OPTIONAL)</Text>
           <View style={s.aiRow}>
             <TouchableOpacity style={[s.aiCard, withImage && s.aiCardOn]} onPress={toggleImage} activeOpacity={0.9}>
               <LinearGradient colors={withImage ? ['#a855f7', '#ec4899'] : ['#2a2342', '#221b38']} style={s.aiIcon} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}>
@@ -136,19 +132,10 @@ export default function CreatePostScreen({ navigation, route }) {
               <Text style={s.aiSub}>{imgFree ? `🆓 Free · ${ai.image.freeRemaining} left today` : `🪙 ${imgCost} coins`}</Text>
               <Ionicons name={withImage ? 'checkmark-circle' : 'ellipse-outline'} size={20} color={withImage ? '#a855f7' : colors.muted} style={s.aiCheck} />
             </TouchableOpacity>
-
-            <TouchableOpacity style={[s.aiCard, withVideo && s.aiCardOnCyan]} onPress={toggleVideo} activeOpacity={0.9}>
-              <LinearGradient colors={withVideo ? ['#06b6d4', '#7c3aed'] : ['#2a2342', '#221b38']} style={s.aiIcon} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}>
-                <Ionicons name="videocam" size={20} color="#fff" />
-              </LinearGradient>
-              <Text style={[s.aiTitle, withVideo && { color: '#fff' }]}>AI Video</Text>
-              <Text style={s.aiSub}>{`🪙 ${vidCost} coins`}</Text>
-              <Ionicons name={withVideo ? 'checkmark-circle' : 'ellipse-outline'} size={20} color={withVideo ? '#22d3ee' : colors.muted} style={s.aiCheck} />
-            </TouchableOpacity>
           </View>
-          {(withImage || withVideo) && (
+          {withImage && (
             <Text style={s.previewNote}>
-              {withVideo ? 'An AI video' : 'An AI image'} will be generated from your dream — it appears on your post once ready.
+              An AI image will be generated from your dream — it appears on your post once ready.
             </Text>
           )}
 
