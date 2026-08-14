@@ -547,6 +547,9 @@ button.dd-pill:hover { border-color: var(--border-bright); color: #fff; }
 .dd-c-vote span { font-size: 12px; font-weight: 800; color: var(--text-dim); min-width: 14px; text-align: center; }
 .dd-c-link { background: none; border: none; color: var(--subtitle); font-size: 12px; font-weight: 700; padding: 0; }
 .dd-c-link:hover { color: var(--accent); }
+.dd-edit { display: flex; flex-direction: column; }
+.dd-edit .label { margin-top: 10px; }
+.dd-edit-actions { display: flex; gap: 8px; margin-top: 14px; }
 .dd-c-del { color: #f87171; }
 .dd-c-del:hover { color: #ef4444; }
 .dd-reply-box { display: flex; gap: 8px; margin-top: 10px; }

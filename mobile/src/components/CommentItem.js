@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, TextInput } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, TextInput, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import VoteControl from './VoteControl';
 import { colors } from '../utils/theme';
@@ -20,7 +20,7 @@ const colorFor = (name) => AV[[...String(name || '?')].reduce((a, c) => a + c.ch
 // Recursive threaded comment. `node` has .children (built by CommentThread).
 // `opId` = the post author's id, so their comments get an "OP" badge.
 // `onAuthorPress(username)` opens the commenter's profile (disabled for anonymous).
-export default function CommentItem({ node, depth = 0, onReply, opId, onAuthorPress }) {
+export default function CommentItem({ node, depth = 0, onReply, opId, onAuthorPress, onDelete, canDelete }) {
   const [collapsed, setCollapsed] = useState(false);
   const [replying, setReplying] = useState(false);
   const [text, setText] = useState('');
@@ -71,6 +71,19 @@ export default function CommentItem({ node, depth = 0, onReply, opId, onAuthorPr
                 <Ionicons name="arrow-undo-outline" size={14} color={colors.subtitle} />
                 <Text style={s.replyTxt}>Reply</Text>
               </TouchableOpacity>
+              {canDelete && canDelete(node) ? (
+                <TouchableOpacity style={s.reply} hitSlop={8} activeOpacity={0.7}
+                  onPress={() => {
+                    haptics.warning();
+                    Alert.alert('Delete comment?', 'This cannot be undone. Replies to it are removed too.', [
+                      { text: 'Cancel', style: 'cancel' },
+                      { text: 'Delete', style: 'destructive', onPress: () => onDelete(node.id) },
+                    ]);
+                  }}>
+                  <Ionicons name="trash-outline" size={14} color="#f87171" />
+                  <Text style={[s.replyTxt, { color: '#f87171' }]}>Delete</Text>
+                </TouchableOpacity>
+              ) : null}
             </View>
           </>
         )}
@@ -86,7 +99,7 @@ export default function CommentItem({ node, depth = 0, onReply, opId, onAuthorPr
       </View>
 
       {!collapsed && hasKids && node.children.map((ch) => (
-        <CommentItem key={ch.id} node={ch} depth={depth + 1} onReply={onReply} opId={opId} onAuthorPress={onAuthorPress} />
+        <CommentItem key={ch.id} node={ch} depth={depth + 1} onReply={onReply} opId={opId} onAuthorPress={onAuthorPress} onDelete={onDelete} canDelete={canDelete} />
       ))}
     </View>
   );

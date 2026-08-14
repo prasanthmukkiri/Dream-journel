@@ -1,13 +1,13 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TextInput, TouchableOpacity, ActivityIndicator,
-  KeyboardAvoidingView, Platform, StatusBar, Alert,
+  KeyboardAvoidingView, Platform, StatusBar, Alert, Modal,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import PostCard from '../components/PostCard';
 import CommentThread from '../components/CommentThread';
-import { getPost, fetchComments, createComment, deleteDream } from '../services/api';
+import { getPost, fetchComments, createComment, deleteDream, deleteComment, updateDream, getAiStatus } from '../services/api';
 import { colors } from '../utils/theme';
 import haptics from '../utils/haptics';
 import { emitPostDeleted } from '../utils/postEvents';
@@ -20,6 +20,13 @@ export default function PostDetailScreen({ route, navigation }) {
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [anon, setAnon] = useState(false); // comment anonymously
+  // Edit-dream sheet
+  const [editing, setEditing] = useState(false);
+  const [eTitle, setETitle] = useState('');
+  const [eBody, setEBody] = useState('');
+  const [regen, setRegen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [imgCost, setImgCost] = useState(null);
   const [me, setMe] = useState(null);
   const scrollRef = useRef(null);
 
@@ -52,6 +59,25 @@ export default function PostDetailScreen({ route, navigation }) {
     }
   }, [postId, me]);
 
+  // Delete your own comment; the dream's owner can delete any on their dream.
+  // Replies go with their parent, so they're dropped locally the same way.
+  const canDeleteComment = useCallback(
+    (c) => !!me && (c.user_id === me.id || post?.author_id === me.id),
+    [me, post]
+  );
+  const removeComment = useCallback(async (commentId) => {
+    const prev = comments;
+    setComments((cs) => cs.filter((c) => c.id !== commentId && c.parent_comment_id !== commentId));
+    try {
+      const { data } = await deleteComment(commentId);
+      setPost((p) => (p ? { ...p, comment_count: data.commentCount } : p));
+      haptics.success();
+    } catch (e) {
+      setComments(prev); // put it back — the delete didn't happen
+      Alert.alert('Could not delete', e.response?.data?.error || 'Please try again.');
+    }
+  }, [comments]);
+
   const submitTop = async () => {
     const t = input.trim();
     if (!t || sending) return;
@@ -82,6 +108,30 @@ export default function PostDetailScreen({ route, navigation }) {
     ]);
   };
 
+  // Edit your own dream: title + description, and optionally a fresh AI visual
+  // (charged exactly like a generation in the composer).
+  const startEdit = () => {
+    haptics.light();
+    setETitle(post?.title || ''); setEBody(post?.body || '');
+    setRegen(false); setEditing(true);
+    getAiStatus().then(({ data }) => setImgCost(data?.image?.cost ?? null)).catch(() => {});
+  };
+  const saveEdit = async () => {
+    const t = eTitle.trim();
+    if (!t) { Alert.alert('Add a title', 'Your dream needs a title.'); return; }
+    setSaving(true);
+    try {
+      const { data } = await updateDream(postId, { title: t, body: eBody.trim(), regenerateImage: regen });
+      setPost((p) => (p ? { ...p, title: data.dream.title, body: data.dream.body, image_url: data.dream.image_url } : p));
+      setEditing(false); haptics.success();
+    } catch (e) {
+      const msg = e.response?.status === 402
+        ? 'Not enough coins to regenerate the visual.'
+        : (e.response?.data?.error || 'Could not save your changes.');
+      Alert.alert('Could not save', msg);
+    } finally { setSaving(false); }
+  };
+
   return (
     <View style={s.root}>
       <StatusBar barStyle="light-content" />
@@ -89,13 +139,55 @@ export default function PostDetailScreen({ route, navigation }) {
         <TouchableOpacity onPress={() => navigation.goBack()} style={s.iconBtn}><Ionicons name="arrow-back" size={24} color="#fff" /></TouchableOpacity>
         <Text style={s.headerTitle} numberOfLines={1}>{post?.comment_count || 0} comments</Text>
         {isOwner ? (
-          <TouchableOpacity onPress={confirmDelete} style={s.iconBtn} activeOpacity={0.8}>
-            <Ionicons name="trash-outline" size={22} color="#f87171" />
-          </TouchableOpacity>
+          <View style={{ flexDirection: 'row' }}>
+            <TouchableOpacity onPress={startEdit} style={s.iconBtn} activeOpacity={0.8}>
+              <Ionicons name="create-outline" size={22} color="#fff" />
+            </TouchableOpacity>
+            <TouchableOpacity onPress={confirmDelete} style={s.iconBtn} activeOpacity={0.8}>
+              <Ionicons name="trash-outline" size={22} color="#f87171" />
+            </TouchableOpacity>
+          </View>
         ) : (
           <View style={{ width: 40 }} />
         )}
       </View>
+
+      {/* Edit dream */}
+      <Modal visible={editing} animationType="slide" transparent onRequestClose={() => setEditing(false)}>
+        <View style={s.editWrap}>
+          <View style={s.editCard}>
+            <Text style={s.editTitle}>Edit dream</Text>
+            <Text style={s.editLabel}>Title</Text>
+            <TextInput style={s.editInput} value={eTitle} onChangeText={setETitle} maxLength={100}
+              placeholder="Give your dream a title…" placeholderTextColor={colors.muted} />
+            <Text style={s.editLabel}>Your dream</Text>
+            <TextInput style={[s.editInput, s.editArea]} value={eBody} onChangeText={setEBody} multiline
+              maxLength={10000} placeholder="Describe your dream…" placeholderTextColor={colors.muted} />
+
+            <TouchableOpacity style={[s.regenRow, regen && s.regenRowOn]} activeOpacity={0.8}
+              onPress={() => { haptics.light(); setRegen((v) => !v); }}>
+              <Ionicons name={regen ? 'checkbox' : 'square-outline'} size={20} color={regen ? '#a855f7' : colors.subtitle} />
+              <View style={{ flex: 1, marginLeft: 10 }}>
+                <Text style={s.regenTitle}>Generate a new AI visual</Text>
+                <Text style={s.regenSub}>
+                  {imgCost != null ? `Costs ${imgCost} coins — the same as a new dream` : 'Costs the same as generating a new dream'}
+                </Text>
+              </View>
+            </TouchableOpacity>
+            {regen ? <Text style={s.regenNote}>Your current visual will be replaced. If it fails, your coins are refunded.</Text> : null}
+
+            <View style={s.editActions}>
+              <TouchableOpacity style={s.editCancel} onPress={() => setEditing(false)} disabled={saving} activeOpacity={0.8}>
+                <Text style={s.editCancelTxt}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[s.editSave, saving && { opacity: 0.6 }]} onPress={saveEdit} disabled={saving} activeOpacity={0.85}>
+                {saving ? <ActivityIndicator color="#fff" size="small" />
+                  : <Text style={s.editSaveTxt}>{regen ? 'Save & regenerate' : 'Save changes'}</Text>}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}>
         {loading && !post ? (
@@ -105,7 +197,9 @@ export default function PostDetailScreen({ route, navigation }) {
             {post && <PostCard post={post} expanded onAuthorPress={(u) => navigation.navigate('UserProfile', { username: u })} />}
             <View style={s.commentsHead}><Text style={s.commentsTitle}>Comments</Text></View>
             {loading ? <ActivityIndicator color="#a855f7" style={{ marginTop: 20 }} /> : (
-              <CommentThread comments={comments} onReply={addComment} opId={post?.author_id} onAuthorPress={(u) => navigation.navigate('UserProfile', { username: u })} />
+              <CommentThread comments={comments} onReply={addComment} opId={post?.author_id}
+                onAuthorPress={(u) => navigation.navigate('UserProfile', { username: u })}
+                onDelete={removeComment} canDelete={canDeleteComment} />
             )}
           </ScrollView>
         )}
@@ -138,6 +232,22 @@ const s = StyleSheet.create({
   iconBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   headerTitle: { color: '#fff', fontSize: 15, fontWeight: '800' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  editWrap: { flex: 1, backgroundColor: 'rgba(0,0,0,0.65)', justifyContent: 'flex-end' },
+  editCard: { backgroundColor: colors.background, borderTopLeftRadius: 22, borderTopRightRadius: 22, padding: 20, paddingBottom: 30, borderTopWidth: 1, borderColor: colors.border },
+  editTitle: { color: '#fff', fontSize: 19, fontWeight: '800', marginBottom: 12 },
+  editLabel: { color: colors.subtitle, fontSize: 12, fontWeight: '800', letterSpacing: 0.6, marginTop: 12, marginBottom: 6 },
+  editInput: { backgroundColor: colors.card, borderRadius: 12, borderWidth: 1, borderColor: colors.border, color: '#fff', paddingHorizontal: 12, paddingVertical: 10, fontSize: 14 },
+  editArea: { minHeight: 96, maxHeight: 180, textAlignVertical: 'top' },
+  regenRow: { flexDirection: 'row', alignItems: 'center', marginTop: 16, padding: 12, borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card },
+  regenRowOn: { borderColor: '#a855f7' },
+  regenTitle: { color: '#fff', fontSize: 14, fontWeight: '700' },
+  regenSub: { color: colors.subtitle, fontSize: 12, marginTop: 2 },
+  regenNote: { color: colors.muted, fontSize: 12, marginTop: 8, lineHeight: 17 },
+  editActions: { flexDirection: 'row', gap: 10, marginTop: 18 },
+  editCancel: { flex: 1, height: 46, borderRadius: 14, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+  editCancelTxt: { color: colors.textDim, fontSize: 15, fontWeight: '700' },
+  editSave: { flex: 2, height: 46, borderRadius: 14, backgroundColor: '#7c3aed', alignItems: 'center', justifyContent: 'center' },
+  editSaveTxt: { color: '#fff', fontSize: 15, fontWeight: '800' },
   commentsHead: { paddingHorizontal: 16, paddingTop: 6, paddingBottom: 2 },
   commentsTitle: { color: '#fff', fontSize: 15, fontWeight: '800' },
   composer: { borderTopWidth: 1, borderTopColor: colors.hairline, backgroundColor: colors.background },

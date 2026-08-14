@@ -90,6 +90,14 @@ export default function DreamDetail() {
   const [anon, setAnon] = useState(false);
   const [menu, setMenu] = useState(false);
   const [toast, setToast] = useState('');
+  // Editing your own dream: title + description, and optionally a fresh AI
+  // visual (which costs the same as generating one in the composer).
+  const [editing, setEditing] = useState(false);
+  const [eTitle, setETitle] = useState('');
+  const [eBody, setEBody] = useState('');
+  const [regen, setRegen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [imgCost, setImgCost] = useState(null);
 
   const showToast = (m) => { setToast(m); setTimeout(() => setToast(''), 1800); };
   // Guests can read a dream + its comments, but any action invites them to join.
@@ -131,10 +139,36 @@ export default function DreamDetail() {
     } catch { /* best-effort; reload keeps truth */ }
   };
 
+  const isOwner = !!me && post?.author_id === me.id;
+
+  const startEdit = () => {
+    setETitle(post.title || ''); setEBody(post.body || '');
+    setRegen(false); setEditing(true); setMenu(false);
+    // Show what a new visual will actually cost, rather than "some coins".
+    api.aiStatus().then((s) => setImgCost(s?.image?.cost ?? null)).catch(() => {});
+  };
+
+  const saveEdit = async () => {
+    const t = eTitle.trim();
+    if (!t) { showToast('Give your dream a title.'); return; }
+    setSaving(true);
+    try {
+      const r = await api.updateDream(id, { title: t, body: eBody.trim(), regenerateImage: regen });
+      setPost((p) => ({ ...p, title: r.dream.title, body: r.dream.body, image_url: r.dream.image_url }));
+      setEditing(false);
+      // The feed caches the old title/visual — drop it so the edit shows there too.
+      clearCache('feed:foryou'); clearCache('feed:public');
+      if (regen) window.dispatchEvent(new CustomEvent('echo:coins'));
+      showToast(regen ? 'Dream updated with a new visual' : 'Dream updated');
+    } catch (e) {
+      showToast(e.status === 402 ? 'Not enough coins to regenerate the visual.' : (e.message || 'Could not save your changes'));
+    } finally { setSaving(false); }
+  };
+
   // You can delete your own comment; the dream's owner can delete any comment
   // on their dream. Replies go with their parent, so the list is filtered on
   // both id and parent_comment_id rather than refetched.
-  const canDeleteComment = (c) => !!me && (c.user_id === me.id || post?.user_id === me.id);
+  const canDeleteComment = (c) => !!me && (c.user_id === me.id || post?.author_id === me.id);
   const deleteComment = async (commentId) => {
     if (!window.confirm('Delete this comment? This cannot be undone.')) return;
     const prev = comments;
@@ -228,6 +262,7 @@ export default function DreamDetail() {
             <>
               <div className="chat-menu-scrim" onClick={() => setMenu(false)} />
               <div className="chat-menu">
+                {isOwner ? <button onClick={startEdit}>✏️ Edit dream</button> : null}
                 <button className="danger" onClick={reportDream}>🚩 Report dream</button>
               </div>
             </>
@@ -247,8 +282,35 @@ export default function DreamDetail() {
             </div>
           </div>
 
-          <h2 className="dd-title">{post.title}</h2>
-          {post.body ? <p className="dd-text">{post.body}</p> : null}
+          {editing ? (
+            <div className="dd-edit">
+              <label className="label">Title</label>
+              <input className="input" maxLength={100} value={eTitle} onChange={(e) => setETitle(e.target.value)} />
+              <label className="label">Your dream</label>
+              <textarea className="input cd-story" maxLength={10000} value={eBody} onChange={(e) => setEBody(e.target.value)} />
+              <div className={'cd-mapopt' + (regen ? ' on' : '')} style={{ marginTop: 12 }}>
+                <span className="cd-visopt-body">
+                  <span className="cd-visopt-title">Generate a new AI visual</span>
+                  <span className="cd-visopt-sub">
+                    {imgCost != null ? `Costs ${imgCost} coins — the same as a new dream` : 'Costs the same as generating a new dream'}
+                  </span>
+                </span>
+                <button type="button" className={'switch' + (regen ? ' on' : '')} onClick={() => setRegen((v) => !v)} role="switch" aria-checked={regen}><span className="switch-knob" /></button>
+              </div>
+              <div className="dd-edit-actions">
+                <button className="btn btn-primary" onClick={saveEdit} disabled={saving}>
+                  {saving ? <span className="spinner" /> : (regen ? 'Save & regenerate' : 'Save changes')}
+                </button>
+                <button className="btn" onClick={() => setEditing(false)} disabled={saving}>Cancel</button>
+              </div>
+              {regen ? <p className="dim" style={{ fontSize: 12, marginTop: 10 }}>Your current visual will be replaced. If generation fails, your coins are refunded.</p> : null}
+            </div>
+          ) : (
+            <>
+              <h2 className="dd-title">{post.title}</h2>
+              {post.body ? <p className="dd-text">{post.body}</p> : null}
+            </>
+          )}
         </div>
 
         {media ? (

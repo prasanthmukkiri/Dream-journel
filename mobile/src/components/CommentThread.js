@@ -15,14 +15,17 @@ function buildTree(comments) {
   return roots;
 }
 
-export default function CommentThread({ comments, onReply, opId, onAuthorPress }) {
+export default function CommentThread({ comments, onReply, opId, onAuthorPress, onDelete, canDelete }) {
   if (!comments || comments.length === 0) {
     return <Text style={s.empty}>No comments yet. Start the conversation.</Text>;
   }
   const tree = buildTree(comments);
   return (
     <View style={s.wrap}>
-      {tree.map((node) => <CommentItem key={node.id} node={node} depth={0} onReply={onReply} opId={opId} onAuthorPress={onAuthorPress} />)}
+      {tree.map((node) => (
+        <CommentItem key={node.id} node={node} depth={0} onReply={onReply} opId={opId}
+          onAuthorPress={onAuthorPress} onDelete={onDelete} canDelete={canDelete} />
+      ))}
     </View>
   );
 }
