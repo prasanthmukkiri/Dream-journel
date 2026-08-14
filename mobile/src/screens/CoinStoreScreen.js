@@ -2,9 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Alert, Platform, StatusBar, Linking, AppState } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getWallet, getCoinPacks, createRazorpayOrder, verifyRazorpayPayment, createCheckoutHandoff } from '../services/api';
-import { openRazorpayCheckout } from '../services/razorpayCheckout';
+import { getWallet, getCoinPacks, createCheckoutHandoff } from '../services/api';
 import { colors, fonts } from '../utils/theme';
 import Stars from '../components/Stars';
 import Rise from '../components/Rise';
@@ -47,49 +45,24 @@ export default function CoinStoreScreen({ navigation }) {
     return () => sub.remove();
   }, [load]);
 
-  // Buying coins is WEB ONLY. The Android app can't sell coins in-app (Play
-  // policy), so a tap hands the purchase off to Razorpay on the website: we mint
-  // a one-time link that opens the coin store already signed in, with this pack
-  // pre-selected, and open it in the device browser. Balance syncs on return.
+  // Coins are purchased on the Hallune WEBSITE only. Like Netflix, the Android app
+  // sells nothing in-app — no Razorpay, no Play Billing. Tapping a pack mints a
+  // one-time link that opens the web coin store (already signed in, this pack
+  // pre-selected) in the browser; payment happens entirely on the web and the
+  // balance syncs back here on return.
   const buy = async (pack) => {
-    if (Platform.OS !== 'web') {
-      setBuying(pack.id);
-      try {
-        const { data } = await createCheckoutHandoff(pack.id);
-        if (data?.url) {
-          haptics.medium();
-          await Linking.openURL(data.url);
-        } else {
-          Alert.alert('Top up on the website', 'Open hallune.pravshi.com in your browser to buy coins.');
-        }
-      } catch (e) {
-        haptics.error();
-        Alert.alert('Could not open checkout', e?.response?.data?.error || 'Please try again, or buy coins on the Hallune website.');
-      } finally { setBuying(null); }
-      return;
-    }
-    haptics.medium();
     setBuying(pack.id);
     try {
-      const { data: order } = await createRazorpayOrder(pack.id);            // server-priced order
-      const me = JSON.parse((await AsyncStorage.getItem('user')) || '{}');
-      const result = await openRazorpayCheckout({                            // opens the payment modal
-        keyId: order.keyId, orderId: order.orderId, amount: order.amount, currency: order.currency,
-        description: `${pack.coin_amount.toLocaleString()} coins`,
-        prefill: { email: me.email, name: me.full_name || me.username },
-      });
-      const { data } = await verifyRazorpayPayment(result);                  // server verifies + credits
-      setBalance(data.balance);
-      haptics.success();
-      Alert.alert('Coins added', `+${pack.coin_amount.toLocaleString()} coins. New balance: ${data.balance.toLocaleString()}.`);
+      const { data } = await createCheckoutHandoff(pack.id);
+      if (data?.url) {
+        haptics.medium();
+        await Linking.openURL(data.url);
+      } else {
+        Alert.alert('Buy coins on the web', 'Open hallune.pravshi.com in your browser to top up.');
+      }
     } catch (e) {
-      const code = e?.code || '';
-      if (code === 'E_USER_CANCELLED' || /cancel/i.test(e?.message || '')) { setBuying(null); return; } // user backed out
       haptics.error();
-      const msg = e.response?.status === 503
-        ? 'Coin purchases are not available right now.'
-        : (e.response?.data?.error || e.message || 'Purchase failed. Please try again.');
-      Alert.alert('Purchase failed', msg);
+      Alert.alert('Could not open the web store', e?.response?.data?.error || 'Please try again, or buy coins at hallune.pravshi.com.');
     } finally { setBuying(null); }
   };
 
@@ -159,9 +132,7 @@ export default function CoinStoreScreen({ navigation }) {
               </TouchableOpacity>
             ))}
           </View>
-          <Text style={s.note}>{isWeb
-            ? 'Secure payment via Razorpay. Coins are credited by our server only after the payment is cryptographically verified.'
-            : 'Tapping a pack opens the Hallune website to pay securely via Razorpay. Coins are credited by our server after the payment is verified, and your balance updates here automatically.'}</Text>
+          <Text style={s.note}>Coins are purchased on the Hallune website — tapping a pack opens it securely in your browser. Your balance updates here automatically once the payment is complete.</Text>
         </ScrollView>
       )}
     </View>

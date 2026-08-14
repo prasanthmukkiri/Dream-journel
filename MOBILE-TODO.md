@@ -1,36 +1,28 @@
-# Mobile — pending parity
+# Mobile — parity status
 
-Web features shipped that still need an Android counterpart. Mobile app lives in
-`mobile/` (Expo). Web ↔ Android parity is a hard rule (CLAUDE.md §3).
+Web ↔ Android parity is a hard rule (CLAUDE.md §3). Mobile app lives in `mobile/`.
 
-## To implement on mobile
-- [x] **Legal pages.** _(done — commit 742f924; Help/About open the web pages.)_ Web now serves accurate Privacy / Terms / Legal at
-  `hallune.pravshi.com/privacy · /terms · /legal` (DPDP‑aware, honest AI section,
-  correct sub‑processors). Mobile's **Help** & **About** still open the OLD backend
-  `/api/legal/*` HTML, which is outdated (mentions Twilio, min‑age 13, no DPDP).
-  → Point the mobile Help/About legal links at the new web pages (in‑app browser),
-  or build native legal screens from the same copy.
-  Source of truth: `web/src/pages/Privacy.jsx`, `web/src/pages/Terms.jsx`.
-- [x] **Viewed profiles → month calendar.** _(done — commit 742f924.)_ Web now shows *another* user's dreams as
-  the month‑collage calendar (shared `web/src/components/DreamCalendar.jsx`),
-  matching the own profile — not a flat list. Mobile `UserProfileScreen` still
-  renders a flat `JournalCard` list (`mobile/src/screens/UserProfileScreen.js:230`);
-  it already has `mobile/src/components/DreamCalendar.js` for the own profile —
-  reuse that there so viewed profiles match.
+## Done ✓
+- **Legal pages** — Help & About open the new web pages
+  (`hallune.pravshi.com/privacy` · `/terms`) via `WEB_URL`
+  (`AboutScreen.js`, `HelpSupportScreen.js`).
+- **Viewed profiles → month calendar** — `UserProfileScreen` renders the shared
+  `DreamCalendar` (matches the own profile), not a flat list.
+- **18+ age gate** — RegisterScreen + CompleteProfileScreen validate + cap the DOB
+  picker (`mobile/src/utils/age.js`), matching web + the server gate.
+- **Ethereal Luxe foundation** — Fraunces + Manrope, champagne accent, coin icon.
 
-## Deferred Ethereal Luxe polish (foundation is on mobile; bespoke touches pending)
-- [ ] **Register** — champagne eyebrow + Fraunces hero, like Login.
-- [ ] **Profile** — champagne cover glint + conic aurora avatar ring (web has both).
-- [ ] **World Map** — premium glass pill / controls / legend to match web.
-- [ ] **Create / record** — Fraunces "generating" heading + aurora‑lit AI reveal.
-- [ ] **Wordmark gradient** — web "Hallune" is a magenta→pink gradient; mobile is a
+## Deferred — cosmetic polish (NOT launch blockers)
+- **Register** — champagne eyebrow + Fraunces hero, like Login.
+- **Profile** — champagne cover glint + conic aurora avatar ring (web has both).
+- **World Map** — premium glass pill / controls / legend to match web.
+- **Create / record** — Fraunces "generating" heading + aurora-lit AI reveal.
+- **Wordmark gradient** — web "Hallune" is a magenta→pink gradient; mobile is a
   solid magenta Fraunces. True gradient text needs `@react-native-masked-view`
-  (native module → dev‑client rebuild).
+  (native module → dev-client rebuild) — avoid before launch.
 
-## Web‑only by design (do NOT port unless product decides to)
-- **Guest browsing.** Logged‑out visitors can browse the public feed, open dreams
-  and profiles, and view the Dream World map on the **website**, with a
-  "Join Hallune" prompt on any gated action (like / save / comment / follow) and a
-  "Join Hallune" gate on members‑only pages. The app requires an account
-  (installing already implies intent to sign up), so this stays web‑only unless we
-  choose to add a preview mode later.
+## Web-only by design (do NOT port unless product decides to)
+- **Guest browsing** — logged-out visitors browse the public feed, open dreams and
+  profiles, and view the Dream World map on the **website**, with "Join Hallune"
+  prompts on gated actions. The app requires an account (installing implies intent
+  to sign up), so this stays web-only unless we add a preview mode later.
