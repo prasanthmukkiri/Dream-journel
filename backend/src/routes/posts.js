@@ -20,23 +20,9 @@ const { GROUP, shapePost } = require('../utils/postShape');
 const { getSettings } = require('../services/appSettings');
 const crypto = require('crypto');
 
-// How many AI generations this user gets per day: their admin-set override,
-// else the app-wide default. 0 disables AI generation for them entirely.
-const getAiDailyLimit = async (userId) => {
-  const { rows } = await pool.query('SELECT ai_daily_limit FROM users WHERE id = $1', [userId]);
-  const perUser = rows[0]?.ai_daily_limit;
-  if (Number.isInteger(perUser) && perUser >= 0) return perUser;
-  const settings = await getSettings().catch(() => ({}));
-  const fallback = settings.default_ai_daily_limit;
-  return Number.isInteger(fallback) && fallback >= 0 ? fallback : 50;
-};
-
-// Hand a claimed slot back when the generation never happened.
-const releaseAiSlot = (userId) =>
-  pool.query(
-    'UPDATE ai_daily_usage SET count = GREATEST(count - 1, 0) WHERE user_id = $1 AND day = CURRENT_DATE',
-    [userId]
-  ).catch(() => {});
+// Daily cap + free allowance live in services/aiQuota so the create path here
+// and the regenerate path in routes/dreams can't drift apart.
+const { claimAiSlot, releaseAiSlot, isFreeGeneration } = require('../services/aiQuota');
 const logger = require('../config/logger');
 
 const PAGE = 15;
@@ -213,30 +199,15 @@ router.post('/', authenticateToken, postCreateLimiter, aiGenerateLimiter,
         // The `WHERE $2 > 0` on the insert is load-bearing: the DO UPDATE guard
         // only runs on conflict, so without it the very first generation of the
         // day would always be admitted — even for a user whose limit is 0.
-        const dailyLimit = await getAiDailyLimit(req.user.id);
-        const claim = await pool.query(
-          `INSERT INTO ai_daily_usage (user_id, day, count)
-           SELECT $1, CURRENT_DATE, 1 WHERE $2::int > 0
-           ON CONFLICT (user_id, day) DO UPDATE SET count = ai_daily_usage.count + 1
-           WHERE ai_daily_usage.count < $2::int
-           RETURNING count`,
-          [req.user.id, dailyLimit]
-        );
-        if (claim.rows.length === 0) {
-          return res.status(429).json({
-            error: dailyLimit <= 0
-              ? 'AI generation is disabled for your account.'
-              : `You've reached your daily AI limit of ${dailyLimit}. It resets tomorrow.`,
-            dailyLimit, dailyRemaining: 0,
-          });
+        const slot = await claimAiSlot(req.user.id);
+        if (!slot.ok) {
+          return res.status(429).json({ error: slot.error, dailyLimit: slot.dailyLimit, dailyRemaining: 0 });
         }
         usageClaimed = true;
-        const nthToday = claim.rows[0].count;
 
         // Free allowance covers the first N image generations of the day (0 = AI
         // strictly requires coins). Video is never free.
-        const freeLimit = withVideo ? 0 : ((await getPrice('free_daily_image')) || 0);
-        const isFree = nthToday <= freeLimit;
+        const isFree = await isFreeGeneration(slot.nthToday, withVideo ? 'video' : 'image');
 
         // Charge coins only when it's not covered by the free quota.
         if (!isFree) {

@@ -8,6 +8,22 @@ import { useAuth } from '../auth.jsx';
 import { promptJoin } from '../utils/joinPrompt';
 import { timeAgo } from '../components/JournalCard.jsx';
 
+// Drop a comment and every reply beneath it, at any depth — the server cascades
+// the whole subtree, so a partial local removal would leave orphans behind.
+const withoutSubtree = (list, rootId) => {
+  const doomed = new Set([rootId]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const c of list) {
+      if (!doomed.has(c.id) && c.parent_comment_id && doomed.has(c.parent_comment_id)) {
+        doomed.add(c.id);
+        grew = true;
+      }
+    }
+  }
+  return list.filter((c) => !doomed.has(c.id));
+};
+
 // ── A single comment (with vote / reply / report) ─────────────────────────────
 function CommentItem({ c, replies, onVote, onReport, onReply, onDelete, canDelete, anon }) {
   const [open, setOpen] = useState(false);
@@ -145,7 +161,7 @@ export default function DreamDetail() {
     setETitle(post.title || ''); setEBody(post.body || '');
     setRegen(false); setEditing(true); setMenu(false);
     // Show what a new visual will actually cost, rather than "some coins".
-    api.aiStatus().then((s) => setImgCost(s?.image?.cost ?? null)).catch(() => {});
+    api.aiStatus().then((s) => setImgCost(s?.image ?? null)).catch(() => {});
   };
 
   const saveEdit = async () => {
@@ -172,7 +188,7 @@ export default function DreamDetail() {
   const deleteComment = async (commentId) => {
     if (!window.confirm('Delete this comment? This cannot be undone.')) return;
     const prev = comments;
-    setComments((cs) => cs.filter((c) => c.id !== commentId && c.parent_comment_id !== commentId));
+    setComments((cs) => withoutSubtree(cs, commentId));
     try {
       const r = await api.deleteComment(commentId);
       setPost((p) => (p ? { ...p, comment_count: r.commentCount } : p));
@@ -291,8 +307,12 @@ export default function DreamDetail() {
               <div className={'cd-mapopt' + (regen ? ' on' : '')} style={{ marginTop: 12 }}>
                 <span className="cd-visopt-body">
                   <span className="cd-visopt-title">Generate a new AI visual</span>
+                  {/* A regenerate is billed exactly like a composer generation,
+                      free daily allowance included — so say which one applies. */}
                   <span className="cd-visopt-sub">
-                    {imgCost != null ? `Costs ${imgCost} coins — the same as a new dream` : 'Costs the same as generating a new dream'}
+                    {!imgCost ? 'Costs the same as generating a new dream'
+                      : imgCost.freeRemaining > 0 ? `Free today · ${imgCost.freeRemaining} left`
+                      : `Costs ${imgCost.cost} coins`}
                   </span>
                 </span>
                 <button type="button" className={'switch' + (regen ? ' on' : '')} onClick={() => setRegen((v) => !v)} role="switch" aria-checked={regen}><span className="switch-knob" /></button>

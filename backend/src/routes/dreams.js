@@ -4,7 +4,8 @@ const { body, param, validationResult } = require('express-validator');
 const pool = require('../config/database');
 const redis = require('../config/redis');
 const { authenticateToken, optionalAuth } = require('../middleware/auth');
-const { dreamCreateLimiter } = require('../middleware/rateLimiter');
+const { dreamCreateLimiter, aiGenerateLimiter } = require('../middleware/rateLimiter');
+const { claimAiSlot, releaseAiSlot, isFreeGeneration } = require('../services/aiQuota');
 const { transcribeAudio, analyzeDream, generateDreamImage } = require('../services/aiService');
 const { uploadAudio, uploadImages } = require('../services/cloudinaryService');
 const { purgeDream } = require('../services/purgeService');
@@ -493,7 +494,7 @@ router.post('/:id/publish', authenticateToken, param('id').isUUID(),
 // regenerated, and it costs exactly what generating one in the composer costs —
 // same price lookup, same debit, same refund-on-failure, same image moderation.
 // Editing must not become a cheaper back door to a generation.
-router.put('/:id', authenticateToken, param('id').isUUID(),
+router.put('/:id', authenticateToken, aiGenerateLimiter, param('id').isUUID(),
   [
     body('title').optional().trim().isLength({ min: 1, max: 100 }),
     body('body').optional().trim().isLength({ max: 10000 }),
@@ -529,18 +530,34 @@ router.put('/:id', authenticateToken, param('id').isUUID(),
         const action = 'image';
         const jobId = crypto.randomUUID();
         let coinJob = null;
-        try {
-          const spent = await spendCoins({
-            userId: req.user.id, action, txType: 'spend_generation',
-            referenceId: jobId, metadata: { kind: 'image', regenerate: true },
-          });
-          coinJob = { jobId, cost: spent.cost };
-        } catch (e) {
-          if (e instanceof CoinError && e.code === 'INSUFFICIENT') {
-            return res.status(402).json({ error: 'Not enough coins to regenerate the visual.', needed: await getPrice(action), action });
+
+        // Regenerating is a generation like any other: it claims a slot against
+        // the same daily cap and honours the same free allowance as the
+        // composer. Without this, editing repeatedly is an unmetered route to
+        // the Stability budget, and a user with free generations left would be
+        // charged for one the composer would have given them.
+        const slot = await claimAiSlot(req.user.id);
+        if (!slot.ok) return res.status(429).json({ error: slot.error, dailyLimit: slot.dailyLimit, dailyRemaining: 0 });
+        let usageClaimed = true;
+
+        if (!(await isFreeGeneration(slot.nthToday, 'image'))) {
+          try {
+            const spent = await spendCoins({
+              userId: req.user.id, action, txType: 'spend_generation',
+              referenceId: jobId, metadata: { kind: 'image', regenerate: true },
+            });
+            coinJob = { jobId, cost: spent.cost };
+          } catch (e) {
+            // Nothing was generated — hand the daily slot back rather than
+            // burning the user's allowance on an attempt that never ran.
+            await releaseAiSlot(req.user.id);
+            usageClaimed = false;
+            if (e instanceof CoinError && e.code === 'INSUFFICIENT') {
+              return res.status(402).json({ error: 'Not enough coins to regenerate the visual.', needed: await getPrice(action), action });
+            }
+            if (e instanceof CoinError) return res.status(503).json({ error: 'AI generation is temporarily unavailable.' });
+            throw e;
           }
-          if (e instanceof CoinError) return res.status(503).json({ error: 'AI generation is temporarily unavailable.' });
-          throw e;
         }
         try {
           const analysis = await analyzeDream(transcript || title).catch(() => ({}));
@@ -551,12 +568,20 @@ router.put('/:id', authenticateToken, param('id').isUUID(),
           if (!uploaded[0]?.url) throw new Error('no image produced');
           imageUrl = uploaded[0].url;
         } catch (_) {
-          // Nothing was produced — put the user back exactly where they started.
-          await refund({
-            userId: req.user.id, amount: coinJob.cost, referenceId: coinJob.jobId,
-            metadata: { reason: 'regenerate_failed' },
-          }).catch(() => {});
-          return res.status(502).json({ error: 'Could not regenerate the visual — your coins were refunded.' });
+          // Nothing was produced — put the user back exactly where they started:
+          // coins returned, and the daily slot handed back too.
+          if (coinJob?.cost) {
+            await refund({
+              userId: req.user.id, amount: coinJob.cost, referenceId: coinJob.jobId,
+              metadata: { reason: 'regenerate_failed' },
+            }).catch(() => {});
+          }
+          if (usageClaimed) await releaseAiSlot(req.user.id);
+          return res.status(502).json({
+            error: coinJob
+              ? 'Could not regenerate the visual — your coins were refunded.'
+              : 'Could not regenerate the visual. Please try again.',
+          });
         }
       }
 

@@ -12,6 +12,21 @@ import { colors } from '../utils/theme';
 import haptics from '../utils/haptics';
 import { emitPostDeleted, emitPostUpdated } from '../utils/postEvents';
 
+// Drop a comment and every reply beneath it, at any depth.
+const withoutSubtree = (list, rootId) => {
+  const doomed = new Set([rootId]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const c of list) {
+      if (!doomed.has(c.id) && c.parent_comment_id && doomed.has(c.parent_comment_id)) {
+        doomed.add(c.id);
+        grew = true;
+      }
+    }
+  }
+  return list.filter((c) => !doomed.has(c.id));
+};
+
 export default function PostDetailScreen({ route, navigation }) {
   const { postId, post: initialPost } = route.params || {};
   const [post, setPost] = useState(initialPost || null);
@@ -61,13 +76,18 @@ export default function PostDetailScreen({ route, navigation }) {
 
   // Delete your own comment; the dream's owner can delete any on their dream.
   // Replies go with their parent, so they're dropped locally the same way.
+  //
+  // The whole subtree has to go, not just direct children: the server cascades
+  // every descendant, and CommentThread's buildTree promotes any comment whose
+  // parent is missing to a root — so leaving a grandchild behind would make it
+  // reappear as a brand-new top-level comment.
   const canDeleteComment = useCallback(
     (c) => !!me && (c.user_id === me.id || post?.author_id === me.id),
     [me, post]
   );
   const removeComment = useCallback(async (commentId) => {
     const prev = comments;
-    setComments((cs) => cs.filter((c) => c.id !== commentId && c.parent_comment_id !== commentId));
+    setComments((cs) => withoutSubtree(cs, commentId));
     try {
       const { data } = await deleteComment(commentId);
       setPost((p) => (p ? { ...p, comment_count: data.commentCount } : p));
@@ -114,7 +134,7 @@ export default function PostDetailScreen({ route, navigation }) {
     haptics.light();
     setETitle(post?.title || ''); setEBody(post?.body || '');
     setRegen(false); setEditing(true);
-    getAiStatus().then(({ data }) => setImgCost(data?.image?.cost ?? null)).catch(() => {});
+    getAiStatus().then(({ data }) => setImgCost(data?.image ?? null)).catch(() => {});
   };
   const saveEdit = async () => {
     const t = eTitle.trim();
@@ -171,8 +191,12 @@ export default function PostDetailScreen({ route, navigation }) {
               <Ionicons name={regen ? 'checkbox' : 'square-outline'} size={20} color={regen ? '#a855f7' : colors.subtitle} />
               <View style={{ flex: 1, marginLeft: 10 }}>
                 <Text style={s.regenTitle}>Generate a new AI visual</Text>
+                {/* Billed exactly like a composer generation, free daily
+                    allowance included — so say which one applies. */}
                 <Text style={s.regenSub}>
-                  {imgCost != null ? `Costs ${imgCost} coins — the same as a new dream` : 'Costs the same as generating a new dream'}
+                  {!imgCost ? 'Costs the same as generating a new dream'
+                    : imgCost.freeRemaining > 0 ? `Free today · ${imgCost.freeRemaining} left`
+                    : `Costs ${imgCost.cost} coins`}
                 </Text>
               </View>
             </TouchableOpacity>
