@@ -38,8 +38,8 @@
       "versionCode": 2,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/icon.png",
-        "backgroundColor": "#0a0015"
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0b0a18"
       },
       "permissions": [
         "RECORD_AUDIO",
