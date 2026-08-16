@@ -35,7 +35,7 @@
     },
     "android": {
       "package": "app.echodream",
-      "versionCode": 2,
+      "versionCode": 1,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
@@ -83,7 +83,6 @@
           "color": "#8b5cf6"
         }
       ],
-      "react-native-iap",
       [
         "@sentry/react-native",
         {
