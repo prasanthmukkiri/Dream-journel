@@ -25,6 +25,55 @@
     <meta name="twitter:title" content="Hallune — AI Dream Journal" />
     <meta name="twitter:description" content="Record a dream. See it. Find who dreamt it too." />
     <meta name="twitter:image" content="https://hallune.pravshi.com/og-image.png" />
+
+    <!--
+      Structured data. `logo` is what Google reads for the brand image in search
+      results and the knowledge panel, so it must be a crawlable raster URL —
+      Google cannot use an inline data: URI, which is what this site's favicon
+      used to be. Add `sameAs` with the real profile URLs once the social
+      accounts exist; that is how Google ties them to this entity.
+
+      Deliberately NO <link rel="canonical"> here: this is a single-page app, so
+      one hard-coded canonical in index.html would tell Google every route is
+      the homepage. Better none than a wrong one.
+    -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "Organization",
+          "@id": "https://hallune.pravshi.com/#organization",
+          "name": "Hallune",
+          "url": "https://hallune.pravshi.com/",
+          "logo": {
+            "@type": "ImageObject",
+            "url": "https://hallune.pravshi.com/icon-512.png",
+            "width": 512,
+            "height": 512
+          },
+          "description": "Hallune is an AI dream journal and dream-social network. Record a dream, see it visualised, and find the people who dreamt it too.",
+          "parentOrganization": { "@type": "Organization", "name": "pravshi" }
+        },
+        {
+          "@type": "WebSite",
+          "@id": "https://hallune.pravshi.com/#website",
+          "url": "https://hallune.pravshi.com/",
+          "name": "Hallune",
+          "publisher": { "@id": "https://hallune.pravshi.com/#organization" },
+          "inLanguage": "en"
+        },
+        {
+          "@type": "MobileApplication",
+          "name": "Hallune",
+          "operatingSystem": "Android",
+          "applicationCategory": "LifestyleApplication",
+          "publisher": { "@id": "https://hallune.pravshi.com/#organization" },
+          "offers": { "@type": "Offer", "price": "0", "priceCurrency": "INR" }
+        }
+      ]
+    }
+    </script>
     <!-- Ethereal Luxe type: Fraunces (soft optical display serif) + Manrope (grotesk body) -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

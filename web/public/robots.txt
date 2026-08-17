@@ -1,0 +1,32 @@
+# Hallune — hallune.pravshi.com
+#
+# Logged-out visitors can browse the home feed, the Dream World map, individual
+# dreams and public profiles. Every other route renders a "Join Hallune" gate,
+# which is thin, near-identical content on dozens of URLs — keeping those out of
+# the index protects the pages that do have something to say.
+
+User-agent: *
+Allow: /
+
+# Members-only (a guest sees only the join gate here)
+Disallow: /create
+Disallow: /coins
+Disallow: /notifications
+Disallow: /search
+Disallow: /saved
+Disallow: /connections
+Disallow: /matches
+Disallow: /messages
+Disallow: /profile
+Disallow: /settings
+Disallow: /top
+Disallow: /help
+Disallow: /support
+Disallow: /onboarding
+Disallow: /complete-profile
+
+# Never index the admin console or the payment hand-off
+Disallow: /admin
+Disallow: /pay
+
+Sitemap: https://hallune.pravshi.com/sitemap.xml
