@@ -42,10 +42,11 @@
         "backgroundColor": "#0b0a18"
       },
       "permissions": [
-        "RECORD_AUDIO",
-        "VIBRATE",
-        "ACCESS_COARSE_LOCATION",
-        "ACCESS_FINE_LOCATION"
+        "android.permission.RECORD_AUDIO",
+        "android.permission.VIBRATE",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.MODIFY_AUDIO_SETTINGS"
       ],
       "blockedPermissions": [
         "READ_EXTERNAL_STORAGE",
@@ -94,7 +95,11 @@
     ],
     "extra": {
       "MAPBOX_TOKEN": "pk.eyJ1IjoicHJhc2FudGhtdWtraXJpIiwiYSI6ImNtcmtiOWk4MDI2cXoyeXF6MnpraHE5aW0ifQ.sKwIW08YS519zrzlVolQew",
-      "API_URL": "https://api.pravshi.com"
-    }
+      "API_URL": "https://api.pravshi.com",
+      "eas": {
+        "projectId": "857640b5-d772-4dbc-ac59-4a8ed7256c91"
+      }
+    },
+    "owner": "prasanth_mukkiri"
   }
 }
