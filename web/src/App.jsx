@@ -11,6 +11,7 @@ import ForgotPassword from './pages/ForgotPassword.jsx';
 import Privacy from './pages/Privacy.jsx';
 import Terms from './pages/Terms.jsx';
 import Legal from './pages/Legal.jsx';
+import DeleteAccount from './pages/DeleteAccount.jsx';
 import Feed from './pages/Feed.jsx';
 import Onboarding from './pages/Onboarding.jsx';
 import CompleteProfile from './pages/CompleteProfile.jsx';
@@ -87,6 +88,10 @@ export default function App() {
         <Route path="/privacy" element={<Privacy />} />
         <Route path="/terms" element={<Terms />} />
         <Route path="/legal" element={<Legal />} />
+        {/* Google Play requires the account-deletion instructions to be readable
+            without signing in — someone locked out of their account is exactly
+            who needs them. */}
+        <Route path="/delete-account" element={<DeleteAccount />} />
         {/* Mobile → web coin checkout bridge (exchanges a one-time token, then → /coins) */}
         <Route path="/pay" element={<PayHandoff />} />
         {/* Onboarding — authenticated but full-screen (outside the app shell) */}
