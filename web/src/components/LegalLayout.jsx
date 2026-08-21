@@ -43,6 +43,7 @@ export default function LegalLayout({ eyebrow = 'Legal', title, updated, current
           <nav aria-label="Legal footer">
             <Link to="/privacy">Privacy</Link>
             <Link to="/terms">Terms</Link>
+            <a href="https://www.instagram.com/hallune.app/" target="_blank" rel="noopener noreferrer">Instagram</a>
             <a href="mailto:contact@pravshi.com">Contact</a>
           </nav>
         </footer>
