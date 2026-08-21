@@ -30,8 +30,9 @@
       Structured data. `logo` is what Google reads for the brand image in search
       results and the knowledge panel, so it must be a crawlable raster URL —
       Google cannot use an inline data: URI, which is what this site's favicon
-      used to be. Add `sameAs` with the real profile URLs once the social
-      accounts exist; that is how Google ties them to this entity.
+      used to be. `sameAs` lists the brand's real profiles — that is how Google
+      ties those accounts to this entity. Add each new one as it goes live;
+      never a guessed URL, which would point Google at someone else's account.
 
       Deliberately NO <link rel="canonical"> here: this is a single-page app, so
       one hard-coded canonical in index.html would tell Google every route is
@@ -53,7 +54,10 @@
             "height": 512
           },
           "description": "Hallune is an AI dream journal and dream-social network. Record a dream, see it visualised, and find the people who dreamt it too.",
-          "parentOrganization": { "@type": "Organization", "name": "pravshi" }
+          "parentOrganization": { "@type": "Organization", "name": "pravshi" },
+          "sameAs": [
+            "https://www.instagram.com/hallune.app/"
+          ]
         },
         {
           "@type": "WebSite",
