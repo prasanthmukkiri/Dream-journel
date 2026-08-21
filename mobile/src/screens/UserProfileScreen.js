@@ -147,18 +147,32 @@ export default function UserProfileScreen({ route, navigation }) {
         <Text style={s.handle}>@{user?.username || username}</Text>
         {user?.bio ? <Text style={s.bio}>{user.bio}</Text> : null}
 
-        {/* Followers · Following */}
-        <TouchableOpacity
-          style={s.followLine}
-          activeOpacity={0.7}
-          onPress={() => { haptics.light(); navigation.navigate('FollowList', { username: user?.username || username, tab: 'followers' }); }}
-        >
-          <Text style={s.followNum}>{user?.followers ?? 0}</Text>
-          <Text style={s.followLbl}> Followers</Text>
+        {/* Followers · Following — two separate targets. They used to share one
+            TouchableOpacity hardcoded to 'followers', so tapping Following
+            opened the wrong list. */}
+        <View style={s.followLine}>
+          <TouchableOpacity
+            activeOpacity={0.7}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 6 }}
+            onPress={() => { haptics.light(); navigation.navigate('FollowList', { username: user?.username || username, tab: 'followers' }); }}
+          >
+            <Text>
+              <Text style={s.followNum}>{user?.followers ?? 0}</Text>
+              <Text style={s.followLbl}> Followers</Text>
+            </Text>
+          </TouchableOpacity>
           <Text style={s.followDot}>·</Text>
-          <Text style={s.followNum}>{user?.following ?? 0}</Text>
-          <Text style={s.followLbl}> Following</Text>
-        </TouchableOpacity>
+          <TouchableOpacity
+            activeOpacity={0.7}
+            hitSlop={{ top: 8, bottom: 8, left: 6, right: 8 }}
+            onPress={() => { haptics.light(); navigation.navigate('FollowList', { username: user?.username || username, tab: 'following' }); }}
+          >
+            <Text>
+              <Text style={s.followNum}>{user?.following ?? 0}</Text>
+              <Text style={s.followLbl}> Following</Text>
+            </Text>
+          </TouchableOpacity>
+        </View>
 
         {Array.isArray(user?.links) && user.links.length > 0 && (
           <View style={s.linksRow}>

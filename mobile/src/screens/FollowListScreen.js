@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { getFollowers, getFollowing } from '../services/api';
 import { colors } from '../utils/theme';
 import Stars from '../components/Stars';
+import ErrorRetry from '../components/ErrorRetry';
 import haptics from '../utils/haptics';
 
 const TOP = (Platform.OS === 'android' ? StatusBar.currentHeight || 24 : 52) + 6;
@@ -15,13 +16,19 @@ export default function FollowListScreen({ route, navigation }) {
   const [tab, setTab] = useState(initialTab);
   const [lists, setLists] = useState({ followers: null, following: null }); // null = not loaded
   const [loading, setLoading] = useState(true);
+  // A failed request used to be stored as an empty array, so a network error
+  // rendered as "No followers yet" — indistinguishable from actually having
+  // none, and impossible to retry. Track the failure separately.
+  const [failed, setFailed] = useState({ followers: false, following: false });
 
   const loadTab = useCallback(async (which) => {
     setLoading(true);
+    setFailed((f) => ({ ...f, [which]: false }));
     try {
       const { data } = which === 'followers' ? await getFollowers(username) : await getFollowing(username);
       setLists((l) => ({ ...l, [which]: data.users || [] }));
     } catch (_) {
+      setFailed((f) => ({ ...f, [which]: true }));
       setLists((l) => ({ ...l, [which]: [] }));
     } finally { setLoading(false); }
   }, [username]);
@@ -62,12 +69,14 @@ export default function FollowListScreen({ route, navigation }) {
             <Ionicons name="chevron-forward" size={18} color={colors.muted} />
           </TouchableOpacity>
         )}
-        ListEmptyComponent={!loading ? (
+        ListEmptyComponent={loading ? null : failed[tab] ? (
+          <ErrorRetry onRetry={() => loadTab(tab)} />
+        ) : (
           <View style={s.empty}>
             <View style={s.emptyIcon}><Ionicons name={tab === 'followers' ? 'people-outline' : 'person-add-outline'} size={40} color="#8b5cf6" /></View>
             <Text style={s.emptyTxt}>{tab === 'followers' ? 'No followers yet' : 'Not following anyone yet'}</Text>
           </View>
-        ) : null}
+        )}
       />
     </View>
   );

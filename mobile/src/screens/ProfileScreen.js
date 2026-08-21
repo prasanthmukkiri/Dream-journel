@@ -72,6 +72,17 @@ export default function ProfileScreen({ navigation }) {
     { autoFetch: false }
   );
   const user = prof?.user ?? null;
+  // The profile is fetched on focus (autoFetch is off), so `user` is null for a
+  // moment on a cold start — and longer if the network is slow. Reading the
+  // stored username up front means the Followers/Following taps work in that
+  // window instead of silently doing nothing.
+  const [storedUsername, setStoredUsername] = useState(null);
+  useEffect(() => {
+    AsyncStorage.getItem('user')
+      .then((raw) => { try { setStoredUsername(JSON.parse(raw || '{}').username || null); } catch (_) {} })
+      .catch(() => {});
+  }, []);
+  const followUsername = user?.username || storedUsername;
   const dreams = prof?.dreams || [];
 
   useFocusEffect(useCallback(() => {
@@ -165,11 +176,11 @@ export default function ProfileScreen({ navigation }) {
 
         {/* ── Followers / Following — compact, tappable ── */}
         <View style={s.followLine}>
-          <TouchableOpacity activeOpacity={0.7} disabled={!user?.username} onPress={() => { haptics.light(); navigation.navigate('FollowList', { username: user?.username, tab: 'followers' }); }}>
+          <TouchableOpacity activeOpacity={0.7} disabled={!followUsername} hitSlop={{ top: 8, bottom: 8, left: 8, right: 6 }} onPress={() => { haptics.light(); navigation.navigate('FollowList', { username: followUsername, tab: 'followers' }); }}>
             <Text style={s.followWord}><Text style={s.followCount}>{(user?.followers ?? 0).toLocaleString()}</Text>  Followers</Text>
           </TouchableOpacity>
           <View style={s.followDot} />
-          <TouchableOpacity activeOpacity={0.7} disabled={!user?.username} onPress={() => { haptics.light(); navigation.navigate('FollowList', { username: user?.username, tab: 'following' }); }}>
+          <TouchableOpacity activeOpacity={0.7} disabled={!followUsername} hitSlop={{ top: 8, bottom: 8, left: 6, right: 8 }} onPress={() => { haptics.light(); navigation.navigate('FollowList', { username: followUsername, tab: 'following' }); }}>
             <Text style={s.followWord}><Text style={s.followCount}>{(user?.following ?? 0).toLocaleString()}</Text>  Following</Text>
           </TouchableOpacity>
         </View>
