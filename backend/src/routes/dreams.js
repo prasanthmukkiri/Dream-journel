@@ -10,6 +10,7 @@ const { transcribeAudio, analyzeDream, generateDreamImage } = require('../servic
 const { uploadAudio, uploadImages } = require('../services/cloudinaryService');
 const { purgeDream } = require('../services/purgeService');
 const { runDreamMatching } = require('../services/matchingService');
+const { coarsen } = require('../utils/coarseLocation');
 const { broadcastDreamPin } = require('../services/mapBroadcast');
 const { spendCoins, refund, getPrice, CoinError } = require('../services/coinService');
 const crypto = require('crypto');
@@ -42,8 +43,9 @@ router.post(
 
     try {
       const { audio, text, language = 'hindi', isPublic = false } = req.body;
-      const lat = (req.body.lat === undefined || req.body.lat === null || req.body.lat === '') ? null : Number(req.body.lat);
-      const lng = (req.body.lng === undefined || req.body.lng === null || req.body.lng === '') ? null : Number(req.body.lng);
+      // Coarsened here so the precise fix is never stored (see coarseLocation).
+      const lat = coarsen(req.body.lat);
+      const lng = coarsen(req.body.lng);
 
       if (!audio && !text) {
         return res.status(400).json({ error: 'Either audio recording or text description is required' });
@@ -481,8 +483,8 @@ router.post('/:id/publish', authenticateToken, param('id').isUUID(),
       // Anonymous dreams never carry a location (a map dot would de-anonymize).
       const anon = req.body.anonymous === true || req.body.anonymous === 'true';
       const hasLoc = !anon && req.body.lat != null && req.body.lat !== '' && req.body.lng != null && req.body.lng !== '';
-      const lat = hasLoc ? Number(req.body.lat) : null;
-      const lng = hasLoc ? Number(req.body.lng) : null;
+      const lat = hasLoc ? coarsen(req.body.lat) : null;
+      const lng = hasLoc ? coarsen(req.body.lng) : null;
       await pool.query(
         'UPDATE dreams SET is_public = true, is_anonymous = $2, lat = $3, lng = $4 WHERE id = $1 AND user_id = $5',
         [req.params.id, anon, lat, lng, req.user.id]

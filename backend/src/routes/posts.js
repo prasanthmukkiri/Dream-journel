@@ -17,6 +17,7 @@ const { spendCoins, refund, getPrice, CoinError } = require('../services/coinSer
 const { aiGenerateLimiter, postCreateLimiter } = require('../middleware/rateLimiter');
 const { runDreamMatching } = require('../services/matchingService');
 const { broadcastDreamPin } = require('../services/mapBroadcast');
+const { coarsen } = require('../utils/coarseLocation');
 const { GROUP, shapePost } = require('../utils/postShape');
 const { getSettings } = require('../services/appSettings');
 const crypto = require('crypto');
@@ -175,8 +176,8 @@ router.post('/', authenticateToken, postCreateLimiter, aiGenerateLimiter,
       // Optional dream-map location (validated above; both or neither).
       // Anonymous dreams never store a location — a dot would de-anonymize.
       const hasLoc = req.body.lat != null && req.body.lat !== '' && req.body.lng != null && req.body.lng !== '' && !isAnonymous;
-      const dreamLat = hasLoc ? Number(req.body.lat) : null;
-      const dreamLng = hasLoc ? Number(req.body.lng) : null;
+      const dreamLat = hasLoc ? coarsen(req.body.lat) : null;
+      const dreamLng = hasLoc ? coarsen(req.body.lng) : null;
       const promptText = `${title}. ${bodyText}`.trim();
 
       // Safety check on title+body — private posts skip the public-feed requirement
