@@ -11,6 +11,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import Stars from '../components/Stars';
 import { GoogleSignin, statusCodes, isGoogleAvailable } from '../services/googleAuth';
+import { googleSignInError, CANCELLED } from '../utils/googleError';
 import { sendEmailOTP, verifyEmailOTP, register, loginGoogle, checkUsername } from '../services/api';
 import { setToken } from '../utils/tokenStore';
 import { sanitizeUsername, validateUsername, USERNAME_MAX, USERNAME_HINT } from '../utils/username';
@@ -175,6 +176,7 @@ export default function RegisterScreen({ navigation }) {
   // UI
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState({});
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [showCountryModal, setShowCountryModal] = useState(false);
   const [showPhoneModal, setShowPhoneModal] = useState(false);
 
@@ -386,22 +388,44 @@ export default function RegisterScreen({ navigation }) {
                 </View>
 
                 <TouchableOpacity
-                  style={[s.googleBtn]}
+                  style={[s.googleBtn, googleLoading && { opacity: 0.6 }]}
                   activeOpacity={0.85}
+                  disabled={googleLoading}
                   onPress={async () => {
+                    setGoogleLoading(true);
+                    setErrors(e => ({ ...e, google: null }));
                     try {
                       await GoogleSignin.hasPlayServices();
                       const info = await GoogleSignin.signIn();
                       const idToken = info.data?.idToken || info.idToken;
+                      if (!idToken) throw new Error('No ID token received');
                       const { data } = await loginGoogle(idToken, 'register');
                       await setToken(data.accessToken); await AsyncStorage.setItem('user', JSON.stringify(data.user));
                       navigation.replace('CompleteProfile', { required: true });
-                    } catch (_) {}
+                    } catch (err) {
+                      // This used to be swallowed entirely, so a failure left the
+                      // button doing nothing at all — which reads as the app being
+                      // broken rather than as something the person can act on.
+                      const msg = googleSignInError(err, statusCodes);
+                      if (msg !== CANCELLED) setErrors(e => ({ ...e, google: msg }));
+                    } finally {
+                      setGoogleLoading(false);
+                    }
                   }}
                 >
-                  <Ionicons name="logo-google" size={20} color="#fff" />
-                  <Text style={s.googleTxt}>Sign up with Google</Text>
+                  {googleLoading ? (
+                    <ActivityIndicator size="small" color="#fff" />
+                  ) : (
+                    <>
+                      <Ionicons name="logo-google" size={20} color="#fff" />
+                      <Text style={s.googleTxt}>Sign up with Google</Text>
+                    </>
+                  )}
                 </TouchableOpacity>
+
+                {errors.google ? (
+                  <Text style={[fl.errTxt, { textAlign: 'center', marginTop: 10 }]}>{errors.google}</Text>
+                ) : null}
               </>
             )}
 

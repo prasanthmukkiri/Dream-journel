@@ -8,6 +8,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { GoogleSignin, statusCodes, isGoogleAvailable } from '../services/googleAuth';
+import { googleSignInError, CANCELLED } from '../utils/googleError';
 import Stars from '../components/Stars';
 import { loginEmail, loginGoogle } from '../services/api';
 import { setToken } from '../utils/tokenStore';
@@ -78,17 +79,8 @@ export default function LoginScreen({ navigation }) {
       const incomplete = !u.dob || !u.sex || !u.country;
       navigation.replace(incomplete ? 'CompleteProfile' : 'MainTabs', incomplete ? { required: true } : undefined);
     } catch (e) {
-      if (e.code === statusCodes.SIGN_IN_CANCELLED) {
-        // user cancelled — do nothing
-      } else if (e.code === statusCodes.IN_PROGRESS) {
-        // already signing in
-      } else if (e.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
-        setErrors({ submit: 'Google Play Services not available' });
-      } else if (e.response?.status === 404) {
-        setErrors({ submit: 'No Hallune account found. Please register first.' });
-      } else {
-        setErrors({ submit: e.response?.data?.error || 'Google sign-in failed' });
-      }
+      const msg = googleSignInError(e, statusCodes);
+      if (msg !== CANCELLED) setErrors({ submit: msg });
     } finally {
       setGoogleLoading(false);
     }
