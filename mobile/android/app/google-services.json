@@ -14,6 +14,22 @@
       },
       "oauth_client": [
         {
+          "client_id": "787160850952-7o9sfaiftcr8jvjibn9v4rnlvirv1hau.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "app.echodream",
+            "certificate_hash": "3b40e1d15adac89c19b4070e9f833bb2e4d3f668"
+          }
+        },
+        {
+          "client_id": "787160850952-guj7lhvrf4an5b4fqbe67h24s62c8gci.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "app.echodream",
+            "certificate_hash": "4ef73dd7eb91fae8ef3e9bc43d04013c9bda15e6"
+          }
+        },
+        {
           "client_id": "787160850952-u1c7igt3gbfm18p2l570646doj0qjp8u.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
