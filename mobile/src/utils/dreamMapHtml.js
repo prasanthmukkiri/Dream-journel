@@ -10,6 +10,16 @@
 //        arcs    [{ s_lat, s_lng, e_lat, e_lng }]  ← dream-match lightning
 //        focus   { lat, lng } | null               ← the viewer ("You" pin)
 // ─────────────────────────────────────────────────────────────────────────
+// JSON bound for a <script> block or an injectJavaScript() string. Dream
+// titles and usernames are user-written, and plain JSON.stringify escapes
+// neither `<` nor the U+2028/U+2029 line terminators — so a dream titled
+// "</script>..." would close the tag and run as markup. Escaping `<` closes
+// that off wherever this data is embedded in code.
+export const jsonForScript = (v) => JSON.stringify(v === undefined ? null : v)
+  .replace(/</g, '\\u003c')
+  .replace(/\u2028/g, '\\u2028')
+  .replace(/\u2029/g, '\\u2029');
+
 export const buildDreamMapHTML = ({ points = [], arcs = [], focus = null, token = '' }) => `<!DOCTYPE html>
 <html style="margin:0;height:100%">
 <head>
@@ -38,10 +48,10 @@ ${token
     ? `<script src="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.js"></script>`
     : `<script src="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.js"></script>`}
 <script>
-  const TOKEN = ${JSON.stringify(token || '')};
-  const pts   = ${JSON.stringify(points)};
-  const arcs  = ${JSON.stringify(arcs)};
-  const focus = ${JSON.stringify(focus)};
+  const TOKEN = ${jsonForScript(token || '')};
+  let   pts   = ${jsonForScript(points)};
+  let   arcs  = ${jsonForScript(arcs)};
+  const focus = ${jsonForScript(focus)};
   const GL = TOKEN ? mapboxgl : maplibregl;
   if (TOKEN) mapboxgl.accessToken = TOKEN;
 
@@ -142,12 +152,19 @@ ${token
     return out;
   }
 
+  function arcFeatures(){
+    return { type:'FeatureCollection',
+      features: arcs.map(a => ({ type:'Feature', properties:{}, geometry:{ type:'LineString', coordinates: arcCoords(a) } })) };
+  }
+
   let dashStep = 0;
   const DASHES = [[0,4,3],[1,4,2],[2,4,1],[3,4,0]];
+  // One expanding ring marks a dream that lands while you are watching.
+  const ARRIVAL_MS = 2400;
+  let arrivalAt = 0;
   function addArcs(){
     if (!arcs.length || map.getSource('arcs')) return;
-    map.addSource('arcs', { type:'geojson', lineMetrics:true, data:{ type:'FeatureCollection',
-      features: arcs.map(a => ({ type:'Feature', properties:{}, geometry:{ type:'LineString', coordinates: arcCoords(a) } })) } });
+    map.addSource('arcs', { type:'geojson', lineMetrics:true, data: arcFeatures() });
     map.addLayer({ id:'arc-glow-outer', type:'line', source:'arcs',
       paint:{ 'line-color':'#ec4899', 'line-width':12, 'line-opacity':0.16, 'line-blur':8 } });
     map.addLayer({ id:'arc-glow', type:'line', source:'arcs',
@@ -172,14 +189,20 @@ ${token
 
   // ── dream dots as GL circle layers — clipped correctly by the globe ───
   //  (DOM markers float over the far side of the sphere; layers don't.)
-  function addDots(){
-    if (map.getSource('dreams')) return;
+  // Rebuilt from the pts array on demand, so a refresh swaps the data under
+  // existing layers rather than reloading the page and losing the view.
+  function dotFeatures(){
     const feats = pts.map(d => ({ type:'Feature',
       properties:{ id: d.id || '', color: d.color || '#8b5cf6', title: d.title || '', label: d.label || 'dreamer', mood: d.mood || '', you: !!d.mine },
       geometry:{ type:'Point', coordinates:[d.lng, d.lat] } }));
     if (focus) feats.push({ type:'Feature', properties:{ id:'', color:'#22d3ee', title:'', label:'', mood:'', you:true, isFocus:true },
       geometry:{ type:'Point', coordinates:[focus.lng, focus.lat] } });
-    map.addSource('dreams', { type:'geojson', data:{ type:'FeatureCollection', features: feats } });
+    return feats;
+  }
+
+  function addDots(){
+    if (map.getSource('dreams')) return;
+    map.addSource('dreams', { type:'geojson', data:{ type:'FeatureCollection', features: dotFeatures() } });
     // Each dream is a luminous orb: a soft ambient bloom, an expanding "ping"
     // ring, a vivid glow, a solid core, and a bright hot centre — so it reads
     // like a glowing point of light rather than a flat dot.
@@ -199,6 +222,13 @@ ${token
               'circle-stroke-color':'#ffffff', 'circle-stroke-width':1.3, 'circle-stroke-opacity':0.85 } });
     map.addLayer({ id:'dream-hot', type:'circle', source:'dreams',
       paint:{ 'circle-color':'#ffffff', 'circle-radius':['case',['get','you'],2.6,2], 'circle-opacity':0.9 } });
+
+    // Sits above the dots and is empty until a dream arrives live.
+    map.addSource('arrival', { type:'geojson', data:{ type:'FeatureCollection', features:[] } });
+    map.addLayer({ id:'arrival-ring', type:'circle', source:'arrival',
+      paint:{ 'circle-color':'rgba(0,0,0,0)', 'circle-radius':8,
+              'circle-stroke-color':'#22d3ee', 'circle-stroke-width':2.5, 'circle-stroke-opacity':0.9,
+              'circle-pitch-alignment':'map' } });
 
     // Escape ALL user-derived text before it reaches setHTML — defense in depth.
     // title/label/mood are all untrusted; full entity-escaping prevents any tag
@@ -235,6 +265,16 @@ ${token
       if (map.getLayer && map.getLayer('dream-hot')) {
         map.setPaintProperty('dream-hot', 'circle-opacity', tw);
       }
+      if (arrivalAt && map.getLayer && map.getLayer('arrival-ring')) {
+        const el = (Date.now() - arrivalAt) / ARRIVAL_MS;
+        if (el >= 1) {
+          arrivalAt = 0;
+          map.getSource('arrival').setData({ type:'FeatureCollection', features:[] });
+        } else {
+          map.setPaintProperty('arrival-ring', 'circle-radius', 8 + el * 62);
+          map.setPaintProperty('arrival-ring', 'circle-stroke-opacity', 0.9 * (1 - el));
+        }
+      }
     } catch(e){}
     requestAnimationFrame(pulse);
   })();
@@ -263,6 +303,37 @@ ${token
     try {
       if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify({ type:'openDream', id }));
       else if (window.parent && window.parent !== window) window.parent.postMessage({ type:'openDream', id }, '*');
+    } catch(e){}
+  };
+
+  // ── host → map data updates ───────────────────────────────────────────
+  // Replace every dot and arc in place. The host calls this on refresh; the
+  // viewer keeps their pan, zoom and tilt because the page never reloads.
+  window.setDreams = (nextPts, nextArcs) => {
+    try {
+      if (Array.isArray(nextPts)) pts = nextPts;
+      if (Array.isArray(nextArcs)) arcs = nextArcs;
+      const src = map.getSource && map.getSource('dreams');
+      if (src) src.setData({ type:'FeatureCollection', features: dotFeatures() });
+      else addDots();            // style still loading — the load handler picks up the new pts
+      const asrc = map.getSource && map.getSource('arcs');
+      if (asrc) asrc.setData(arcFeatures());
+      else addArcs();            // first arcs of the session
+    } catch(e){}
+  };
+
+  // One dream just landed. Append it and ring it, leaving everything else be.
+  window.addDream = (d) => {
+    try {
+      if (!d || d.lat == null || d.lng == null) return;
+      if (d.id && pts.some(p => p.id === d.id)) return;   // already plotted
+      pts = pts.concat([d]);
+      const src = map.getSource && map.getSource('dreams');
+      if (!src) return;
+      src.setData({ type:'FeatureCollection', features: dotFeatures() });
+      map.getSource('arrival').setData({ type:'FeatureCollection', features:[
+        { type:'Feature', properties:{}, geometry:{ type:'Point', coordinates:[d.lng, d.lat] } } ] });
+      arrivalAt = Date.now();
     } catch(e){}
   };
 

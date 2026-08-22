@@ -100,5 +100,7 @@ const isOnline = (userId) => online.has(userId);
 const emitToUser = (userId, event, data) => { if (io && userId) io.to(`user:${userId}`).emit(event, data); };
 const emitToAdmin = (adminId, event, data) => { if (io && adminId) io.to(`admin:${adminId}`).emit(event, data); };
 const emitToStaff = (event, data) => { if (io) io.to('staff').emit(event, data); };
+// Everyone connected, signed in or not — for public, non-personal events only.
+const emitToAll = (event, data) => { if (io) io.emit(event, data); };
 
-module.exports = { initSocket, isOnline, emitToUser, emitToAdmin, emitToStaff };
+module.exports = { initSocket, isOnline, emitToUser, emitToAdmin, emitToStaff, emitToAll };

@@ -16,6 +16,7 @@ const { isTextSafe, isImageSafe } = require('../services/moderationAI');
 const { spendCoins, refund, getPrice, CoinError } = require('../services/coinService');
 const { aiGenerateLimiter, postCreateLimiter } = require('../middleware/rateLimiter');
 const { runDreamMatching } = require('../services/matchingService');
+const { broadcastDreamPin } = require('../services/mapBroadcast');
 const { GROUP, shapePost } = require('../utils/postShape');
 const { getSettings } = require('../services/appSettings');
 const crypto = require('crypto');
@@ -296,6 +297,10 @@ router.post('/', authenticateToken, postCreateLimiter, aiGenerateLimiter,
         if (vec) await pool.query('UPDATE dreams SET embedding = $1::vector WHERE id = $2', [toVectorLiteral(vec), dream.id]);
         if (isPublic) await runDreamMatching(dream.id, dream.symbols);
       })().catch(() => {});
+
+      // Drop a dot on the globe for anyone watching the map right now. Fire and
+      // forget — it re-checks visibility itself and never blocks the response.
+      broadcastDreamPin(dream.id).catch(() => {});
 
       res.status(201).json({ post: shapePost({ ...dream, username: req.user.username, my_vote: 0 }), moderated: !moderation.safe || !imageModeration.safe });
     } catch (err) { next(err); }

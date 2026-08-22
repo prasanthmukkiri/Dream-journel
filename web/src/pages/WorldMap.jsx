@@ -1,12 +1,17 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../auth.jsx';
 import { buildDreamMapHTML } from '../lib/dreamMapHtml';
+import { onSocket } from '../lib/socket';
 
 // Mapbox public token (pk.*) — paste yours in web/.env as VITE_MAPBOX_TOKEN.
 // Without it the map falls back to keyless raster tiles (still works).
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN || '';
+
+// A map left open in a background tab goes stale. Coming back to it after this
+// long refetches the dots quietly, without reloading the globe.
+const REFRESH_AFTER_MS = 30 * 1000;
 
 const colorFor = (d) => {
   const m = `${d.emotion || ''} ${d.mood || ''}`.toLowerCase();
@@ -14,6 +19,14 @@ const colorFor = (d) => {
   if (['happy', 'euphoric', 'joy', 'excit', 'peace', 'lucid'].some((k) => m.includes(k))) return '#22d3ee';
   return '#8b5cf6';
 };
+
+// Only REAL dreams posted with a location appear on the map — no mock dots.
+const shape = (data) => (data.dreams || [])
+  .filter((d) => d.lat != null && d.lng != null)
+  .map((d) => ({
+    id: d.id, lat: d.lat, lng: d.lng, label: d.username || 'dreamer', title: d.title,
+    mood: d.mood, mine: !!d.mine, color: colorFor(d),
+  }));
 
 // Browser geolocation, silent + fast (never blocks the map).
 const getFocus = () => new Promise((resolve) => {
@@ -28,12 +41,19 @@ const getFocus = () => new Promise((resolve) => {
 
 export default function WorldMap() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { user } = useAuth();
   const [html, setHtml] = useState(null);
   const [count, setCount] = useState(0);
   const [arcCount, setArcCount] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
   const frameRef = useRef(null);
   const dmapRef = useRef(null);
+  const focusRef = useRef(null);      // browser location — asked for once
+  const lastLoadRef = useRef(0);
+  const busyRef = useRef(false);
+  const aliveRef = useRef(true);
+  const ptsRef = useRef([]);          // what is currently plotted, mirrored from the map
 
   // "View dream →" tapped inside the map iframe → open the post.
   useEffect(() => {
@@ -68,33 +88,102 @@ export default function WorldMap() {
     return () => { window.removeEventListener('resize', fit); window.removeEventListener('orientationchange', onOri); };
   }, []);
 
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      const [focus, data] = await Promise.all([
-        // Guests just get the global view — never prompt a logged-out visitor for location.
-        user ? getFocus() : Promise.resolve(null),
-        api.dreamMap().catch(() => ({ dreams: [], arcs: [] })),
-      ]);
-      if (!alive) return;
-      const dreams = (data.dreams || []).filter((d) => d.lat != null && d.lng != null);
-      const points = dreams.map((d) => ({
-        id: d.id, lat: d.lat, lng: d.lng, label: d.username || 'dreamer', title: d.title,
-        mood: d.mood, mine: !!d.mine, color: colorFor(d),
-      }));
+  const load = useCallback(async ({ initial = false } = {}) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    if (!initial) setRefreshing(true);
+    try {
+      let focus = focusRef.current;
+      let data;
+      if (initial) {
+        const [f, d] = await Promise.all([
+          // Guests just get the global view — never prompt a logged-out visitor for location.
+          user ? getFocus() : Promise.resolve(null),
+          api.dreamMap().catch(() => ({ dreams: [], arcs: [] })),
+        ]);
+        focus = f;
+        focusRef.current = f;
+        data = d;
+      } else {
+        // A refresh that fails leaves the globe as it was — a slightly stale map
+        // beats an error over something the visitor is already looking at.
+        data = await api.dreamMap().catch(() => null);
+        if (!data) return;
+      }
+      if (!aliveRef.current) return;
+      const points = shape(data);
+      const arcs = data.arcs || [];
+      ptsRef.current = points;
       setCount(points.length);
-      setArcCount((data.arcs || []).length);
-      setHtml(buildDreamMapHTML({ points, arcs: data.arcs || [], focus, token: MAPBOX_TOKEN }));
-    })();
-    return () => { alive = false; };
+      setArcCount(arcs.length);
+      lastLoadRef.current = Date.now();
+      if (initial) {
+        setHtml(buildDreamMapHTML({ points, arcs, focus, token: MAPBOX_TOKEN }));
+      } else {
+        // srcDoc iframe is same-origin → hand the running map its new data, so
+        // the visitor keeps the view they had panned to.
+        try { frameRef.current?.contentWindow?.setDreams?.(points, arcs); } catch { /* still booting */ }
+      }
+    } finally {
+      busyRef.current = false;
+      setRefreshing(false);
+    }
   }, [user]);
+
+  useEffect(() => {
+    aliveRef.current = true;
+    load({ initial: true });
+    return () => { aliveRef.current = false; };
+  }, [load]);
+
+  // A dream published anywhere in the world lands on the globe as it happens,
+  // with no refetch: the server sends the one new dot, already checked against
+  // the same visibility rules the map query uses. (Signed-in visitors only —
+  // the socket needs a token — so guests rely on the refresh paths above.)
+  useEffect(() => onSocket('dream:pin', (d) => {
+    if (!d || d.lat == null || d.lng == null) return;
+    if (ptsRef.current.some((p) => p.id === d.id)) return;      // already plotted
+    const pt = {
+      id: d.id, lat: d.lat, lng: d.lng, label: d.username || 'dreamer', title: d.title,
+      mood: d.mood, mine: !!(user?.username && d.username === user.username), color: colorFor(d),
+    };
+    ptsRef.current = ptsRef.current.concat([pt]);
+    setCount(ptsRef.current.length);
+    try { frameRef.current?.contentWindow?.addDream?.(pt); } catch { /* still booting */ }
+  }), [user]);
+
+  // Clicking Map in the tab bar while already on the map pushes a new history
+  // entry without remounting the page, so a changed key is the visitor asking
+  // for fresh dots. Skips the staleness window — the click is explicit.
+  const navKeyRef = useRef(location.key);
+  useEffect(() => {
+    if (location.key === navKeyRef.current) return;         // same entry, nothing pressed
+    navKeyRef.current = location.key;
+    load();
+  }, [location.key, load]);
+
+  // Returning to a tab that has been sitting in the background.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (!lastLoadRef.current) return;                        // first load still running
+      if (Date.now() - lastLoadRef.current < REFRESH_AFTER_MS) return;
+      load();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
+  }, [load]);
 
   // srcDoc iframes are same-origin → call the template's window fns directly.
   const ctl = (fn) => () => { try { frameRef.current.contentWindow[fn](); } catch { /* map still booting */ } };
 
   return (
     <div className="dmap" ref={dmapRef}>
-      <div className="dmap-pill"><span className="dmap-live" /> LIVE · {count} dream{count === 1 ? '' : 's'} · {arcCount} match link{arcCount === 1 ? '' : 's'} · 48h</div>
+      <div className="dmap-pill"><span className={`dmap-live${refreshing ? ' busy' : ''}`} /> LIVE · {count} dream{count === 1 ? '' : 's'} · {arcCount} match link{arcCount === 1 ? '' : 's'} · 48h</div>
 
       <div className="dmap-controls">
         <button onClick={ctl('zoomIn')} title="Zoom in">＋</button>
@@ -113,7 +202,17 @@ export default function WorldMap() {
       {!html ? (
         <div className="state" style={{ position: 'absolute', inset: 0 }}><div className="spinner" /><div>Loading dream globe…</div></div>
       ) : (
-        <iframe ref={frameRef} className="dmap-frame" title="Dream Map" srcDoc={html} />
+        <iframe
+          ref={frameRef}
+          className="dmap-frame"
+          title="Dream Map"
+          srcDoc={html}
+          onLoad={() => {
+            // A live pin can land between building the srcDoc and the frame
+            // being ready to receive it. Push what we hold so the two agree.
+            try { frameRef.current?.contentWindow?.setDreams?.(ptsRef.current); } catch { /* still booting */ }
+          }}
+        />
       )}
 
       {!MAPBOX_TOKEN ? (

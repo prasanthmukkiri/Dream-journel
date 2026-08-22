@@ -1,12 +1,16 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { View, StyleSheet, ActivityIndicator, Text, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { WebView } from 'react-native-webview';
+import { useFocusEffect } from '@react-navigation/native';
 import Constants from 'expo-constants';
 import { getDreamMap } from '../services/api';
 import { colors, fontSize } from '../utils/theme';
 import { getLocation } from '../utils/location';
-import { buildDreamMapHTML } from '../utils/dreamMapHtml';
+import { haptics } from '../utils/haptics';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { onSocket } from '../services/socket';
+import { buildDreamMapHTML, jsonForScript } from '../utils/dreamMapHtml';
 
 // Mapbox public token (pk.* — public by design, same one the web uses).
 // Read from app.json extra when available; hardcoded fallback guarantees the
@@ -18,6 +22,10 @@ const MAPBOX_TOKEN =
 
 
 
+// The map tab stays mounted, so without this it would show whatever was true
+// the first time it opened. Coming back after this long refetches quietly.
+const REFRESH_AFTER_MS = 30 * 1000;
+
 const colorFor = (d) => {
   const m = `${d.emotion || ''} ${d.mood || ''}`.toLowerCase();
   if (['scary', 'nightmare', 'fear', 'anx'].some(k => m.includes(k))) return '#ec4899';
@@ -25,44 +33,126 @@ const colorFor = (d) => {
   return '#8b5cf6';
 };
 
+// Only REAL dreams posted with a location appear on the map — no mock dots.
+const shape = (data) => (data.dreams || [])
+  .filter(d => d.lat != null && d.lng != null)
+  .map(d => ({ id: d.id, lat: d.lat, lng: d.lng, label: d.username || 'dreamer', title: d.title, mood: d.mood, mine: !!d.mine, color: colorFor(d) }));
+
 export default function WorldMapScreen({ navigation }) {
   const [html, setHtml] = useState(null);
   const [webReady, setWebReady] = useState(false);
   const [dreamCount, setDreamCount] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
   const webRef = useRef(null);
+
+  const focusRef = useRef(null);     // device location — asked for once per session
+  const ptsRef = useRef([]);        // what is currently plotted, mirrored from the map
+  const meRef = useRef(null);       // own username, so a live dot of mine reads as mine
+  const lastLoadRef = useRef(0);
+  const busyRef = useRef(false);
 
   const zoomIn = () => webRef.current?.injectJavaScript('window.zoomIn && window.zoomIn();true;');
   const zoomOut = () => webRef.current?.injectJavaScript('window.zoomOut && window.zoomOut();true;');
   const locateMe = () => webRef.current?.injectJavaScript('window.flyToMe && window.flyToMe();true;');
 
   useEffect(() => {
-    (async () => {
-      // Fetch the dream data and the device location IN PARALLEL, and never let a
-      // slow GPS fix gate the globe: location only decides the initial centre, so
-      // cap the wait at 1.5s and fall back to a world view. Previously these ran
-      // serially (GPS → then network), so a slow/denied GPS delayed the whole map.
-      const locWithTimeout = Promise.race([
-        getLocation().catch(() => null),
-        new Promise((r) => setTimeout(() => r(null), 1500)),
-      ]);
-      const [focus, mapRes] = await Promise.all([
-        locWithTimeout,
-        getDreamMap().catch(() => ({ data: { dreams: [], arcs: [] } })),
-      ]);
-      const data = mapRes?.data || { dreams: [], arcs: [] };
-      const dreams = (data.dreams || []).filter(d => d.lat != null && d.lng != null);
-      const arcs = data.arcs || [];
-      setDreamCount(dreams.length);
-      // Only REAL dreams posted with a location appear on the map — no mock dots.
-      const pts = dreams.map(d => ({ id: d.id, lat: d.lat, lng: d.lng, label: d.username || 'dreamer', title: d.title, mood: d.mood, mine: !!d.mine, color: colorFor(d) }));
-      setHtml(buildDreamMapHTML({ points: pts, arcs, focus, token: MAPBOX_TOKEN }));
-    })();
+    AsyncStorage.getItem('user')
+      .then((raw) => { try { meRef.current = JSON.parse(raw || '{}').username || null; } catch (_) {} })
+      .catch(() => {});
   }, []);
+
+  const load = useCallback(async ({ initial = false } = {}) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    if (!initial) setRefreshing(true);
+    try {
+      let focus = focusRef.current;
+      let mapRes;
+      if (initial) {
+        // Fetch the dream data and the device location IN PARALLEL, and never let a
+        // slow GPS fix gate the globe: location only decides the initial centre, so
+        // cap the wait at 1.5s and fall back to a world view. Previously these ran
+        // serially (GPS → then network), so a slow/denied GPS delayed the whole map.
+        const locWithTimeout = Promise.race([
+          getLocation().catch(() => null),
+          new Promise((r) => setTimeout(() => r(null), 1500)),
+        ]);
+        const [f, res] = await Promise.all([
+          locWithTimeout,
+          getDreamMap().catch(() => ({ data: { dreams: [], arcs: [] } })),
+        ]);
+        focus = f;
+        focusRef.current = f;
+        mapRes = res;
+      } else {
+        // A refresh that fails leaves the globe exactly as it was — a stale map
+        // beats an error screen over something the viewer is already reading.
+        mapRes = await getDreamMap().catch(() => null);
+        if (!mapRes) return;
+      }
+      const data = mapRes?.data || { dreams: [], arcs: [] };
+      const pts = shape(data);
+      const arcs = data.arcs || [];
+      ptsRef.current = pts;
+      setDreamCount(pts.length);
+      lastLoadRef.current = Date.now();
+      if (initial) {
+        setHtml(buildDreamMapHTML({ points: pts, arcs, focus, token: MAPBOX_TOKEN }));
+      } else {
+        // Swap the data inside the page that is already running. Rebuilding the
+        // HTML would reload the WebView and throw away the viewer's pan and zoom.
+        webRef.current?.injectJavaScript(
+          `window.setDreams && window.setDreams(${jsonForScript(pts)}, ${jsonForScript(arcs)});true;`
+        );
+      }
+    } finally {
+      busyRef.current = false;
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => { load({ initial: true }); }, [load]);
+
+  // Tab screens stay mounted, so returning to the map does not remount it.
+  // Refetch on focus when the dots have had time to go stale.
+  useFocusEffect(useCallback(() => {
+    if (!lastLoadRef.current) return;                       // first load is still running
+    if (Date.now() - lastLoadRef.current < REFRESH_AFTER_MS) return;
+    load();
+  }, [load]));
+
+  // A dream published anywhere in the world lands on the globe as it happens,
+  // with no refetch: the server sends the one new dot, already checked against
+  // the same visibility rules the map query uses.
+  useEffect(() => onSocket('dream:pin', (d) => {
+    if (!d || d.lat == null || d.lng == null) return;
+    if (ptsRef.current.some((p) => p.id === d.id)) return;      // already plotted
+    const pt = {
+      id: d.id, lat: d.lat, lng: d.lng, label: d.username || 'dreamer', title: d.title,
+      mood: d.mood, mine: !!(meRef.current && d.username === meRef.current), color: colorFor(d),
+    };
+    ptsRef.current = ptsRef.current.concat([pt]);
+    setDreamCount(ptsRef.current.length);
+    webRef.current?.injectJavaScript(
+      `window.addDream && window.addDream(${jsonForScript(pt)});true;`
+    );
+  }), []);
+
+  // Tapping Map while the map is already open means "refresh now". That press
+  // fires no focus event, so listen for it directly — and skip the staleness
+  // window, because an explicit tap should always refetch.
+  useEffect(() => navigation.addListener('tabPress', () => {
+    if (!navigation.isFocused()) return;                    // this press is just navigating here
+    haptics.select();
+    load();
+  }), [navigation, load]);
 
   return (
     <View style={s.container}>
       <View style={s.livePill} pointerEvents="none">
-        <View style={s.liveDot} />
+        {refreshing
+          ? <ActivityIndicator size="small" color="#22d3ee" style={s.liveSpin} />
+          : <View style={s.liveDot} />}
         <Text style={s.liveText}>LIVE · {dreamCount} dream{dreamCount === 1 ? '' : 's'} · 48h</Text>
       </View>
 
@@ -82,7 +172,14 @@ export default function WorldMapScreen({ navigation }) {
           javaScriptEnabled
           domStorageEnabled
           geolocationEnabled
-          onLoad={() => setWebReady(true)}
+          onLoad={() => {
+            setWebReady(true);
+            // A live pin can land between building the HTML and the page being
+            // ready to receive it. Push what we hold so the two always agree.
+            webRef.current?.injectJavaScript(
+              `window.setDreams && window.setDreams(${jsonForScript(ptsRef.current)});true;`
+            );
+          }}
           onMessage={(e) => {
             // "View dream →" tapped inside the map → open the post.
             try {
@@ -127,6 +224,7 @@ const s = StyleSheet.create({
   loaderText: { color: colors.subtitle, fontSize: fontSize.sm },
   livePill: { position: 'absolute', top: 14, left: 16, zIndex: 20, flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(7,3,18,0.78)', paddingHorizontal: 13, paddingVertical: 7, borderRadius: 20, borderWidth: 1, borderColor: 'rgba(34,211,238,0.45)', gap: 6 },
   liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#22d3ee' },
+  liveSpin: { width: 7, height: 7, transform: [{ scale: 0.55 }] },
   liveText: { color: '#22d3ee', fontSize: 11, fontWeight: '700', letterSpacing: 0.5 },
   // Floating glassy circular buttons, right-centered (Snapchat-style)
   controls: { position: 'absolute', right: 14, top: '38%', zIndex: 20, gap: 12 },

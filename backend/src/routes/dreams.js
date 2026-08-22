@@ -10,6 +10,7 @@ const { transcribeAudio, analyzeDream, generateDreamImage } = require('../servic
 const { uploadAudio, uploadImages } = require('../services/cloudinaryService');
 const { purgeDream } = require('../services/purgeService');
 const { runDreamMatching } = require('../services/matchingService');
+const { broadcastDreamPin } = require('../services/mapBroadcast');
 const { spendCoins, refund, getPrice, CoinError } = require('../services/coinService');
 const crypto = require('crypto');
 const { embedText, dreamEmbeddingText, toVectorLiteral } = require('../services/embeddingService');
@@ -171,7 +172,12 @@ router.post(
       // Store map coordinates if provided (guarded — column added by migrate_map.js)
       if (lat !== null && lng !== null && Number.isFinite(lat) && Number.isFinite(lng)) {
         pool.query('UPDATE dreams SET lat = $1, lng = $2 WHERE id = $3', [lat, lng, dream.id])
-          .then(() => { dream.lat = lat; dream.lng = lng; })
+          .then(() => {
+            dream.lat = lat; dream.lng = lng;
+            // Only once the coordinates are actually stored — the broadcast reads
+            // the row back, so firing earlier would find no location and skip it.
+            return broadcastDreamPin(dream.id);
+          })
           .catch((e) => logger.warn('Dream location skipped', { error: e.message }));
       }
 
