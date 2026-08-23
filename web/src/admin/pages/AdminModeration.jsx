@@ -52,9 +52,17 @@ export default function AdminModeration() {
                   <span className="adm-dim">{new Date(r.created_at).toLocaleString()}</span>
                 </div>
                 <div className="adm-report-content">
-                  {r.kind === 'comment'
-                    ? <p className="adm-report-text">“{r.comment_content}”</p>
-                    : <><div className="adm-report-title">{r.dream_title || 'Untitled dream'}</div>{r.transcript ? <p className="adm-report-text">{r.transcript.slice(0, 240)}</p> : null}</>}
+                  {r.kind === 'comment' ? (
+                    <p className="adm-report-text">“{r.comment_content}”</p>
+                  ) : r.kind === 'dream' ? (
+                    <><div className="adm-report-title">{r.dream_title || 'Untitled dream'}</div>{r.transcript ? <p className="adm-report-text">{r.transcript.slice(0, 240)}</p> : null}</>
+                  ) : r.evidence ? (
+                    /* A DM report carries a snapshot of the exchange, taken when it
+                       was reported — the messages themselves may since be deleted. */
+                    <><div className="adm-report-title">Reported conversation</div><pre className="adm-report-evidence">{r.evidence}</pre></>
+                  ) : (
+                    <p className="adm-report-text adm-dim">No content attached — this is a report about the account itself.</p>
+                  )}
                 </div>
                 <div className="adm-report-meta">
                   Reported user: <b>@{r.reported_username}</b> <span className={'adm-badge ' + (r.account_status === 'active' ? 'ok' : 'danger')}>{r.account_status}</span>
@@ -65,10 +73,16 @@ export default function AdminModeration() {
               {status === 'pending' ? (
                 <div className="adm-report-actions">
                   <button className="adm-btn" disabled={busy === r.id} onClick={() => act(r.id, adminApi.dismissReport, 'Dismissed')}>Dismiss</button>
-                  {r.kind === 'comment'
-                    ? <button className="adm-btn adm-btn-warn" disabled={busy === r.id} onClick={() => act(r.id, adminApi.removeComment, 'Comment removed')}>Remove comment</button>
-                    : <button className="adm-btn adm-btn-warn" disabled={busy === r.id} onClick={() => act(r.id, adminApi.removeDream, 'Dream removed')}>Remove dream</button>}
-                  <button className="adm-btn adm-btn-danger" disabled={busy === r.id} onClick={() => act(r.id, adminApi.removeAndBan, 'Removed & banned', true)}>Remove & ban</button>
+                  {/* Only offer content takedown when there is content: a DM or
+                      account report has no dream or comment to remove. */}
+                  {r.kind === 'comment' ? (
+                    <button className="adm-btn adm-btn-warn" disabled={busy === r.id} onClick={() => act(r.id, adminApi.removeComment, 'Comment removed')}>Remove comment</button>
+                  ) : r.kind === 'dream' ? (
+                    <button className="adm-btn adm-btn-warn" disabled={busy === r.id} onClick={() => act(r.id, adminApi.removeDream, 'Dream removed')}>Remove dream</button>
+                  ) : null}
+                  <button className="adm-btn adm-btn-danger" disabled={busy === r.id} onClick={() => act(r.id, adminApi.removeAndBan, 'Removed & banned', true)}>
+                    {r.kind === 'comment' || r.kind === 'dream' ? 'Remove & ban' : 'Ban user'}
+                  </button>
                 </div>
               ) : null}
             </div>

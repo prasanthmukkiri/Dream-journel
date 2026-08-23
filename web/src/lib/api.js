@@ -199,5 +199,9 @@ export const api = {
   // Moderation
   blockUser: (userId) => request(`/api/users/${userId}/block`, { method: 'POST' }),
   reportUser: (userId, reason) => request(`/api/users/${userId}/report`, { method: 'POST', body: { reason } }),
+  // Reports the DM conversation, not just the person: the server snapshots the
+  // recent exchange onto the report so a moderator has something to judge.
+  reportConversation: (userId, category, reason) =>
+    request(`/api/messages/${userId}/report`, { method: 'POST', body: { category, reason } }),
   raw: request,
 };

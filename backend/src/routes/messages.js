@@ -7,8 +7,14 @@ const { authenticateToken } = require('../middleware/auth');
 const { emitToUser } = require('../socket');
 const { pushToUser } = require('../services/pushService');
 const { getBlockedIds } = require('../services/moderation');
+const { buildEvidence, MAX_MESSAGES } = require('../utils/reportEvidence');
 
 const REQUEST_LIMIT_PER_HOUR = 15; // cap on new DM requests to strangers (anti-spam)
+
+// Kept in step with the pickers in mobile ChatScreen and web Chat. `child_safety`
+// exists so those reports can be triaged first, and so the published child
+// safety standards describe something the app actually does.
+const REPORT_CATEGORIES = ['harassment', 'spam', 'sexual', 'child_safety', 'violence', 'other'];
 
 // Canonical pair ordering + which side of the row is "mine" / "theirs".
 const pair = (me, other) => (me < other
@@ -263,5 +269,82 @@ router.delete('/:userId', authenticateToken, async (req, res, next) => {
     res.json({ cleared: true, hidden: hide });
   } catch (err) { next(err); }
 });
+
+// POST /api/messages/:userId/report — send this conversation to moderators.
+//
+// The recent exchange is snapshotted onto the report rather than read live
+// later: the sender can delete their own messages, which is the first thing
+// someone does after being reported, and a snapshot means moderators read the
+// reported moment instead of holding an open window onto a private chat.
+router.post(
+  '/:userId/report',
+  authenticateToken,
+  [
+    body('category').optional().trim().isIn(REPORT_CATEGORIES).withMessage('Unknown report category'),
+    body('reason').optional().trim().isLength({ max: 500 }),
+  ],
+  async (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg || 'Invalid report' });
+    try {
+      const peerId = req.params.userId;
+      if (peerId === req.user.id) return res.status(400).json({ error: 'You cannot report yourself.' });
+
+      // Both names from the database rather than the JWT: username is only on the
+      // token if it was minted with one, and a mislabelled snapshot is worse than
+      // an extra column in a query we are already running.
+      const who = await pool.query('SELECT id, username FROM users WHERE id = ANY($1::uuid[])', [[req.user.id, peerId]]);
+      const peer = who.rows.find((u) => u.id === peerId);
+      const me = who.rows.find((u) => u.id === req.user.id);
+      if (!peer) return res.status(404).json({ error: 'That account no longer exists.' });
+
+      // Newest first so the cap keeps the most recent exchange, then reversed
+      // because the snapshot reads oldest-first like the chat does.
+      const thread = await pool.query(
+        `SELECT sender_id, content, created_at
+           FROM messages
+          WHERE (sender_id = $1 AND receiver_id = $2) OR (sender_id = $2 AND receiver_id = $1)
+          ORDER BY created_at DESC
+          LIMIT $3`,
+        [req.user.id, peerId, MAX_MESSAGES]
+      );
+
+      const evidence = buildEvidence({
+        messages: thread.rows.reverse(),
+        reporterId: req.user.id,
+        reportedName: peer.username || 'user',
+        reporterName: me?.username || 'reporter',
+      });
+
+      const category = req.body.category || 'other';
+      const note = (req.body.reason || '').slice(0, 500);
+      const reason = note ? `DM report (${category}): ${note}` : `DM report (${category})`;
+
+      // One open report per reporter/reported pair: reporting again refreshes
+      // the evidence instead of adding a row, so the queue can't be flooded —
+      // while still letting someone report a second incident.
+      const open = await pool.query(
+        `SELECT id FROM reports
+          WHERE reporter_id = $1 AND reported_user_id = $2 AND status = 'pending'
+            AND dream_id IS NULL AND comment_id IS NULL
+          LIMIT 1`,
+        [req.user.id, peerId]
+      );
+      if (open.rows[0]) {
+        await pool.query(
+          'UPDATE reports SET reason = $1, evidence = $2, created_at = NOW() WHERE id = $3',
+          [reason, evidence, open.rows[0].id]
+        );
+      } else {
+        await pool.query(
+          'INSERT INTO reports (reporter_id, reported_user_id, reason, evidence) VALUES ($1, $2, $3, $4)',
+          [req.user.id, peerId, reason, evidence]
+        );
+      }
+
+      res.json({ reported: true });
+    } catch (err) { next(err); }
+  }
+);
 
 module.exports = router;

@@ -330,6 +330,11 @@ export const unblockUser = (userId) =>
 export const reportUser = (userId, reason) =>
   api.post(`/api/users/${userId}/report`, { reason });
 
+// Reports the DM conversation, not just the person: the server snapshots the
+// recent exchange onto the report so a moderator has something to judge.
+export const reportConversation = (userId, category, reason) =>
+  api.post(`/api/messages/${userId}/report`, { category, reason });
+
 // Coins / wallet
 export const getWallet = () => api.get('/api/coins/wallet');
 export const getCoinPacks = () => api.get('/api/coins/packs');

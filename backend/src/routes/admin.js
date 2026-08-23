@@ -597,10 +597,16 @@ router.get('/reports', notSupport, async (req, res, next) => {
     const limit = 30;
     const offset = (page - 1) * limit;
     const { rows } = await pool.query(
-      `SELECT r.id, r.reason, r.status, r.created_at,
+      `SELECT r.id, r.reason, r.status, r.created_at, r.evidence,
               r.dream_id, d.title AS dream_title, d.transcript, d.is_public, d.image_url,
               r.comment_id, c.content AS comment_content,
-              CASE WHEN r.comment_id IS NOT NULL THEN 'comment' ELSE 'dream' END AS kind,
+              -- A DM or profile report carries neither a dream nor a comment, and
+              -- was previously labelled 'dream', which offered moderators dream
+              -- actions for content that does not exist.
+              CASE WHEN r.comment_id IS NOT NULL THEN 'comment'
+                   WHEN r.dream_id IS NOT NULL THEN 'dream'
+                   WHEN r.evidence IS NOT NULL THEN 'message'
+                   ELSE 'user' END AS kind,
               ru.username AS reported_username, ru.id AS reported_user_id, ru.account_status,
               rep.username AS reporter_username
        FROM reports r
@@ -680,7 +686,7 @@ router.post('/reports/:id/remove-and-ban', notSupport, async (req, res, next) =>
       }
     }
     await pool.query("UPDATE reports SET status = 'actioned' WHERE id = $1", [req.params.id]);
-    logAudit(req.admin, 'remove_and_ban', { targetType: 'user', targetId: reported_user_id, detail: `${banType} ban + removed ${comment_id ? 'comment' : 'dream'}` });
+    logAudit(req.admin, 'remove_and_ban', { targetType: 'user', targetId: reported_user_id, detail: `${banType} ban${comment_id ? ' + removed comment' : dream_id ? ' + removed dream' : ' (no content to remove)'}` });
     res.json({ ok: true });
   } catch (err) { next(err); }
 });

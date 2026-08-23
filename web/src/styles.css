@@ -744,6 +744,22 @@ button.rc-act:hover { border-color: var(--border-bright); color: #fff; }
 .dmap-live { width: 7px; height: 7px; border-radius: 50%; background: var(--cyan); animation: pulse 1.6s infinite; }
 /* Quicker beat while the map is refetching its dots. */
 .dmap-live.busy { animation: pulse .55s infinite; }
+
+/* Report a conversation — reasons + optional note. Replaces a window.prompt,
+   which browsers can block and which cannot offer categories. */
+.rp-scrim { position: fixed; inset: 0; z-index: 200; background: rgba(4,2,12,.72); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 20px; }
+.rp-card { width: min(420px, 100%); max-height: 86vh; overflow-y: auto; background: #141024; border: 1px solid rgba(139,92,246,.32); border-radius: 18px; padding: 22px; box-shadow: 0 24px 60px -12px rgba(0,0,0,.7); }
+.rp-title { margin: 0 0 6px; font-size: 18px; font-weight: 800; color: #f5f3ff; }
+.rp-sub { margin: 0 0 14px; font-size: 13.5px; line-height: 1.5; color: var(--subtitle, #9d93bd); }
+.rp-note { width: 100%; min-height: 70px; resize: vertical; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.09); border-radius: 12px; color: #f5f3ff; font: inherit; font-size: 14px; padding: 10px 13px; }
+.rp-note::placeholder { color: rgba(255,255,255,.28); }
+.rp-prompt { margin: 16px 0 8px; font-size: 11px; font-weight: 800; letter-spacing: .7px; color: var(--subtitle, #9d93bd); }
+.rp-reasons { display: flex; flex-direction: column; gap: 8px; }
+.rp-reasons button { width: 100%; text-align: left; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); border-radius: 12px; color: #f5f3ff; font: inherit; font-size: 14.5px; padding: 12px 14px; cursor: pointer; transition: background .15s, border-color .15s; }
+.rp-reasons button:hover:not(:disabled) { background: rgba(245,158,11,.14); border-color: rgba(245,158,11,.45); }
+.rp-reasons button:disabled { opacity: .45; cursor: default; }
+.rp-err { margin-top: 12px; color: #f87171; font-size: 13.5px; }
+.rp-cancel { width: 100%; margin-top: 14px; background: none; border: none; color: var(--subtitle, #9d93bd); font: inherit; font-size: 14.5px; padding: 10px; cursor: pointer; }
 .dmap-controls { position: absolute; top: 18px; right: 20px; z-index: 10; display: flex; flex-direction: column; background: rgba(10,8,22,.5); border: 1px solid rgba(139,92,246,.35); border-radius: 14px; overflow: hidden; backdrop-filter: blur(16px) saturate(1.2); box-shadow: 0 10px 30px -8px rgba(0,0,0,.5); }
 .dmap-controls button { width: 42px; height: 42px; background: none; border: none; border-bottom: 1px solid rgba(139,92,246,.2); color: #fff; font-size: 18px; }
 .dmap-controls button:last-child { border-bottom: none; }

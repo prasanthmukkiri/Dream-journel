@@ -381,3 +381,14 @@
 .adm-support-pop-open { background: linear-gradient(90deg,#7c3aed,#ec4899); color: #fff; border: none; border-radius: 9px; padding: 7px 13px; font-size: 12.5px; font-weight: 800; cursor: pointer; }
 .adm-support-pop-dismiss { background: rgba(255,255,255,.06); color: #c9c4dd; border: none; border-radius: 9px; padding: 7px 12px; font-size: 12.5px; font-weight: 600; cursor: pointer; }
 .adm-support-pop-x { position: absolute; top: 8px; right: 10px; background: none; border: none; color: #7a7594; font-size: 13px; cursor: pointer; padding: 2px; line-height: 1; }
+
+
+/* Snapshot of a reported DM exchange. Pre-wrapped and scrollable: it is a
+   verbatim transcript, so it must not be reflowed or silently truncated. */
+.adm-report-evidence {
+  margin: 8px 0 0; max-height: 260px; overflow: auto;
+  background: rgba(0,0,0,.28); border: 1px solid rgba(255,255,255,.08);
+  border-radius: 10px; padding: 12px 14px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px; line-height: 1.65; white-space: pre-wrap; word-break: break-word;
+}

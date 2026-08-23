@@ -1,11 +1,17 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, Alert, RefreshControl, Image } from 'react-native';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, Alert, RefreshControl, Image, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { adminGetReports, adminDismissReport, adminRemoveReportedDream, adminRemoveReportedComment, adminRemoveAndBan } from '../../services/api';
 import { colors } from '../../utils/theme';
 import ErrorRetry from '../../components/ErrorRetry';
 
 const FILTERS = [['pending', 'Pending'], ['reviewed', 'Reviewed'], ['actioned', 'Actioned'], ['all', 'All']];
+
+// A report is about a dream, a comment, a DM conversation, or an account.
+// Anything without a dream or comment used to be labelled "Dream", which
+// offered moderators takedown actions for content that does not exist.
+const KIND_LABEL = { comment: 'Comment', dream: 'Dream', message: 'Messages', user: 'Account' };
+const KIND_ICON  = { comment: 'chatbubble', dream: 'cloud', message: 'mail', user: 'person' };
 
 export default function AdminModeration() {
   const [status, setStatus] = useState('pending');
@@ -51,7 +57,13 @@ export default function AdminModeration() {
   };
 
   const confirmRemoveBan = (item) => {
-    Alert.alert('Remove & ban author', `Take down this ${item.kind} and ban @${item.reported_username || 'user'}?`, [
+    const hasContent = item.kind === 'comment' || item.kind === 'dream';
+    Alert.alert(
+      hasContent ? 'Remove & ban author' : 'Ban user',
+      hasContent
+        ? `Take down this ${item.kind} and ban @${item.reported_username || 'user'}?`
+        : `Ban @${item.reported_username || 'user'}? There is no post to take down.`,
+      [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Temp ban 7d', onPress: () => act(item.id, (id) => adminRemoveAndBan(id, 'temp')) },
       { text: 'Permanent ban', style: 'destructive', onPress: () => act(item.id, (id) => adminRemoveAndBan(id, 'perm')) },
@@ -88,9 +100,9 @@ export default function AdminModeration() {
           renderItem={({ item }) => (
             <View style={s.card}>
               <View style={s.head}>
-                <View style={[s.kindPill, item.kind === 'comment' ? s.kindComment : s.kindDream]}>
-                  <Ionicons name={item.kind === 'comment' ? 'chatbubble' : 'cloud'} size={11} color="#fff" />
-                  <Text style={s.kindTxt}>{item.kind === 'comment' ? 'Comment' : 'Dream'}</Text>
+                <View style={[s.kindPill, KIND_STYLE[item.kind] || s.kindDream]}>
+                  <Ionicons name={KIND_ICON[item.kind] || 'cloud'} size={11} color="#fff" />
+                  <Text style={s.kindTxt}>{KIND_LABEL[item.kind] || 'Dream'}</Text>
                 </View>
                 <View style={s.reasonPill}><Text style={s.reasonTxt}>{item.reason || 'reported'}</Text></View>
                 {item.status !== 'pending' && <Text style={s.statusTag}>· {item.status}</Text>}
@@ -103,11 +115,20 @@ export default function AdminModeration() {
                 <View style={{ flex: 1 }}>
                   {item.kind === 'comment' ? (
                     item.comment_content ? <Text style={s.snippet} numberOfLines={4}>“{item.comment_content}”</Text> : <Text style={s.snippetDim}>Comment deleted.</Text>
-                  ) : (
+                  ) : item.kind === 'dream' ? (
                     <>
                       <Text style={s.dreamTitle} numberOfLines={1}>{item.dream_title || 'Untitled dream'}</Text>
                       {item.transcript ? <Text style={s.snippet} numberOfLines={3}>{item.transcript}</Text> : <Text style={s.snippetDim}>Dream unavailable.</Text>}
                     </>
+                  ) : item.evidence ? (
+                    <>
+                      <Text style={s.dreamTitle} numberOfLines={1}>Reported conversation</Text>
+                      {/* Snapshot taken when it was reported — the messages themselves
+                          may since have been deleted by the sender. */}
+                      <Text style={s.evidence} numberOfLines={10}>{item.evidence}</Text>
+                    </>
+                  ) : (
+                    <Text style={s.snippetDim}>No content attached — a report about the account itself.</Text>
                   )}
                 </View>
               </View>
@@ -154,6 +175,8 @@ const s = StyleSheet.create({
   kindPill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 9, paddingVertical: 3, borderRadius: 8 },
   kindDream: { backgroundColor: 'rgba(139,92,246,0.35)' },
   kindComment: { backgroundColor: 'rgba(34,211,238,0.3)' },
+  kindMessage: { backgroundColor: 'rgba(245,158,11,0.35)' },
+  kindUser: { backgroundColor: 'rgba(248,113,113,0.3)' },
   kindTxt: { color: '#fff', fontSize: 10, fontWeight: '800' },
   reasonPill: { backgroundColor: 'rgba(248,113,113,0.2)', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 8 },
   reasonTxt: { color: '#fca5a5', fontSize: 11, fontWeight: '800', textTransform: 'capitalize' },
@@ -163,6 +186,12 @@ const s = StyleSheet.create({
   dreamTitle: { color: '#fff', fontSize: 15, fontWeight: '800' },
   snippet: { color: colors.textDim, fontSize: 13, lineHeight: 19, marginTop: 4 },
   snippetDim: { color: colors.muted, fontSize: 12, fontStyle: 'italic', marginTop: 4 },
+  // Verbatim transcript — monospaced so the timestamps and names line up.
+  evidence: {
+    color: colors.text, fontSize: 11.5, lineHeight: 17, marginTop: 6,
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    backgroundColor: 'rgba(0,0,0,0.28)', borderRadius: 8, padding: 10,
+  },
   meta: { color: colors.subtitle, fontSize: 11, marginTop: 8 },
   actions: { flexDirection: 'row', gap: 10, marginTop: 12 },
   btn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 10, borderRadius: 12, borderWidth: 1 },
@@ -171,3 +200,10 @@ const s = StyleSheet.create({
   removeBan: { borderColor: 'rgba(251,113,133,0.5)', backgroundColor: 'rgba(251,113,133,0.1)', marginTop: 10 },
   btnTxt: { fontWeight: '700', fontSize: 13 },
 });
+
+const KIND_STYLE = {
+  comment: s.kindComment,
+  dream: s.kindDream,
+  message: s.kindMessage,
+  user: s.kindUser,
+};

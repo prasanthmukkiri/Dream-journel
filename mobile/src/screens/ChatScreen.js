@@ -7,9 +7,21 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getMessages, sendMessage, deleteMessage, clearChat, markThreadRead, blockUser, reportUser } from '../services/api';
+import { getMessages, sendMessage, deleteMessage, clearChat, markThreadRead, blockUser, reportConversation } from '../services/api';
 import { connectSocket, getSocket, onSocket, emitSocket } from '../services/socket';
 import { colors, fontSize, spacing, borderRadius } from '../utils/theme';
+
+// Kept in step with REPORT_CATEGORIES in backend/src/routes/messages.js and the
+// picker on web. Child safety is listed on its own so those reports can be
+// triaged first rather than buried inside "something else".
+const REPORT_REASONS = [
+  ['harassment',   'Harassment or bullying'],
+  ['spam',         'Spam or a scam'],
+  ['sexual',       'Sexual content'],
+  ['child_safety', 'Child safety concern'],
+  ['violence',     'Threat or violence'],
+  ['other',        'Something else'],
+];
 import haptics from '../utils/haptics';
 import { readCache, writeCache } from '../utils/dataCache';
 
@@ -30,6 +42,10 @@ export default function ChatScreen({ route, navigation }) {
   const [peerTyping, setPeerTyping] = useState(false);
   const [seen, setSeen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportNote, setReportNote] = useState('');
+  const [reportBusy, setReportBusy] = useState(false);
+  const [reportErr, setReportErr] = useState(null);
   const [loading, setLoading] = useState(true);
   const flatRef = useRef(null);
   const typingTimer = useRef(null);
@@ -159,7 +175,15 @@ export default function ChatScreen({ route, navigation }) {
     Alert.alert(`Block @${match?.matched_username || 'user'}?`, 'They won\'t be able to message you, and this chat will be hidden.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Block', style: 'destructive', onPress: async () => {
-        try { await blockUser(peerId); } catch (_) {}
+        // Only leave the chat once the block actually succeeded. Closing the
+        // screen after a failed request tells someone they are protected when
+        // nothing happened.
+        try {
+          await blockUser(peerId);
+        } catch (e) {
+          Alert.alert("Couldn't block", e?.response?.data?.error || 'Please check your connection and try again.');
+          return;
+        }
         navigation.canGoBack() ? navigation.goBack() : navigation.navigate('MainTabs');
       } },
     ]);
@@ -168,13 +192,28 @@ export default function ChatScreen({ route, navigation }) {
   const onReport = () => {
     setMenuOpen(false);
     if (!peerId) return;
-    Alert.alert(`Report @${match?.matched_username || 'user'}?`, 'This sends the conversation to our moderators for review.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Report', style: 'destructive', onPress: async () => {
-        try { await reportUser(peerId, 'Reported from chat'); } catch (_) {}
-        Alert.alert('Thanks', 'Report submitted. Our team will review it.');
-      } },
-    ]);
+    setReportNote('');
+    setReportErr(null);
+    setReportOpen(true);
+  };
+
+  const submitReport = async (category) => {
+    if (reportBusy) return;
+    setReportBusy(true);
+    setReportErr(null);
+    try {
+      await reportConversation(peerId, category, reportNote.trim());
+      haptics.success();
+      setReportOpen(false);
+      Alert.alert('Report sent', 'Our moderators can see this conversation and will review it. You can block this person as well if you want to.');
+    } catch (e) {
+      // Never claim a report was filed when it was not — someone reporting
+      // harassment would walk away believing they are protected.
+      haptics.error();
+      setReportErr(e?.response?.data?.error || 'Report not sent. Please check your connection and try again.');
+    } finally {
+      setReportBusy(false);
+    }
   };
 
   const formatTime = (d) => {
@@ -226,7 +265,7 @@ export default function ChatScreen({ route, navigation }) {
             </TouchableOpacity>
             <TouchableOpacity style={s.menuItem} onPress={onReport}>
               <Ionicons name="flag-outline" size={20} color="#f59e0b" />
-              <Text style={[s.menuTxt, { color: '#f59e0b' }]}>Report user</Text>
+              <Text style={[s.menuTxt, { color: '#f59e0b' }]}>Report conversation</Text>
             </TouchableOpacity>
             <TouchableOpacity style={s.menuItem} onPress={onBlock}>
               <Ionicons name="ban-outline" size={20} color="#f87171" />
@@ -237,6 +276,51 @@ export default function ChatScreen({ route, navigation }) {
             </TouchableOpacity>
           </View>
         </TouchableOpacity>
+      </Modal>
+
+      {/* Report reasons. Picking one sends the report, so the optional note sits
+          above them - by the time you choose a reason you are done typing. */}
+      <Modal visible={reportOpen} transparent animationType="fade" onRequestClose={() => setReportOpen(false)}>
+        <View style={s.menuOverlay}>
+          <View style={s.menuCard}>
+            <Text style={s.reportTitle}>Report this conversation</Text>
+            <Text style={s.reportSub}>
+              Moderators will be able to read the recent messages between you and @{match?.matched_username || 'this person'}.
+            </Text>
+
+            <TextInput
+              style={s.reportNote}
+              value={reportNote}
+              onChangeText={setReportNote}
+              placeholder="Anything else we should know? (optional)"
+              placeholderTextColor="rgba(255,255,255,0.28)"
+              maxLength={500}
+              multiline
+              editable={!reportBusy}
+            />
+
+            <Text style={s.reportPrompt}>WHAT IS HAPPENING?</Text>
+            {REPORT_REASONS.map(([key, label]) => (
+              <TouchableOpacity
+                key={key}
+                style={[s.menuItem, reportBusy && { opacity: 0.45 }]}
+                disabled={reportBusy}
+                onPress={() => submitReport(key)}
+                activeOpacity={0.75}
+              >
+                <Ionicons name="flag-outline" size={18} color="#f59e0b" />
+                <Text style={s.menuTxt}>{label}</Text>
+              </TouchableOpacity>
+            ))}
+
+            {reportBusy ? <ActivityIndicator color="#f59e0b" style={{ marginVertical: 10 }} /> : null}
+            {reportErr ? <Text style={s.reportErr}>{reportErr}</Text> : null}
+
+            <TouchableOpacity style={[s.menuItem, s.menuCancel]} disabled={reportBusy} onPress={() => setReportOpen(false)}>
+              <Text style={[s.menuTxt, { color: colors.subtitle, marginLeft: 0 }]}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
       </Modal>
 
       <KeyboardAvoidingView
@@ -368,6 +452,16 @@ const s = StyleSheet.create({
   menuItem: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 22, paddingVertical: 16 },
   menuTxt: { color: '#f5f3ff', fontSize: 16, fontWeight: '600' },
   menuCancel: { justifyContent: 'center', borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.08)', marginTop: 4 },
+  reportTitle: { color: '#f5f3ff', fontSize: 17, fontWeight: '800', paddingHorizontal: 22, paddingTop: 16 },
+  reportSub: { color: colors.subtitle, fontSize: 13, lineHeight: 19, paddingHorizontal: 22, paddingTop: 6, paddingBottom: 12 },
+  reportNote: {
+    marginHorizontal: 22, marginBottom: 12, minHeight: 64, maxHeight: 120,
+    backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: 12, borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.09)', color: '#f5f3ff', fontSize: 14,
+    paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10, textAlignVertical: 'top',
+  },
+  reportPrompt: { color: colors.subtitle, fontSize: 11, fontWeight: '800', letterSpacing: 0.7, paddingHorizontal: 22, paddingBottom: 4 },
+  reportErr: { color: '#f87171', fontSize: 13, paddingHorizontal: 22, paddingBottom: 6 },
   headerAvatar: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', shadowColor: '#7c3aed', shadowOpacity: 0.6, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 6 },
   headerAvatarText: { color: '#fff', fontWeight: '800', fontSize: 18 },
   headerInfo: { flex: 1 },

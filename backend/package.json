@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
+    "test": "node --test \"src/**/*.test.js\"",
     "db:migrate": "node database/migrate.js",
     "db:setup": "node database/migrate-all.js",
     "db:setup:plan": "node database/migrate-all.js --plan"

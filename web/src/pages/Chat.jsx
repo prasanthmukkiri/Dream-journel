@@ -3,6 +3,18 @@ import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { api } from '../lib/api';
 import { onSocket, emitSocket } from '../lib/socket';
 
+// Kept in step with REPORT_CATEGORIES in backend/src/routes/messages.js and the
+// picker in mobile ChatScreen. Child safety is listed on its own so those
+// reports can be triaged first rather than buried inside "something else".
+const REPORT_REASONS = [
+  ['harassment',   'Harassment or bullying'],
+  ['spam',         'Spam or a scam'],
+  ['sexual',       'Sexual content'],
+  ['child_safety', 'Child safety concern'],
+  ['violence',     'Threat or violence'],
+  ['other',        'Something else'],
+];
+
 const timeShort = (d) => new Date(d).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
 // "Today" / "Yesterday" / "Mon, Jul 14" (+ year when it isn't this year)
@@ -49,6 +61,10 @@ export default function Chat() {
   const [online, setOnline] = useState(false);
   const [typing, setTyping] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportNote, setReportNote] = useState('');
+  const [reportBusy, setReportBusy] = useState(false);
+  const [reportErr, setReportErr] = useState(null);
   const [muted, setMuted] = useState(false);
   const [toast, setToast] = useState('');
   const [peer, setPeer] = useState({ username: location.state?.username || '', avatar: location.state?.avatar || '' });
@@ -153,11 +169,28 @@ export default function Chat() {
     try { await api.blockUser(id); showToast('User blocked'); setTimeout(() => navigate('/messages'), 800); }
     catch { showToast('Failed'); }
   };
-  const report = async () => {
+  const report = () => {
     setMenu(false);
-    const reason = window.prompt('Report this user — reason:');
-    if (!reason) return;
-    try { await api.reportUser(id, reason); showToast('Report sent'); } catch { showToast('Failed'); }
+    setReportNote('');
+    setReportErr(null);
+    setReportOpen(true);
+  };
+
+  const submitReport = async (category) => {
+    if (reportBusy) return;
+    setReportBusy(true);
+    setReportErr(null);
+    try {
+      await api.reportConversation(id, category, reportNote.trim());
+      setReportOpen(false);
+      showToast('Report sent — moderators will review it');
+    } catch (e) {
+      // Never say it was sent when it was not: someone reporting harassment
+      // would walk away believing they are protected.
+      setReportErr(e?.message || 'Report not sent. Please check your connection and try again.');
+    } finally {
+      setReportBusy(false);
+    }
   };
 
   const avatar = peer.avatar || `https://api.dicebear.com/7.x/thumbs/png?seed=${peer.username || id}`;
@@ -166,6 +199,33 @@ export default function Chat() {
   return (
     <div className="chat">
       {toast ? <div className="pf-toast">{toast}</div> : null}
+
+      {reportOpen ? (
+        <div className="rp-scrim" onClick={() => !reportBusy && setReportOpen(false)}>
+          <div className="rp-card" onClick={(e) => e.stopPropagation()}>
+            <h3 className="rp-title">Report this conversation</h3>
+            <p className="rp-sub">
+              Moderators will be able to read the recent messages between you and @{peer.username || 'this person'}.
+            </p>
+            <textarea
+              className="rp-note"
+              value={reportNote}
+              onChange={(e) => setReportNote(e.target.value)}
+              placeholder="Anything else we should know? (optional)"
+              maxLength={500}
+              disabled={reportBusy}
+            />
+            <div className="rp-prompt">WHAT IS HAPPENING?</div>
+            <div className="rp-reasons">
+              {REPORT_REASONS.map(([key, label]) => (
+                <button key={key} disabled={reportBusy} onClick={() => submitReport(key)}>🚩 {label}</button>
+              ))}
+            </div>
+            {reportErr ? <div className="rp-err">{reportErr}</div> : null}
+            <button className="rp-cancel" disabled={reportBusy} onClick={() => setReportOpen(false)}>Cancel</button>
+          </div>
+        </div>
+      ) : null}
 
       <div className="chat-head">
         <button className="ep-back" onClick={() => navigate('/messages')}>‹</button>
