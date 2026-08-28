@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { banMessage, banHasElapsed } = require('../utils/banCheck');
 const { body, validationResult } = require('express-validator');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
@@ -34,6 +35,25 @@ const validatePhone = body('phone')
   .trim()
   .matches(/^\+91[6-9]\d{9}$/)
   .withMessage('Valid Indian phone number required (+91XXXXXXXXXX)');
+
+// Applied at EVERY path that mints a token. See utils/banCheck.js for why the
+// check lives here and not in authenticateToken. Returns true when it has
+// already answered the request, so callers just `if (await blockIfBanned(...)) return;`.
+async function blockIfBanned(res, user) {
+  const msg = banMessage(user);
+  if (msg) {
+    res.status(403).json({ error: msg });
+    return true;
+  }
+  if (banHasElapsed(user)) {
+    await pool.query(
+      "UPDATE users SET account_status='active', banned_until=NULL, ban_reason=NULL WHERE id=$1",
+      [user.id]
+    ).catch(() => {});
+    user.account_status = 'active';
+  }
+  return false;
+}
 
 router.post('/send-otp', authLimiter, validatePhone, async (req, res, next) => {
   const errors = validationResult(req);
@@ -81,7 +101,7 @@ router.post(
         return res.status(401).json({ error: 'Invalid or expired OTP' });
       }
 
-      let user = await pool.query('SELECT id, phone, username, avatar_url, dream_streak FROM users WHERE phone = $1', [phone]);
+      let user = await pool.query('SELECT id, phone, username, avatar_url, dream_streak, account_status, banned_until, ban_reason FROM users WHERE phone = $1', [phone]);
 
       if (user.rows.length === 0) {
         const username = `dreamer_${Math.random().toString(36).slice(2, 8)}`;
@@ -94,6 +114,7 @@ router.post(
       }
 
       const userData = user.rows[0];
+      if (await blockIfBanned(res, userData)) return;
 
       const accessToken = jwt.sign(
         { id: userData.id, phone: userData.phone },
@@ -133,8 +154,11 @@ router.post('/refresh', async (req, res, next) => {
       return res.status(401).json({ error: 'Invalid refresh token' });
     }
 
-    const user = await pool.query('SELECT id, phone, username FROM users WHERE id = $1', [uid]);
+    const user = await pool.query('SELECT id, phone, username, account_status, banned_until, ban_reason FROM users WHERE id = $1', [uid]);
     if (user.rows.length === 0) return res.status(401).json({ error: 'User not found' });
+    // Without this a banned user keeps minting access tokens for the refresh
+    // cookie's full 30 days, which made every ban advisory.
+    if (await blockIfBanned(res, user.rows[0])) return;
 
     const accessToken = jwt.sign(
       { id: user.rows[0].id, username: user.rows[0].username, phone: user.rows[0].phone },
@@ -192,9 +216,10 @@ router.post('/handoff', authLimiter, async (req, res, next) => {
     if (!userId) return res.status(401).json({ error: 'This checkout link has expired. Please try again from the app.' });
     await redis.del(key).catch(() => {}); // one-time use — burn it immediately
 
-    const uq = await pool.query('SELECT id, username, email, avatar_url FROM users WHERE id = $1', [String(userId)]);
+    const uq = await pool.query('SELECT id, username, email, avatar_url, account_status, banned_until, ban_reason FROM users WHERE id = $1', [String(userId)]);
     const user = uq.rows[0];
     if (!user) return res.status(404).json({ error: 'Account not found' });
+    if (await blockIfBanned(res, user)) return;
 
     const accessToken = jwt.sign({ id: user.id, username: user.username }, process.env.JWT_ACCESS_SECRET, { expiresIn: '1h' });
     const refreshTok = await refreshStore.issueRefresh(redis, user.id);
@@ -258,6 +283,7 @@ router.post('/google', authLimiter,
           return res.status(404).json({ error: 'No Hallune account found for this Google email. Please register first.' });
         }
         const user = existing.rows[0];
+        if (await blockIfBanned(res, user)) return;
         if (picture && user.avatar_url !== picture) {
           await pool.query('UPDATE users SET avatar_url=$1, updated_at=NOW() WHERE id=$2', [picture, user.id]);
           user.avatar_url = picture;
@@ -272,6 +298,7 @@ router.post('/google', authLimiter,
       if (existing.rows.length > 0) {
         // Account exists — just log them in
         const user = existing.rows[0];
+        if (await blockIfBanned(res, user)) return;
         const accessToken = jwt.sign({ id: user.id, username: user.username }, process.env.JWT_ACCESS_SECRET, { expiresIn: '1h' });
         const refreshTok  = await refreshStore.issueRefresh(redis, user.id);
         res.cookie('refreshToken', refreshTok, refreshCookieOpts());
@@ -471,16 +498,7 @@ router.post('/login', authLimiter,
       const match = await bcrypt.compare(password, user.password_hash);
       if (!match) return res.status(401).json({ error: 'Invalid email or password' });
 
-      // Ban enforcement
-      if (user.account_status === 'perm_banned') {
-        return res.status(403).json({ error: 'This account has been permanently suspended.' + (user.ban_reason ? ` Reason: ${user.ban_reason}` : '') });
-      }
-      if (user.account_status === 'temp_banned') {
-        if (user.banned_until && new Date(user.banned_until).getTime() > Date.now()) {
-          return res.status(403).json({ error: `Account suspended until ${new Date(user.banned_until).toISOString().slice(0, 10)}.` + (user.ban_reason ? ` Reason: ${user.ban_reason}` : '') });
-        }
-        await pool.query("UPDATE users SET account_status='active', banned_until=NULL, ban_reason=NULL WHERE id=$1", [user.id]).catch(() => {});
-      }
+      if (await blockIfBanned(res, user)) return;
 
       const accessToken = jwt.sign({ id: user.id, username: user.username }, process.env.JWT_ACCESS_SECRET, { expiresIn: '1h' });
       const refreshTok  = await refreshStore.issueRefresh(redis, user.id);
