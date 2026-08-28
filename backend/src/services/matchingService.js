@@ -30,7 +30,11 @@ const MAX_MATCHES = 3;
 // Fallback path only: fraction of the LARGER symbol set that must be shared.
 const MIN_SYMBOL_SCORE = 0.85;
 
-const intersect = (a = [], b = []) => a.filter((s) => b.includes(s));
+// Sorted, so the shared-symbol list is identical whichever dream is "mine".
+// A match is stored once per direction and the matches endpoint UNIONs both
+// halves; an array that differed only in order made UNION treat the two rows as
+// distinct and showed the same pair to the user twice.
+const intersect = (a = [], b = []) => a.filter((s) => b.includes(s)).sort();
 
 // A dream can reach matching before its vector has been written (the composer
 // embeds in the background, and publish can arrive at any point after). Compute

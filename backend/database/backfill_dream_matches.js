@@ -12,8 +12,12 @@ const WINDOW_DAYS = 3650; // ~10 years = effectively all-time
 (async () => {
   console.log('Backfilling dream matches across all public dreams…');
   try {
+    // Candidates are dreams the matcher can actually score. Matching is semantic
+    // now, so an embedding is enough — the old "at least 2 symbols" filter was
+    // written for the symbol-overlap matcher and silently skipped every embedded
+    // dream whose AI analysis produced no symbols.
     const { rows } = await pool.query(
-      "SELECT id, symbols FROM dreams WHERE is_public = true AND array_length(symbols,1) >= 2 ORDER BY created_at ASC"
+      "SELECT id, symbols FROM dreams WHERE is_public = true AND (embedding IS NOT NULL OR array_length(symbols,1) >= 2) ORDER BY created_at ASC"
     );
     console.log(`  ${rows.length} candidate dreams`);
     let total = 0;
