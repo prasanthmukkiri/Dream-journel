@@ -18,6 +18,7 @@ const { embedText, dreamEmbeddingText, toVectorLiteral } = require('../services/
 const { recomputeTasteVector } = require('../services/tasteService');
 const { buildForYouPage } = require('../services/forYouService');
 const { getBlockedIds } = require('../services/moderation');
+const { maskAnonymousRow } = require('../utils/postShape');
 const { maybeCreateConnection } = require('../services/connectionService');
 const { isTextSafe, isImageSafe } = require('../services/moderationAI');
 const feedConfig = require('../config/feedConfig');
@@ -253,7 +254,9 @@ router.get('/feed', authenticateToken, async (req, res, next) => {
       [req.user.id, limit, offset, blocked]
     );
 
-    const response = { dreams: rows, page, hasMore: rows.length === limit };
+    // Masked BEFORE caching — an unmasked row written to Redis would keep
+    // leaking for the full 5 minutes even after this request returned.
+    const response = { dreams: rows.map(maskAnonymousRow), page, hasMore: rows.length === limit };
     if (blocked.length === 0) redis.set(cacheKey, response, { ex: 300 }).catch(() => {});
 
     res.json(response);
@@ -309,7 +312,7 @@ router.get('/following', authenticateToken, async (req, res, next) => {
     const items = hasMore ? rows.slice(0, limit) : rows;
     const nextCursor = items.length ? items[items.length - 1].created_at : null;
 
-    res.json({ dreams: items, nextCursor, hasMore });
+    res.json({ dreams: items.map(maskAnonymousRow), nextCursor, hasMore });
   } catch (err) {
     next(err);
   }
@@ -397,6 +400,26 @@ router.get('/map', optionalAuth, async (req, res, next) => {
 
 router.get('/matches', authenticateToken, async (req, res, next) => {
   try {
+    // Anonymous dreams are excluded from BOTH directions of the union.
+    //
+    // This endpoint hands the client matched_user_id / matched_username /
+    // matched_avatar and both clients build a "Message @username" button from
+    // them, so a match involving an anonymous dream named its author on the one
+    // screen the rest of the codebase works hardest to protect (see
+    // utils/postShape.js: "Anonymous posts never expose the author's id, name,
+    // or avatar to anyone", and matchingService.js, which already stores a NULL
+    // actor for anonymous match notifications).
+    //
+    // Excluding rather than masking is deliberate. Masking would mean a null
+    // matched_user_id, which the clients group and dedupe on — web collapses
+    // every anonymous match into a single bucket — and it would still leave a
+    // DM affordance pointing at someone who chose not to be named. Fixing that
+    // properly needs UI on both platforms; excluding here protects every
+    // already-installed build the moment this deploys.
+    //
+    // Note which side is filtered: d1 is always the viewer's own dream, so it
+    // is the OTHER dream's anonymity that matters, and it flips between the two
+    // halves of the union.
     const { rows } = await pool.query(
       `SELECT dm.similarity_score, dm.matched_symbols,
               d2.id AS matched_dream_id, d2.image_url AS matched_image_url,
@@ -407,7 +430,7 @@ router.get('/matches', authenticateToken, async (req, res, next) => {
        JOIN dreams d1 ON dm.dream_id_1 = d1.id
        JOIN dreams d2 ON dm.dream_id_2 = d2.id
        JOIN users u2 ON d2.user_id = u2.id
-       WHERE d1.user_id = $1 AND d2.is_public = true
+       WHERE d1.user_id = $1 AND d2.is_public = true AND d2.is_anonymous = false
        UNION
        SELECT dm.similarity_score, dm.matched_symbols,
               d1.id, d1.image_url, d1.title, d1.created_at,
@@ -417,7 +440,7 @@ router.get('/matches', authenticateToken, async (req, res, next) => {
        JOIN dreams d1 ON dm.dream_id_1 = d1.id
        JOIN dreams d2 ON dm.dream_id_2 = d2.id
        JOIN users u1 ON d1.user_id = u1.id
-       WHERE d2.user_id = $1 AND d1.is_public = true
+       WHERE d2.user_id = $1 AND d1.is_public = true AND d1.is_anonymous = false
        ORDER BY similarity_score DESC
        LIMIT 10`,
       [req.user.id]

@@ -7,6 +7,14 @@ const GROUP = 'Dreams'; // single community for now (label: d/Dreams)
 
 const mediaType = (d) => (d.video_url ? 'video' : d.image_url ? 'image' : 'none');
 
+// Anonymity mask for endpoints that return RAW dream rows instead of the shaped
+// post object above. shapePost is the preferred path and already handles this;
+// this exists so the row-shaped feeds cannot leak an author either. Keeping it
+// in this file means there is still exactly one place that decides what
+// "anonymous" hides.
+const maskAnonymousRow = (r) =>
+  (r && r.is_anonymous ? { ...r, user_id: null, username: null, avatar_url: null } : r);
+
 const shapePost = (r) => {
   const anon = !!r.is_anonymous;
   const img = r.image_url || null;
@@ -40,4 +48,4 @@ const shapePost = (r) => {
   };
 };
 
-module.exports = { GROUP, mediaType, shapePost };
+module.exports = { GROUP, mediaType, shapePost, maskAnonymousRow };
