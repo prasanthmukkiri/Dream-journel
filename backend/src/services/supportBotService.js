@@ -17,6 +17,7 @@
 //   • We never claim to be human. The reply is labelled as the assistant.
 // ─────────────────────────────────────────────────────────────────────────
 const Groq = require('groq-sdk');
+const { GROQ_TEXT_MODEL } = require('../config/aiModels');
 const logger = require('../config/logger');
 const { searchKb } = require('./kbService');
 
@@ -88,7 +89,7 @@ async function answerQuestion(question) {
 
   try {
     const completion = await getGroq().chat.completions.create({
-      model: 'llama-3.3-70b-versatile',
+      model: GROQ_TEXT_MODEL,
       messages: [
         { role: 'system', content: SYSTEM_PROMPT },
         { role: 'user', content: buildUserPrompt(q, articles) },

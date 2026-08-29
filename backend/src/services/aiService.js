@@ -1,4 +1,5 @@
 const axios = require('axios');
+const { GROQ_TEXT_MODEL } = require('../config/aiModels');
 const FormData = require('form-data');
 const Groq = require('groq-sdk');
 const logger = require('../config/logger');
@@ -40,7 +41,7 @@ const analyzeDream = async (transcript) => {
   const groq = getGroq();
 
   const completion = await groq.chat.completions.create({
-    model: 'llama-3.3-70b-versatile',
+    model: GROQ_TEXT_MODEL,
     messages: [
       {
         role: 'system',
@@ -121,7 +122,7 @@ const buildStabilityPrompt = async (dreamData) => {
   const { transcript, title, symbols = [], emotions = [], mood, visualDescription } = dreamData;
 
   const completion = await groq.chat.completions.create({
-    model: 'llama-3.3-70b-versatile',
+    model: GROQ_TEXT_MODEL,
     messages: [
       {
         role: 'system',
@@ -251,7 +252,7 @@ const reviewTopDreams = async (periodLabel, dreams) => {
     .join('\n');
 
   const completion = await groq.chat.completions.create({
-    model: 'llama-3.3-70b-versatile',
+    model: GROQ_TEXT_MODEL,
     messages: [
       {
         role: 'system',

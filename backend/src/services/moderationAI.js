@@ -5,6 +5,7 @@
 //  outage to block every legitimate dream.
 // ─────────────────────────────────────────────────────────────────────────
 const Groq = require('groq-sdk');
+const { GROQ_TEXT_MODEL, GROQ_VISION_MODEL } = require('../config/aiModels');
 const logger = require('../config/logger');
 
 async function isTextSafe(text) {
@@ -12,7 +13,7 @@ async function isTextSafe(text) {
   try {
     const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
     const r = await groq.chat.completions.create({
-      model: 'llama-3.3-70b-versatile',
+      model: GROQ_TEXT_MODEL,
       temperature: 0,
       max_tokens: 120,
       messages: [
@@ -42,7 +43,7 @@ Ordinary dream content — surreal imagery, falling, being chased, mild fear, de
 // (same key/quota as the rest of the AI pipeline). Same fail-open contract: a
 // classifier outage must not block every legitimate generation; the report/
 // block backstop remains.
-const VISION_MODEL = 'meta-llama/llama-4-scout-17b-16e-instruct';
+const VISION_MODEL = GROQ_VISION_MODEL;
 async function isImageSafe(imageBuffer, mimeType = 'image/png') {
   if (!process.env.GROQ_API_KEY || !imageBuffer || !imageBuffer.length) return { safe: true, reason: '' };
   try {
