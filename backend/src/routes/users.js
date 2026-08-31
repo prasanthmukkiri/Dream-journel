@@ -3,7 +3,7 @@ const router = express.Router();
 const { body, param, validationResult } = require('express-validator');
 const pool = require('../config/database');
 const redis = require('../config/redis');
-const { authenticateToken } = require('../middleware/auth');
+const { authenticateToken, optionalAuth } = require('../middleware/auth');
 const { canonicalUsername, isReservedUsername, usernameChangeBlock, validateUsername } = require('../utils/username');
 const { purgeUser } = require('../services/purgeService');
 const { MIN_AGE, isAdult } = require('../utils/age');
@@ -182,21 +182,35 @@ router.post('/email/confirm', authenticateToken,
   }
 );
 
-router.get('/profile/:username', async (req, res, next) => {
+router.get('/profile/:username', optionalAuth, async (req, res, next) => {
   try {
     const { username } = req.params;
+    // The cache key is viewer-agnostic, so it may only ever hold a response that
+    // is safe for everyone. Ownership is not known until the user row loads, so
+    // the cached value is fetched here but only served once that check passes.
     const cacheKey = `profile:${username}`;
     const cached = await redis.get(cacheKey).catch(() => null);
-    if (cached) return res.json(cached);
 
     const userResult = await pool.query(
-      'SELECT id, username, full_name, avatar_url, bio, links, dream_streak, created_at FROM users WHERE username = $1',
+      'SELECT id, username, full_name, avatar_url, bio, links, dream_streak, created_at, public_profile FROM users WHERE username = $1',
       [username]
     );
 
     if (userResult.rows.length === 0) return res.status(404).json({ error: 'User not found' });
 
     const user = userResult.rows[0];
+
+    // "Public profile" is a real setting (PUT /api/users/settings), and this
+    // endpoint used to ignore it entirely — so turning it off hid you from
+    // search while leaving you fully readable by direct URL. GET /search has
+    // always filtered on it; this now matches. The owner always sees their own.
+    const viewerId = req.user?.id || null;
+    if (user.public_profile === false && user.id !== viewerId) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    // A cached response is only safe to serve to a non-owner.
+    if (cached && user.id !== viewerId) return res.json(cached);
 
     // Anonymous posts must NOT appear on the author's public profile (would de-anonymize them).
     const [dreamCount, dreams, follow] = await Promise.all([
@@ -223,7 +237,7 @@ router.get('/profile/:username', async (req, res, next) => {
       dreams: dreams.rows.map(withThumbs),
     };
 
-    await redis.set(cacheKey, response, { ex: 900 }).catch(() => {});
+    if (user.id !== viewerId) await redis.set(cacheKey, response, { ex: 900 }).catch(() => {});
     res.json(response);
   } catch (err) {
     next(err);

@@ -942,7 +942,23 @@ router.get('/:id', authenticateToken, param('id').isUUID(), async (req, res, nex
       [req.params.id]
     );
     if (rows.length === 0) return res.status(404).json({ error: 'Dream not found' });
-    res.json({ dream: rows[0] });
+
+    // Two separate guards, both previously missing.
+    //
+    // Visibility: a private dream is its author's alone. Without this, any
+    // signed-in user holding an id could read anyone's unpublished transcript,
+    // image and coordinates. 404 rather than 403 so the endpoint does not
+    // confirm that an id exists.
+    const dream = rows[0];
+    if (!dream.is_public && dream.user_id !== req.user.id) {
+      return res.status(404).json({ error: 'Dream not found' });
+    }
+
+    // Anonymity: ids for anonymous dreams ARE handed to clients (shapePost
+    // returns the id while nulling the author), so without the mask this
+    // endpoint would name an author the rest of the codebase works to hide.
+    // The author still sees their own dream unmasked.
+    res.json({ dream: dream.user_id === req.user.id ? dream : maskAnonymousRow(dream) });
   } catch (err) { next(err); }
 });
 

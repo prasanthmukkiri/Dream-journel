@@ -139,8 +139,13 @@ router.get('/:id', optionalAuth, param('id').isUUID(), async (req, res, next) =>
       [uid, req.params.id]
     );
     if (!rows[0]) return res.status(404).json({ error: 'Post not found' });
-    // Guests may only open PUBLIC dreams — never expose a private one by direct URL.
-    if (!req.user && !rows[0].is_public) return res.status(404).json({ error: 'Post not found' });
+    // A private dream is its author's alone. This guard used to be scoped to
+    // `!req.user`, so merely being signed in was enough to read anyone's private
+    // dream by direct id. Guests and other users are now treated identically;
+    // only the author gets through.
+    if (!rows[0].is_public && rows[0].user_id !== uid) {
+      return res.status(404).json({ error: 'Post not found' });
+    }
     res.json({ post: shapePost(rows[0]) });
   } catch (err) { next(err); }
 });
