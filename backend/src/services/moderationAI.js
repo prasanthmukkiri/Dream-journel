@@ -15,7 +15,12 @@ async function isTextSafe(text) {
     const r = await groq.chat.completions.create({
       model: GROQ_TEXT_MODEL,
       temperature: 0,
-      max_tokens: 120,
+      // Headroom for the reasoning model (see aiService buildStabilityPrompt).
+      // This one matters more: a truncated response yields no JSON, the regex
+      // below finds nothing, and the function returns { safe: true } — an
+      // unmoderated publish. Worst case measured is ~84 completion tokens, so
+      // this raises only the ceiling, not the cost.
+      max_tokens: 250,
       messages: [
         {
           role: 'system',
@@ -52,7 +57,12 @@ async function isImageSafe(imageBuffer, mimeType = 'image/png') {
     const r = await groq.chat.completions.create({
       model: VISION_MODEL,
       temperature: 0,
-      max_tokens: 120,
+      // Headroom for the reasoning model (see aiService buildStabilityPrompt).
+      // This one matters more: a truncated response yields no JSON, the regex
+      // below finds nothing, and the function returns { safe: true } — an
+      // unmoderated publish. Worst case measured is ~84 completion tokens, so
+      // this raises only the ceiling, not the cost.
+      max_tokens: 250,
       messages: [
         {
           role: 'user',

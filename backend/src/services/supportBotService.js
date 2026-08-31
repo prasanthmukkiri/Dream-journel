@@ -95,7 +95,11 @@ async function answerQuestion(question) {
         { role: 'user', content: buildUserPrompt(q, articles) },
       ],
       temperature: 0.2,      // low — this is factual retrieval, not creative writing
-      max_tokens: 220,
+      // Headroom for the reasoning model. A truncated reply is empty, which the
+      // caller cannot distinguish from a deliberate ABSTAIN — so it would be
+      // filed as "articles did not cover it" and quietly skew which KB gaps the
+      // team thinks it has.
+      max_tokens: 600,
     });
 
     const raw = (completion.choices?.[0]?.message?.content || '').trim();

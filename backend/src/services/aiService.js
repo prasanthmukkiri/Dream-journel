@@ -150,7 +150,15 @@ ${visualDescription ? `Scene: ${visualDescription}` : ''}`,
       },
     ],
     temperature: 0.6,
-    max_tokens: 110,
+    // Headroom for a reasoning model. gpt-oss-120b spends completion tokens on
+    // hidden reasoning BEFORE it emits any content, so a tight ceiling is spent
+    // thinking and `content` comes back empty — generateDreamImage then falls
+    // back to a raw transcript slice and the user pays 10 coins for an image
+    // built from a truncated sentence. Measured: 110 -> finish_reason "length",
+    // 0 chars of content; 1000 -> finish_reason "stop", 308 tokens, a real
+    // prompt. `reasoning_effort: low` does NOT avoid this. The model stops on
+    // its own well under the ceiling, so this costs nothing in practice.
+    max_tokens: 1000,
   });
 
   const core = completion.choices[0].message.content.trim().replace(/^["']|["']$/g, '');
