@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { timeAgo } from '../components/JournalCard.jsx';
@@ -8,9 +8,18 @@ export default function Connections() {
   const [conns, setConns] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
+  const [error, setError] = useState(false);
 
-  const load = () => api.connections().then((d) => setConns(d.connections || [])).catch(() => {}).finally(() => setLoading(false));
-  useEffect(() => { load(); }, []);
+  // A failed request must not render as an empty state — telling someone their
+  // own data does not exist is worse than admitting the request failed.
+  const load = useCallback(() => {
+    setLoading(true); setError(false);
+    return api.connections()
+      .then((d) => setConns(d.connections || []))
+      .catch(() => setError(true))
+      .finally(() => setLoading(false));
+  }, []);
+  useEffect(() => { load(); }, [load]);
 
   const respond = async (id, accept) => {
     setBusy(id);
@@ -28,6 +37,8 @@ export default function Connections() {
 
       {loading ? (
         <div className="state"><div className="spinner" /></div>
+      ) : error ? (
+        <div className="state"><div style={{ fontSize: 34 }}>😴</div><div>Couldn’t load your connections.</div><button className="btn" onClick={load}>Retry</button></div>
       ) : conns.length === 0 ? (
         <div className="state"><div style={{ fontSize: 40 }}>🤝</div><div>No connections yet.</div><div className="dim" style={{ fontSize: 13 }}>Dream matches you both accept become connections.</div></div>
       ) : (

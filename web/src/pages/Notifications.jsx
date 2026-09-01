@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { smartBack } from '../utils/smartBack';
 import { api } from '../lib/api';
@@ -21,13 +21,19 @@ export default function Notifications() {
   const navigate = useNavigate();
   const [notifs, setNotifs] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
 
-  useEffect(() => {
+  // A failed request must not render as an empty state — telling someone their
+  // own data does not exist is worse than admitting the request failed.
+  const load = useCallback(() => {
+    setLoading(true); setError(false);
     api.notifications()
       .then((d) => { setNotifs(d.notifications || []); api.markAllRead().catch(() => {}); })
-      .catch(() => {})
+      .catch(() => setError(true))
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => { load(); }, [load]);
 
   const dest = (n) => {
     if (n.type === 'match' || n.type === 'match_request' || n.type === 'match_accepted') return () => navigate('/matches');
@@ -57,6 +63,8 @@ export default function Notifications() {
 
       {loading ? (
         <div className="state"><div className="spinner" /></div>
+      ) : error ? (
+        <div className="state"><div style={{ fontSize: 34 }}>😴</div><div>Couldn’t load your notifications.</div><button className="btn" onClick={load}>Retry</button></div>
       ) : notifs.length === 0 ? (
         <div className="state">
           <div style={{ fontSize: 44 }}>🔕</div>

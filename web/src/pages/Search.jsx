@@ -12,6 +12,9 @@ export default function Search() {
   const [users, setUsers] = useState([]);
   const [dreams, setDreams] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(false);
+  // Bumped by Retry to re-run the search effect without touching the query text.
+  const [retry, setRetry] = useState(0);
   const timer = useRef(null);
 
   useEffect(() => {
@@ -19,20 +22,20 @@ export default function Search() {
     if (timer.current) clearTimeout(timer.current);
     if (query.length < 1) { setUsers([]); setDreams([]); return; }
     timer.current = setTimeout(async () => {
-      setLoading(true);
+      setLoading(true); setError(false);
       try {
-        const [u, d] = await Promise.all([
-          api.searchUsers(query).catch(() => ({ users: [] })),
-          api.searchDreams(query).catch(() => ({ posts: [] })),
-        ]);
+        // Not swallowed per-call: "no results" and "the search failed" are very
+        // different answers to give someone, and they used to look identical.
+        const [u, d] = await Promise.all([api.searchUsers(query), api.searchDreams(query)]);
         setUsers(u.users || []);
         setDreams(d.posts || []);
-      } finally { setLoading(false); }
+      } catch { setError(true); setUsers([]); setDreams([]); }
+      finally { setLoading(false); }
     }, 350);
     setParams(query ? { q: query } : {}, { replace: true });
     return () => clearTimeout(timer.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q]);
+  }, [q, retry]);
 
   const results = tab === 'users' ? users : dreams;
 
@@ -54,6 +57,8 @@ export default function Search() {
         <div className="state"><div className="spinner" /></div>
       ) : q.trim().length < 1 ? (
         <div className="state"><div><SearchIcon size={40} strokeWidth={1.5} /></div><div className="dim">Find people who dream like you, or search dreams by symbol, mood or words.</div></div>
+      ) : error ? (
+        <div className="state"><div style={{ fontSize: 34 }}>😴</div><div>Couldn’t run that search.</div><button className="btn" onClick={() => setRetry((n) => n + 1)}>Retry</button></div>
       ) : results.length === 0 ? (
         <div className="state"><div style={{ fontSize: 40 }}>🌘</div><div>No {tab} found for “{q.trim()}”.</div></div>
       ) : tab === 'users' ? (

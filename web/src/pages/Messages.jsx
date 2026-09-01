@@ -12,11 +12,18 @@ export default function Messages() {
   const [matchCount, setMatchCount] = useState(0);
   const [q, setQ] = useState('');
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
 
+  // A failed request must not render as an empty state — telling someone their
+  // own data does not exist is worse than admitting the request failed.
   const load = useCallback(async () => {
+    setError(false);
     try {
+      // Conversations are the screen's reason to exist — if that call fails the
+      // screen has failed, so it is not swallowed. Requests and matches are
+      // secondary decorations and may degrade quietly.
       const [c, r, m] = await Promise.all([
-        api.conversations().catch(() => ({ conversations: [] })),
+        api.conversations(),
         api.messageRequests().catch(() => ({ requests: [] })),
         api.matches().catch(() => ({ matches: [] })),
       ]);
@@ -25,7 +32,7 @@ export default function Messages() {
       // Distinct matched users
       const users = new Set((m.matches || []).map((x) => x.matched_user_id));
       setMatchCount(users.size);
-    } catch { /* ignore */ }
+    } catch { setError(true); }
     finally { setLoading(false); }
   }, []);
 
@@ -81,6 +88,8 @@ export default function Messages() {
 
       {loading ? (
         <div className="state"><div className="spinner" /></div>
+      ) : error ? (
+        <div className="state"><div style={{ fontSize: 34 }}>😴</div><div>Couldn’t load your messages.</div><button className="btn" onClick={load}>Retry</button></div>
       ) : filtered.length === 0 ? (
         <div className="state">
           <div><MessageCircle size={40} strokeWidth={1.5} /></div>

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { Sparkles, MessageCircle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
@@ -8,8 +8,12 @@ export default function Matches() {
   const navigate = useNavigate();
   const [matches, setMatches] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
 
-  useEffect(() => {
+  // A failed request must not render as an empty state — telling someone their
+  // own data does not exist is worse than admitting the request failed.
+  const load = useCallback(() => {
+    setLoading(true); setError(false);
     api.matches()
       .then((d) => {
         // De-dup by matched user, keep the strongest match.
@@ -20,13 +24,16 @@ export default function Matches() {
         });
         setMatches([...byUser.values()].sort((a, b) => b.similarity_score - a.similarity_score));
       })
-      .catch(() => {})
+      .catch(() => setError(true))
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => { load(); }, [load]);
 
   const message = (m) => navigate(`/messages/${m.matched_user_id}`, { state: { username: m.matched_username, avatar: m.matched_avatar } });
 
   if (loading) return <div className="state"><div className="spinner" /><div>Finding your dream matches…</div></div>;
+  if (error) return <div className="state"><div style={{ fontSize: 34 }}>😴</div><div>Couldn’t load your matches.</div><button className="btn" onClick={load}>Retry</button></div>;
 
   return (
     <div className="matches">
