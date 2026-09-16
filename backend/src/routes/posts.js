@@ -128,8 +128,15 @@ router.get('/:id', optionalAuth, param('id').isUUID(), async (req, res, next) =>
   try {
     const uid = req.user?.id || null;
     const { rows } = await pool.query(
+      // mood / symbols / dreamt_count are selected by the FEED query but were
+      // missing here, so opening a dream dropped its mood pill and symbol chips:
+      // you tapped through for more and got less, losing exactly the AI analysis
+      // the app exists to produce. shapePost already maps these — the columns
+      // simply were not fetched. Keep this list in step with the feed select.
       `SELECT d.id, d.user_id, d.title, d.transcript, d.image_url, d.video_url,
-              d.score, d.comment_count, d.created_at, d.is_anonymous, d.is_public, u.username, u.avatar_url,
+              d.score, d.comment_count, d.created_at, d.is_anonymous, d.is_public,
+              d.mood, d.symbols, COALESCE(d.dreamt_count, 0) AS dreamt_count,
+              u.username, u.avatar_url,
               COALESCE(v.value, 0) AS my_vote,
               (sp.user_id IS NOT NULL) AS my_save
        FROM dreams d JOIN users u ON u.id = d.user_id
