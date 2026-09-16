@@ -104,7 +104,13 @@ ${token
       if (l.type === 'background') P(id, 'background-color', '#F9F2DF');
       if (l.type === 'fill') {
         if (/water|ocean|sea|lake/.test(id)) P(id, 'fill-color', '#4FC8F0');
-        else if (/park|grass|pitch|golf|cemet|wood|forest|landcover|vegetation|national|scrub/.test(id)) P(id, 'fill-color', '#9EE37D');
+        // Broad terrain vs discrete places — these were one rule, and that was
+        // the bug. A landcover layer blankets whole countries at low zoom, so candy
+        // green turned all of India lurid and the dream dots had nothing to sit
+        // against. Terrain stays a quiet sage a shade off the cream land; the
+        // candy green is kept for parks small enough to read as a highlight.
+        else if (/landcover|vegetation|national|scrub/.test(id)) { P(id, 'fill-color', '#E4EED6'); P(id, 'fill-opacity', 0.55); }
+        else if (/park|grass|pitch|golf|cemet|wood|forest/.test(id)) P(id, 'fill-color', '#9EE37D');
         else if (/sand|beach/.test(id)) P(id, 'fill-color', '#FBE7A6');
         else if (/snow|glacier|ice/.test(id)) P(id, 'fill-color', '#FFFFFF');
         else if (/building/.test(id)) { P(id, 'fill-color', '#F1E4C7'); P(id, 'fill-outline-color', '#DCC89D'); }
@@ -112,12 +118,17 @@ ${token
       }
       if (l.type === 'line') {
         if (/waterway|river|canal|stream/.test(id)) P(id, 'line-color', '#4FC8F0');
-        else if (/motorway|trunk/.test(id)) P(id, 'line-color', /case/.test(id) ? '#F0B429' : '#FFD166');
+        // Softened from a bright amber. Highways are the loudest thing on a
+        // country-wide view and they are not what anyone opened this to see —
+        // they should read as faint veins, not as the subject.
+        else if (/motorway|trunk/.test(id)) P(id, 'line-color', /case/.test(id) ? '#E7D3A4' : '#F7E6BC');
         else if (/primary|secondary|tertiary|street|road|minor|service|path|track|link|pedestrian/.test(id)) P(id, 'line-color', /case/.test(id) ? '#E5D7B6' : '#FFFFFF');
         else if (/admin|boundary/.test(id)) { P(id, 'line-color', '#C9A7E0'); P(id, 'line-dasharray', [2,2]); }
         else if (/rail|transit|ferry|aeroway/.test(id)) P(id, 'line-color', '#DCCBA8');
       }
-      if (l.type === 'symbol') { P(id, 'text-color', '#4A3B2A'); P(id, 'text-halo-color', '#FFFFFF'); P(id, 'text-halo-width', 1.6); }
+      // Place names are context, not content. A near-black label with a fat
+      // white halo out-shouted every dream dot on the map.
+      if (l.type === 'symbol') { P(id, 'text-color', '#8A7A63'); P(id, 'text-halo-color', '#FFFFFF'); P(id, 'text-halo-width', 1.2); }
       if (l.type === 'fill-extrusion') P(id, 'fill-extrusion-color', '#F1E4C7');
       if (l.type === 'hillshade') P(id, 'hillshade-exaggeration', 0.15);
     });

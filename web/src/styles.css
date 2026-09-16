@@ -765,6 +765,13 @@ button.rc-act:hover { border-color: var(--border-bright); color: #fff; }
 .dmap-controls button:last-child { border-bottom: none; }
 .dmap-controls button:hover { background: rgba(139,92,246,.2); }
 .dmap-controls button.cyan { color: var(--cyan); }
+/* Empty-map message. pointer-events: none on the wrapper so the globe stays
+   pannable around the card; the card itself takes its clicks back. */
+.dmap-empty { position: absolute; inset: 0; z-index: 15; display: grid; place-items: center; padding: 20px; pointer-events: none; }
+.dmap-empty-card { pointer-events: auto; max-width: 360px; text-align: center; background: rgba(7,3,18,.9); border: 1px solid rgba(139,92,246,.35); border-radius: 16px; padding: 22px; backdrop-filter: blur(16px); }
+.dmap-empty-card h2 { margin: 0 0 8px; font-size: 17px; color: var(--text); }
+.dmap-empty-card p { margin: 0 0 14px; font-size: 13.5px; line-height: 1.5; color: var(--subtitle); }
+
 .dmap-legend { position: absolute; bottom: 20px; right: 20px; z-index: 10; display: flex; flex-direction: column; gap: 7px; background: rgba(10,8,22,.5); border: 1px solid rgba(139,92,246,.25); border-radius: 12px; padding: 12px 14px; backdrop-filter: blur(16px) saturate(1.2); box-shadow: 0 10px 30px -8px rgba(0,0,0,.5); }
 .dmap-legend span { display: inline-flex; align-items: center; gap: 7px; color: var(--text-dim); font-size: 11.5px; }
 .dmap-legend i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }

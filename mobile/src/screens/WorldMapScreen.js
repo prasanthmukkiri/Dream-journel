@@ -5,7 +5,7 @@ import { WebView } from 'react-native-webview';
 import { useFocusEffect } from '@react-navigation/native';
 import Constants from 'expo-constants';
 import { getDreamMap } from '../services/api';
-import { colors, fontSize } from '../utils/theme';
+import { colors, fontSize, spacing, borderRadius } from '../utils/theme';
 import { getLocation } from '../utils/location';
 import { haptics } from '../utils/haptics';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -147,6 +147,11 @@ export default function WorldMapScreen({ navigation }) {
     load();
   }), [navigation, load]);
 
+  // One source of truth: the empty card, the zoom controls and the colour
+  // legend all key off this, so they can never disagree about whether the map
+  // has anything on it.
+  const showEmpty = webReady && !refreshing && dreamCount === 0;
+
   return (
     <View style={s.container}>
       <View style={s.livePill} pointerEvents="none">
@@ -160,6 +165,29 @@ export default function WorldMapScreen({ navigation }) {
         <View style={s.loader}>
           <ActivityIndicator color="#8b5cf6" size="large" />
           <Text style={s.loaderText}>Loading dream globe…</Text>
+        </View>
+      )}
+
+      {/* An empty map is the normal state at this hour, not a fault — the map
+          only ever holds the last 48 hours. Saying so, and offering the one
+          action that fills it, beats leaving someone staring at bare geography
+          wondering whether the feature is broken. */}
+      {showEmpty && (
+        <View style={s.emptyWrap} pointerEvents="box-none">
+          <View style={s.emptyCard}>
+            <Text style={s.emptyTitle}>No dreams on the map yet</Text>
+            <Text style={s.emptyBody}>
+              The map shows dreams from the last 48 hours. Record one with your location on and you’ll be the first light tonight.
+            </Text>
+            <TouchableOpacity
+              style={s.emptyBtn}
+              onPress={() => { haptics.select(); navigation.navigate('Record'); }}
+              activeOpacity={0.85}
+            >
+              <Ionicons name="mic" size={15} color="#fff" />
+              <Text style={s.emptyBtnText}>Record a dream</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       )}
 
@@ -192,26 +220,32 @@ export default function WorldMapScreen({ navigation }) {
         />
       )}
 
-      <View style={s.controls}>
-        <TouchableOpacity style={s.ctrlBtn} onPress={zoomIn} activeOpacity={0.8}>
-          <Ionicons name="add" size={22} color="#fff" />
-        </TouchableOpacity>
-        <TouchableOpacity style={s.ctrlBtn} onPress={zoomOut} activeOpacity={0.8}>
-          <Ionicons name="remove" size={22} color="#fff" />
-        </TouchableOpacity>
-        <TouchableOpacity style={[s.ctrlBtn, s.ctrlAccent]} onPress={locateMe} activeOpacity={0.8}>
-          <Ionicons name="locate" size={20} color="#22d3ee" />
-        </TouchableOpacity>
-      </View>
+      {/* Hidden while the empty card is up: they sit at the same height and
+          drew straight over it, and with nothing on the map there is nothing
+          to zoom to or locate. They come back the moment a dream lands. */}
+      {!showEmpty && (
+        <View style={s.controls}>
+          <TouchableOpacity style={s.ctrlBtn} onPress={zoomIn} activeOpacity={0.8}>
+            <Ionicons name="add" size={22} color="#fff" />
+          </TouchableOpacity>
+          <TouchableOpacity style={s.ctrlBtn} onPress={zoomOut} activeOpacity={0.8}>
+            <Ionicons name="remove" size={22} color="#fff" />
+          </TouchableOpacity>
+          <TouchableOpacity style={[s.ctrlBtn, s.ctrlAccent]} onPress={locateMe} activeOpacity={0.8}>
+            <Ionicons name="locate" size={20} color="#22d3ee" />
+          </TouchableOpacity>
+        </View>
+      )}
 
-      <View style={s.legend} pointerEvents="none">
+      {/* The legend explains dot colours — meaningless with no dots. */}
+      {!showEmpty && <View style={s.legend} pointerEvents="none">
         {[['#22d3ee', 'Happy'], ['#8b5cf6', 'Neutral'], ['#ec4899', 'Intense']].map(([c, l]) => (
           <View key={c} style={s.legendRow}>
             <View style={[s.dot, { backgroundColor: c }]} />
             <Text style={s.legendText}>{l}</Text>
           </View>
         ))}
-      </View>
+      </View>}
     </View>
   );
 }
@@ -226,6 +260,14 @@ const s = StyleSheet.create({
   liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#22d3ee' },
   liveSpin: { width: 7, height: 7, transform: [{ scale: 0.55 }] },
   liveText: { color: '#22d3ee', fontSize: 11, fontWeight: '700', letterSpacing: 0.5 },
+  // Sits above the map but lets taps through around the card, so the globe is
+  // still pannable while the message is up.
+  emptyWrap: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', zIndex: 15, paddingHorizontal: spacing.lg },
+  emptyCard: { backgroundColor: 'rgba(7,3,18,0.9)', borderRadius: borderRadius.lg, borderWidth: 1, borderColor: 'rgba(139,92,246,0.35)', padding: spacing.lg, alignItems: 'center', gap: 10, maxWidth: 340 },
+  emptyTitle: { color: colors.text, fontSize: fontSize.md, fontWeight: '800', textAlign: 'center' },
+  emptyBody: { color: colors.subtitle, fontSize: fontSize.sm, lineHeight: 20, textAlign: 'center' },
+  emptyBtn: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 4, backgroundColor: '#7c3aed', paddingHorizontal: 18, paddingVertical: 10, borderRadius: 50 },
+  emptyBtnText: { color: '#fff', fontSize: 13, fontWeight: '800' },
   // Floating glassy circular buttons, right-centered (Snapchat-style)
   controls: { position: 'absolute', right: 14, top: '38%', zIndex: 20, gap: 12 },
   ctrlBtn: {

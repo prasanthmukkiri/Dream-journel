@@ -181,23 +181,36 @@ export default function WorldMap() {
   // srcDoc iframes are same-origin → call the template's window fns directly.
   const ctl = (fn) => () => { try { frameRef.current.contentWindow[fn](); } catch { /* map still booting */ } };
 
+  // One source of truth: the empty card, the controls and the colour legend all
+  // key off this, so they can never disagree about whether the map has anything
+  // on it.
+  const showEmpty = !!html && !refreshing && count === 0;
+
   return (
     <div className="dmap" ref={dmapRef}>
       <div className="dmap-pill"><span className={`dmap-live${refreshing ? ' busy' : ''}`} /> LIVE · {count} dream{count === 1 ? '' : 's'} · {arcCount} match link{arcCount === 1 ? '' : 's'} · 48h</div>
 
-      <div className="dmap-controls">
-        <button onClick={ctl('zoomIn')} title="Zoom in">＋</button>
-        <button onClick={ctl('zoomOut')} title="Zoom out">－</button>
-        {user ? <button onClick={ctl('flyToMe')} title="My location" className="cyan">◎</button> : null}
-        <button onClick={ctl('resetView')} title="Globe view">🌐</button>
-      </div>
+      {/* Controls and legend are hidden while the empty card is up — they sit at
+          the same height and drew over it on narrow screens, and with nothing
+          on the map there is nothing to zoom to and no dot colours to explain.
+          Mirrors WorldMapScreen. */}
+      {!showEmpty ? (
+        <div className="dmap-controls">
+          <button onClick={ctl('zoomIn')} title="Zoom in">＋</button>
+          <button onClick={ctl('zoomOut')} title="Zoom out">－</button>
+          {user ? <button onClick={ctl('flyToMe')} title="My location" className="cyan">◎</button> : null}
+          <button onClick={ctl('resetView')} title="Globe view">🌐</button>
+        </div>
+      ) : null}
 
-      <div className="dmap-legend">
-        <span><i style={{ background: '#22d3ee' }} /> Happy</span>
-        <span><i style={{ background: '#8b5cf6' }} /> Neutral</span>
-        <span><i style={{ background: '#ec4899' }} /> Intense</span>
-        <span><i className="dmap-arc" /> Dream match</span>
-      </div>
+      {!showEmpty ? (
+        <div className="dmap-legend">
+          <span><i style={{ background: '#22d3ee' }} /> Happy</span>
+          <span><i style={{ background: '#8b5cf6' }} /> Neutral</span>
+          <span><i style={{ background: '#ec4899' }} /> Intense</span>
+          <span><i className="dmap-arc" /> Dream match</span>
+        </div>
+      ) : null}
 
       {!html ? (
         <div className="state" style={{ position: 'absolute', inset: 0 }}><div className="spinner" /><div>Loading dream globe…</div></div>
@@ -214,6 +227,20 @@ export default function WorldMap() {
           }}
         />
       )}
+
+      {/* An empty map is the normal state at this hour, not a fault — it only
+          ever holds the last 48 hours. Saying so, and offering the one action
+          that fills it, beats leaving someone staring at bare geography
+          wondering whether the feature is broken. Mirrors WorldMapScreen. */}
+      {showEmpty ? (
+        <div className="dmap-empty">
+          <div className="dmap-empty-card">
+            <h2>No dreams on the map yet</h2>
+            <p>The map shows dreams from the last 48 hours. Record one with your location on and you’ll be the first light tonight.</p>
+            <button className="btn btn-primary" onClick={() => navigate('/create')}>Record a dream</button>
+          </div>
+        </div>
+      ) : null}
 
       {!MAPBOX_TOKEN ? (
         <div className="dmap-note">Using the free fallback map — add <code>VITE_MAPBOX_TOKEN</code> in <code>web/.env</code> for the full Mapbox globe.</div>
