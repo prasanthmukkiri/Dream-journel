@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { smartBack } from '../utils/smartBack';
 import { api } from '../lib/api';
 import { timeAgo } from '../components/JournalCard.jsx';
+import SkeletonList from '../components/Skeleton.jsx';
 
 // Type → emoji + accent (mirrors the mobile ICONS map).
 const ICONS = {
@@ -62,7 +63,7 @@ export default function Notifications() {
       </div>
 
       {loading ? (
-        <div className="state"><div className="spinner" /></div>
+        <SkeletonList count={6} label="Loading your notifications…" />
       ) : error ? (
         <div className="state"><div style={{ fontSize: 34 }}>😴</div><div>Couldn’t load your notifications.</div><button className="btn" onClick={load}>Retry</button></div>
       ) : notifs.length === 0 ? (

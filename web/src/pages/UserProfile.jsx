@@ -82,7 +82,7 @@ export default function UserProfile() {
       {u.bio ? <div className="pf-zodiac" style={{ maxWidth: 440, margin: '10px auto 0' }}>{u.bio}</div> : null}
 
       <div className="pf-follow">
-        <button className="pf-follow-item" onClick={() => navigate(`/u/${u.username}/followers`)}><b>{(u.followers ?? 0).toLocaleString()}</b> Followers</button>
+        <button className="pf-follow-item" onClick={() => navigate(`/u/${u.username}/followers`)}><b>{(u.followers ?? 0).toLocaleString()}</b> {(u.followers ?? 0) === 1 ? 'Follower' : 'Followers'}</button>
         <span className="pf-follow-dot" />
         <button className="pf-follow-item" onClick={() => navigate(`/u/${u.username}/following`)}><b>{(u.following ?? 0).toLocaleString()}</b> Following</button>
       </div>

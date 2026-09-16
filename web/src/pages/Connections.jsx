@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { timeAgo } from '../components/JournalCard.jsx';
+import SkeletonList from '../components/Skeleton.jsx';
 
 export default function Connections() {
   const navigate = useNavigate();
@@ -36,7 +37,7 @@ export default function Connections() {
       </div>
 
       {loading ? (
-        <div className="state"><div className="spinner" /></div>
+        <SkeletonList count={5} label="Loading your connections…" />
       ) : error ? (
         <div className="state"><div style={{ fontSize: 34 }}>😴</div><div>Couldn’t load your connections.</div><button className="btn" onClick={load}>Retry</button></div>
       ) : conns.length === 0 ? (

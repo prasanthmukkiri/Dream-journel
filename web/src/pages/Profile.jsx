@@ -195,7 +195,7 @@ export default function Profile() {
       {/* Followers / following */}
       <div className="pf-follow">
         <button className="pf-follow-item" onClick={() => navigate(`/u/${user.username}/followers`)}>
-          <b>{(user.followers ?? 0).toLocaleString()}</b> Followers
+          <b>{(user.followers ?? 0).toLocaleString()}</b> {(user.followers ?? 0) === 1 ? 'Follower' : 'Followers'}
         </button>
         <span className="pf-follow-dot" />
         <button className="pf-follow-item" onClick={() => navigate(`/u/${user.username}/following`)}>

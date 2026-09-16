@@ -5,6 +5,7 @@ import { useAuth } from '../auth.jsx';
 import { api } from '../lib/api';
 import { readCache, writeCache, cacheAge } from '../utils/dataCache';
 import DreamCard from '../components/DreamCard.jsx';
+import SkeletonList from '../components/Skeleton.jsx';
 import TopShowcase from '../components/TopShowcase.jsx';
 
 // How long a cached feed is served instantly before we quietly re-fetch. Keeps
@@ -130,7 +131,7 @@ export default function Feed() {
       {(sort === 'top' && !guest) ? (
         <TopShowcase />
       ) : loading ? (
-        <div className="state"><div className="spinner" /><div>Loading dreams…</div></div>
+        <SkeletonList count={4} media label="Loading dreams…" />
       ) : error ? (
         <div className="state"><div style={{ fontSize: 34 }}>😴</div><div>Couldn’t load the feed.</div><button className="btn" onClick={() => load(sort)}>Retry</button></div>
       ) : posts.length === 0 ? (
