@@ -187,7 +187,9 @@ router.post('/', authenticateToken, postCreateLimiter, aiGenerateLimiter,
 
       // Safety check on title+body — private posts skip the public-feed requirement
       const moderation = await isTextSafe(promptText);
-      let imageModeration = { safe: true, reason: '' }; // set after image generation
+      // checked: true because a text-only post has no image to classify — it is
+      // overwritten below the moment one is generated.
+      let imageModeration = { safe: true, reason: '', checked: true }; // set after image generation
       let isPublic = wantPublic && moderation.safe;
 
       let imageUrl = null, imageUrls = [], cloudinaryIds = [], analysis = {};
@@ -243,7 +245,7 @@ router.post('/', authenticateToken, postCreateLimiter, aiGenerateLimiter,
           const buffers = await generateDreamImage({ ...analysis, transcript: promptText });
           // Vision-moderate the generated image before it can go public (the text
           // prompt was already checked; this scans the actual pixels).
-          imageModeration = buffers[0] ? await isImageSafe(buffers[0]) : { safe: true, reason: '' };
+          imageModeration = buffers[0] ? await isImageSafe(buffers[0]) : { safe: true, reason: '', checked: true };
           if (!imageModeration.safe) isPublic = false; // keep it private; flag below
           const uploaded = await uploadImages(buffers);
           imageUrls = uploaded.map((r) => r.url);
@@ -274,8 +276,9 @@ router.post('/', authenticateToken, postCreateLimiter, aiGenerateLimiter,
       const { rows } = await pool.query(
         `INSERT INTO dreams
            (id, user_id, transcript, image_url, image_urls, cloudinary_ids,
-            symbols, emotions, themes, mood, title, language, is_public, is_anonymous, score, comment_count, lat, lng)
-         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'english', $11, $12, 0, 0, $13, $14)
+            symbols, emotions, themes, mood, title, language, is_public, is_anonymous, score, comment_count, lat, lng,
+            moderation_checked)
+         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'english', $11, $12, 0, 0, $13, $14, $15)
          RETURNING *`,
         [
           req.user.id, bodyText || title, imageUrl,
@@ -283,6 +286,9 @@ router.post('/', authenticateToken, postCreateLimiter, aiGenerateLimiter,
           analysis.symbols || [], analysis.emotions || [], analysis.themes || [],
           analysis.mood || 'mysterious', title.substring(0, 100), isPublic, isAnonymous,
           dreamLat, dreamLng,
+          // True only when every applicable classifier answered — text passing
+          // while the image classifier fell over still means unreviewed pixels.
+          moderation.checked === true && imageModeration.checked === true,
         ]
       );
       const dream = rows[0];

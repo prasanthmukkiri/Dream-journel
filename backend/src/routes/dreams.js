@@ -117,8 +117,16 @@ router.post(
       // text prompt passing isTextSafe doesn't guarantee the image is safe. A
       // crafted prompt can still yield harmful imagery, so an unsafe image is
       // forced private regardless of what the user requested. (Matches /api/posts.)
-      const imageSafe = imageBuffers[0] ? (await isImageSafe(imageBuffers[0]).catch(() => ({ safe: true }))).safe : true;
-      const publiclyVisible = effectivePublic && imageSafe;
+      // Keep the whole verdict, not just .safe — `checked` says whether a
+      // classifier actually looked, and a rejected promise means it did not.
+      const imageMod = imageBuffers[0]
+        ? await isImageSafe(imageBuffers[0]).catch(() => ({ safe: true, reason: '', checked: false }))
+        : { safe: true, reason: '', checked: true };
+      const publiclyVisible = effectivePublic && imageMod.safe;
+
+      // True only when EVERY applicable classifier answered. Text passing while
+      // the image classifier fell over still means unreviewed pixels published.
+      const moderationChecked = moderation.checked === true && imageMod.checked === true;
 
       // audioUrl is now { url, publicId } if voice mode
       const audioUrlStr = audioUrl ? audioUrl.url : null;
@@ -127,8 +135,8 @@ router.post(
       const dreamResult = await pool.query(
         `INSERT INTO dreams
           (id, user_id, transcript, image_url, image_urls, cloudinary_ids, audio_url, audio_public_id,
-           symbols, emotions, themes, mood, title, language, is_public)
-         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+           symbols, emotions, themes, mood, title, language, is_public, moderation_checked)
+         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
          RETURNING *`,
         [
           req.user.id,
@@ -145,6 +153,7 @@ router.post(
           (analysis.title || 'Untitled Dream').substring(0, 100),
           language,
           publiclyVisible,
+          moderationChecked,
         ]
       );
 
