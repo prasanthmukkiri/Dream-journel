@@ -10,7 +10,7 @@ import CoinsBadge from '../components/CoinsBadge';
 import TopDreamsShowcase from '../components/TopDreamsShowcase';
 import Rise, { useFloat } from '../components/Rise';
 import { fetchFeed, getForYouFeed } from '../services/api';
-import { colors, fonts } from '../utils/theme';
+import { colors, fonts, tabBarReserve } from '../utils/theme';
 import haptics from '../utils/haptics';
 import { onPostDeleted, onPostUpdated } from '../utils/postEvents';
 import useCachedData from '../hooks/useCachedData';
@@ -27,7 +27,9 @@ function FeedEmpty({ navigation }) {
       <Animated.Text style={[s.emptyMoon, floatStyle]}>🌙</Animated.Text>
       <Text style={s.emptyTitle}>The night is young.</Text>
       <Text style={s.emptySub}>No dreams here yet. Record your first — watch it come to life with AI, and find the dreamers who share it.</Text>
-      <TouchableOpacity style={s.emptyCta} activeOpacity={0.85} onPress={() => navigation.navigate('CreatePost')}>
+      {/* Goes to Record, not CreatePost: the button says "Record your first
+          dream" and used to open the text composer instead. */}
+      <TouchableOpacity style={s.emptyCta} activeOpacity={0.85} onPress={() => navigation.navigate('Record')}>
         <LinearGradient colors={['#7c3aed', '#ec4899']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={s.emptyCtaGrad}>
           <Text style={s.emptyCtaTxt}>🎙  Record your first dream</Text>
         </LinearGradient>
@@ -142,7 +144,7 @@ export default function RedditFeedScreen({ navigation, route }) {
       {sort === 'top' ? (
         // Top tab is the curated Top-Dreams showcase ONLY — no regular post list.
         <ScrollView
-          contentContainerStyle={{ paddingTop: 8, paddingBottom: 90, flexGrow: 1 }}
+          contentContainerStyle={{ paddingTop: 8, paddingBottom: tabBarReserve, flexGrow: 1 }}
           showsVerticalScrollIndicator={false}
           refreshControl={<RefreshControl refreshing={false} onRefresh={() => setTopKey((k) => k + 1)} tintColor="#a855f7" />}
         >
@@ -158,7 +160,7 @@ export default function RedditFeedScreen({ navigation, route }) {
         <FlatList
           data={data}
           keyExtractor={(p, i) => `${p.id}:${i}`}
-          contentContainerStyle={{ paddingTop: 8, paddingBottom: 90, flexGrow: 1 }}
+          contentContainerStyle={{ paddingTop: 8, paddingBottom: tabBarReserve, flexGrow: 1 }}
           renderItem={({ item }) => <PostCard post={item} onPress={() => navigation.navigate('PostDetail', { postId: item.id, post: item })} onAuthorPress={(u) => navigation.navigate('UserProfile', { username: u })} onSymbolPress={(sym) => navigation.navigate('Search', { q: sym })} />}
           ListHeaderComponent={sort === 'foryou' && feed?.cold && data.length ? (
             <View style={s.foryouNote}>
@@ -175,12 +177,12 @@ export default function RedditFeedScreen({ navigation, route }) {
         />
       )}
 
-      {/* Create FAB */}
-      <TouchableOpacity style={s.fab} onPress={() => navigation.navigate('CreatePost')} activeOpacity={0.85}>
-        <LinearGradient colors={['#a855f7', '#ec4899']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.fabGrad}>
-          <Ionicons name="add" size={30} color="#fff" />
-        </LinearGradient>
-      </TouchableOpacity>
+      {/* No create FAB here. There used to be one, and it was the second
+          "create" control on this screen — the tab bar's mic is the first, it
+          is always visible, and both ended up in the same composer (Record
+          hands off to CreatePost with the body prefilled). Two buttons for one
+          job, and this one also floated over the dream images it sat on top of.
+          Anyone who wants to type rather than speak uses Record's Text tab. */}
     </View>
   );
 }
@@ -206,6 +208,4 @@ const s = StyleSheet.create({
   emptyCta: { borderRadius: 50, overflow: 'hidden', shadowColor: '#a855f7', shadowOpacity: 0.5, shadowRadius: 16, shadowOffset: { width: 0, height: 6 }, elevation: 9 },
   emptyCtaGrad: { paddingVertical: 15, paddingHorizontal: 26, alignItems: 'center', justifyContent: 'center' },
   emptyCtaTxt: { color: '#fff', fontSize: 15, fontWeight: '800', letterSpacing: 0.2 },
-  fab: { position: 'absolute', right: 18, bottom: 24, borderRadius: 30, overflow: 'hidden', shadowColor: '#a855f7', shadowOpacity: 0.6, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 10 },
-  fabGrad: { width: 60, height: 60, borderRadius: 30, alignItems: 'center', justifyContent: 'center' },
 });

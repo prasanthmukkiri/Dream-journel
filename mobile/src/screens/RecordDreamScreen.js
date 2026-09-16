@@ -371,9 +371,15 @@ export default function RecordDreamScreen({ navigation }) {
         pointerEvents="none"
       />
 
-      <TouchableOpacity style={styles.backBtn} onPress={() => { haptics.light(); navigation.canGoBack() ? navigation.goBack() : navigation.navigate('MainTabs'); }}>
-        <Ionicons name="arrow-back" size={24} color={colors.text} />
-      </TouchableOpacity>
+      {/* Only when there is somewhere to go back TO. Record is a root tab, so
+          the arrow used to fall through to navigate('MainTabs') — which is
+          where you already were. An arrow that does nothing is worse than no
+          arrow; the tab bar is the way out. */}
+      {navigation.canGoBack() && (
+        <TouchableOpacity style={styles.backBtn} onPress={() => { haptics.light(); navigation.goBack(); }}>
+          <Ionicons name="arrow-back" size={24} color={colors.text} />
+        </TouchableOpacity>
+      )}
 
       {/* Title */}
       <View style={styles.topText}>

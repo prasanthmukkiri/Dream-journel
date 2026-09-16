@@ -14,7 +14,7 @@ import { onPostDeleted, onPostUpdated, emitPostDeleted } from '../utils/postEven
 import Stars from '../components/Stars';
 import { Skeleton, JournalSkeleton } from '../components/Skeleton';
 import DreamCalendar from '../components/DreamCalendar';
-import { colors, fontSize, borderRadius, fonts } from '../utils/theme';
+import { colors, fontSize, borderRadius, fonts, tabBarReserve } from '../utils/theme';
 import haptics from '../utils/haptics';
 import useCachedData from '../hooks/useCachedData';
 
@@ -148,7 +148,7 @@ export default function ProfileScreen({ navigation }) {
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 40 }}
+        contentContainerStyle={{ paddingBottom: tabBarReserve }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => refresh(true)} tintColor="#a78bfa" />}
       >
         {/* ── Cover ── */}
@@ -177,7 +177,7 @@ export default function ProfileScreen({ navigation }) {
         {/* ── Followers / Following — compact, tappable ── */}
         <View style={s.followLine}>
           <TouchableOpacity activeOpacity={0.7} disabled={!followUsername} hitSlop={{ top: 8, bottom: 8, left: 8, right: 6 }} onPress={() => { haptics.light(); navigation.navigate('FollowList', { username: followUsername, tab: 'followers' }); }}>
-            <Text style={s.followWord}><Text style={s.followCount}>{(user?.followers ?? 0).toLocaleString()}</Text>  Followers</Text>
+            <Text style={s.followWord}><Text style={s.followCount}>{(user?.followers ?? 0).toLocaleString()}</Text>  {(user?.followers ?? 0) === 1 ? 'Follower' : 'Followers'}</Text>
           </TouchableOpacity>
           <View style={s.followDot} />
           <TouchableOpacity activeOpacity={0.7} disabled={!followUsername} hitSlop={{ top: 8, bottom: 8, left: 6, right: 8 }} onPress={() => { haptics.light(); navigation.navigate('FollowList', { username: followUsername, tab: 'following' }); }}>

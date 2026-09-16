@@ -81,6 +81,15 @@ export const spacing = {
   xxl: 48,
 };
 
+// Bottom padding every scrollable TAB screen needs so its last row clears the
+// nav. The bar itself is 64pt on Android and the record button is offset
+// top: -18, so the tallest thing reaches 82pt — plus breathing room.
+//
+// This exists because the three tab screens had picked 90, 110 and 40
+// independently, and the 40 clipped the month headings off the bottom of the
+// dream journal. One number, one place to change it if the bar ever moves.
+export const tabBarReserve = 96;
+
 export const borderRadius = {
   sm: 8,
   md: 12,

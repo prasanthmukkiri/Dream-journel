@@ -218,6 +218,11 @@ function MainTabs({ navigation: rootNav }) {
         component={RecordDreamScreen}
         options={{
           title: 'Record',
+          // The screen draws its own header ("Speak your dream before it
+          // fades"), so the stack header stacked a second, redundant "Record"
+          // bar above it. Feed and Profile already opt out for the same reason;
+          // Map and Messages keep theirs because the bar IS their only title.
+          headerShown: false,
           tabBarButton: (props) => <RecordTabButton {...props} />,
         }}
       />
