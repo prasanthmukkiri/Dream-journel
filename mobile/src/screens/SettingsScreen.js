@@ -4,6 +4,7 @@ import {
   Switch, Alert, ActivityIndicator, Platform, StatusBar,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import DateTimePicker from '@react-native-community/datetimepicker';
 import { Image as FastImage } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -29,6 +30,25 @@ const getZodiac = (dob) => {
   return ZODIAC.find(z => md >= z.lo && md <= z.hi) || ZODIAC[0];
 };
 
+
+// 14 -> "2:00 PM". Reminder times are shown the way a person would say one.
+const fmtTime = (h, m) => {
+  const hh = ((Number(h) % 24) + 24) % 24;
+  const ampm = hh < 12 ? 'AM' : 'PM';
+  const h12 = hh % 12 === 0 ? 12 : hh % 12;
+  return `${h12}:${String(Number(m) || 0).padStart(2, '0')} ${ampm}`;
+};
+
+// The scheduler only has half-hour slots (see dreamReminderScheduler.js), so a
+// picked time is rounded — and the row then SHOWS the rounded time, rather than
+// quietly storing something different from what the user chose.
+const roundToSlot = (date) => {
+  let h = date.getHours();
+  let m = date.getMinutes() < 15 ? 0 : date.getMinutes() < 45 ? 30 : 60;
+  if (m === 60) { m = 0; h = (h + 1) % 24; }
+  return { h, m };
+};
+
 const Row = ({ icon, label, sub, onPress, right, danger, col }) => (
   <TouchableOpacity style={r.row} onPress={onPress ? () => { haptics.select(); onPress(); } : undefined} activeOpacity={onPress ? 0.7 : 1}>
     <View style={[r.box, danger && r.boxD, col && { backgroundColor: col + '22' }]}>
@@ -49,7 +69,9 @@ const Section = ({ title }) => (
 export default function SettingsScreen({ navigation }) {
   const [user, setUser] = useState(null);
   // Privacy/preference toggles — loaded from & saved to the backend.
-  const [prefs, setPrefs] = useState({ push_enabled: true, public_profile: true, show_in_feed: true, allow_matches: true });
+  const [prefs, setPrefs] = useState({ push_enabled: true, public_profile: true, show_in_feed: true, allow_matches: true,
+    reminder_enabled: false, reminder_hour: 8, reminder_minute: 0 });
+  const [pickTime, setPickTime] = useState(false);
 
   useEffect(() => {
     AsyncStorage.getItem('user').then(raw => {
@@ -163,6 +185,26 @@ export default function SettingsScreen({ navigation }) {
             sub="Push alerts for follows, matches & messages"
             right={<Switch value={!!prefs.push_enabled} onValueChange={(v) => setPref('push_enabled', v)} trackColor={{ false: '#333', true: '#8b5cf6' }} thumbColor="#fff" ios_backgroundColor="#333" />}
           />
+          {/* A dream fades within minutes of waking, so this is the one
+              notification that decides whether the habit forms at all. It is
+              off until asked for — an app that starts waking people up
+              uninvited gets its notifications turned off entirely. */}
+          <Row
+            icon="alarm-outline"
+            label="Morning reminder"
+            sub={prefs.reminder_enabled
+              ? `Every day at ${fmtTime(prefs.reminder_hour, prefs.reminder_minute)}`
+              : 'A nudge to write your dream before it fades'}
+            right={<Switch value={!!prefs.reminder_enabled} onValueChange={(v) => setPref('reminder_enabled', v)} trackColor={{ false: '#333', true: '#8b5cf6' }} thumbColor="#fff" ios_backgroundColor="#333" />}
+          />
+          {prefs.reminder_enabled ? (
+            <Row
+              icon="time-outline"
+              label="Reminder time"
+              sub={`${fmtTime(prefs.reminder_hour, prefs.reminder_minute)} — tap to change`}
+              onPress={() => setPickTime(true)}
+            />
+          ) : null}
           <Row
             icon="bar-chart-outline"
             label="My Dream Report"
@@ -216,6 +258,20 @@ export default function SettingsScreen({ navigation }) {
 
         <View style={{ height: 40 }} />
       </ScrollView>
+      {pickTime ? (
+        <DateTimePicker
+          value={new Date(2026, 0, 1, prefs.reminder_hour ?? 8, prefs.reminder_minute ?? 0)}
+          mode="time"
+          is24Hour={false}
+          onChange={(e, d) => {
+            setPickTime(false);
+            if (e.type === 'dismissed' || !d) return;
+            const { h, m } = roundToSlot(d);
+            setPref('reminder_hour', h);
+            setPref('reminder_minute', m);
+          }}
+        />
+      ) : null}
     </View>
   );
 }

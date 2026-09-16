@@ -162,6 +162,11 @@ function MainTabs({ navigation: rootNav }) {
           rootNav.navigate('Chat', { match: { matched_user_id: data.from, matched_username: data.fromName || '', matched_symbols: [] } });
         } else if (t === 'support') {
           rootNav.navigate('Support');
+        } else if (t === 'reminder') {
+          // Straight into Record. The whole point of the morning reminder is to
+          // catch a dream before it fades — landing on Notifications instead
+          // would cost the seconds the dream is still there for.
+          rootNav.navigate('MainTabs', { screen: 'Record' });
         } else {
           rootNav.navigate('Notifications'); // follow / announcement / campaign / fallback
         }

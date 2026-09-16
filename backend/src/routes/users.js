@@ -80,7 +80,9 @@ router.put('/onboarding', authenticateToken, async (req, res, next) => {
 router.get('/settings', authenticateToken, async (req, res, next) => {
   try {
     const { rows } = await pool.query(
-      'SELECT public_profile, show_in_feed, allow_matches, push_enabled FROM users WHERE id = $1',
+      `SELECT public_profile, show_in_feed, allow_matches, push_enabled,
+              reminder_enabled, reminder_hour, reminder_minute
+         FROM users WHERE id = $1`,
       [req.user.id]
     );
     if (!rows[0]) return res.status(404).json({ error: 'User not found' });
@@ -91,17 +93,42 @@ router.get('/settings', authenticateToken, async (req, res, next) => {
 // PUT /api/users/settings — update any of the boolean preference toggles
 router.put('/settings', authenticateToken, async (req, res, next) => {
   try {
-    const allowed = ['public_profile', 'show_in_feed', 'allow_matches', 'push_enabled'];
+    const allowed = ['public_profile', 'show_in_feed', 'allow_matches', 'push_enabled', 'reminder_enabled'];
     const updates = {};
     for (const k of allowed) if (typeof req.body[k] === 'boolean') updates[k] = req.body[k];
+
+    // The reminder time is numeric, and it is validated rather than trusted: the
+    // column has CHECK constraints, and an out-of-range value would otherwise
+    // come back as a 500 instead of a clear 400. The minute is restricted to
+    // 0/30 because that is what keeps the scheduler event-driven rather than
+    // polling — see services/dreamReminderScheduler.js.
+    if (req.body.reminder_hour !== undefined) {
+      const h = Number(req.body.reminder_hour);
+      if (!Number.isInteger(h) || h < 0 || h > 23) return res.status(400).json({ error: 'reminder_hour must be 0-23' });
+      updates.reminder_hour = h;
+    }
+    if (req.body.reminder_minute !== undefined) {
+      const m = Number(req.body.reminder_minute);
+      if (m !== 0 && m !== 30) return res.status(400).json({ error: 'reminder_minute must be 0 or 30' });
+      updates.reminder_minute = m;
+    }
+
     if (!Object.keys(updates).length) return res.status(400).json({ error: 'No valid settings to update' });
     const fields = Object.keys(updates);
     const setClause = fields.map((f, i) => `${f} = $${i + 1}`).join(', ');
     const { rows } = await pool.query(
       `UPDATE users SET ${setClause}, updated_at = NOW() WHERE id = $${fields.length + 1}
-       RETURNING public_profile, show_in_feed, allow_matches, push_enabled`,
+       RETURNING public_profile, show_in_feed, allow_matches, push_enabled,
+                 reminder_enabled, reminder_hour, reminder_minute`,
       [...Object.values(updates), req.user.id]
     );
+
+    // A new slot must take effect now, not at the next 6-hour refresh — someone
+    // who sets a reminder for 07:00 tomorrow expects it to arrive tomorrow.
+    if ('reminder_enabled' in updates || 'reminder_hour' in updates || 'reminder_minute' in updates) {
+      try { require('../services/dreamReminderScheduler').reschedule(); } catch (_) { /* scheduler not running in this process */ }
+    }
+
     res.json({ settings: rows[0] });
   } catch (err) { next(err); }
 });
