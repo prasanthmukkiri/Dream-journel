@@ -5,6 +5,7 @@ import { smartBack } from '../utils/smartBack';
 import { api } from '../lib/api';
 import { useAuth } from '../auth.jsx';
 import { enableWebPush, disableWebPush } from '../lib/webPush';
+import { fallbackAvatar } from '../utils/avatar';
 
 const ZODIAC = [
   { sign: 'Capricorn', lo: 1222, hi: 9999, emoji: '♑' }, { sign: 'Aquarius', lo: 120, hi: 218, emoji: '♒' },
@@ -101,7 +102,7 @@ export default function Settings() {
   };
 
   const zodiac = getZodiac(user?.dob);
-  const avatar = user?.avatar_url || `https://api.dicebear.com/7.x/thumbs/png?seed=${user?.username || 'me'}`;
+  const avatar = user?.avatar_url || fallbackAvatar(user?.username || 'me');
 
   return (
     <div className="settings">

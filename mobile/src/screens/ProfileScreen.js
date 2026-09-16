@@ -4,6 +4,9 @@ import {
   Alert, Dimensions, RefreshControl,
   Platform, StatusBar, Share,
 } from 'react-native';
+import Animated, {
+  useSharedValue, useAnimatedScrollHandler, useAnimatedStyle, interpolate, Extrapolation,
+} from 'react-native-reanimated';
 import { Image as FastImage } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -129,6 +132,20 @@ export default function ProfileScreen({ navigation }) {
     },
   });
 
+  // The cover is meant to run edge-to-edge under the system status bar, which
+  // looks right at the top of the page — but once the journal scrolls up, dream
+  // titles and stats collided with the clock. Fade an opaque strip in as soon as
+  // anything scrolls under it, so the status bar always has a clean ground.
+  //
+  // Declared ABOVE the loading early-return: hooks must run on every render
+  // in the same order, and behind that return they ran only sometimes —
+  // "Rendered more hooks than during the previous render".
+  const scrollY = useSharedValue(0);
+  const onScroll = useAnimatedScrollHandler((e) => { scrollY.value = e.contentOffset.y; });
+  const scrimStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(scrollY.value, [0, 48], [0, 1], Extrapolation.CLAMP),
+  }));
+
   if (loading || !prof) return (
     <View style={s.root}>
       <Stars />
@@ -146,8 +163,10 @@ export default function ProfileScreen({ navigation }) {
     <View style={s.root}>
       <Stars />
 
-      <ScrollView
+      <Animated.ScrollView
         showsVerticalScrollIndicator={false}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
         contentContainerStyle={{ paddingBottom: tabBarReserve }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => refresh(true)} tintColor="#a78bfa" />}
       >
@@ -252,9 +271,11 @@ export default function ProfileScreen({ navigation }) {
         ) : (
           <DreamCalendar dreams={shown} onPress={openPost} onDelete={handleDelete} />
         )}
-      </ScrollView>
+      </Animated.ScrollView>
 
       {/* Floating top actions over the cover */}
+      <Animated.View style={[s.statusScrim, scrimStyle]} pointerEvents="none" />
+
       <View style={s.topActions}>
         <TouchableOpacity onPress={() => { haptics.light(); navigation.navigate('CoinStore'); }} style={s.coinsPill} activeOpacity={0.85}>
           <MaterialCommunityIcons name="circle-multiple-outline" size={14} color="#fbbf24" />
@@ -332,6 +353,7 @@ const s = StyleSheet.create({
   recordBtnGrad: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 26, paddingVertical: 14 },
   recordBtnTxt: { color: '#fff', fontSize: fontSize.md, fontWeight: '800' },
 
+  statusScrim: { position: 'absolute', top: 0, left: 0, right: 0, height: STATUS_TOP, backgroundColor: '#08070e' },
   topActions: { position: 'absolute', top: STATUS_TOP + 6, right: 14, flexDirection: 'row', gap: 8 },
   topBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(0,0,0,0.35)', alignItems: 'center', justifyContent: 'center' },
   coinsPill: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 40, paddingHorizontal: 12, borderRadius: 20, backgroundColor: 'rgba(245,158,11,0.22)', borderWidth: 1, borderColor: 'rgba(251,191,36,0.5)' },

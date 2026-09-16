@@ -4,6 +4,7 @@ import { smartBack } from '../utils/smartBack';
 import { api } from '../lib/api';
 import { timeAgo } from '../components/JournalCard.jsx';
 import SkeletonList from '../components/Skeleton.jsx';
+import { fallbackAvatar } from '../utils/avatar';
 
 // Type → emoji + accent (mirrors the mobile ICONS map).
 const ICONS = {
@@ -78,7 +79,7 @@ export default function Notifications() {
             const cfg = ICONS[n.type] || ICONS.default;
             const isReq = n.type === 'message_request';
             const onClick = !isReq ? dest(n) : null;
-            const avatar = n.actor_avatar || `https://api.dicebear.com/7.x/thumbs/png?seed=${n.actor_username || 'echo'}`;
+            const avatar = n.actor_avatar || fallbackAvatar(n.actor_username || 'echo');
             return (
               <div key={n.id} className={'notif-row' + (!n.read ? ' unread' : '') + (onClick ? ' clickable' : '')} onClick={onClick || undefined}>
                 <div className="notif-av-wrap">

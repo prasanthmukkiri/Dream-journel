@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../auth.jsx';
 import { promptJoin } from '../utils/joinPrompt';
 import DreamCalendar from '../components/DreamCalendar.jsx';
+import { fallbackAvatar } from '../utils/avatar';
 
 const COVERS = [
   ['#3b1d8a', '#7c3aed', '#1a0830'], ['#7a1540', '#db2777', '#2a0a20'],
@@ -61,7 +62,7 @@ export default function UserProfile() {
   const dreams = data.dreams || [];
   const totalLikes = dreams.reduce((s, d) => s + (d.like_count || 0), 0);
   const cover = coverFor(u.username);
-  const avatar = u.avatar_url || `https://api.dicebear.com/7.x/thumbs/png?seed=${u.username}`;
+  const avatar = u.avatar_url || fallbackAvatar(u.username);
 
   return (
     <div className="profile">

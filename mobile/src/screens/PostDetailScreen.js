@@ -159,7 +159,11 @@ export default function PostDetailScreen({ route, navigation }) {
       <StatusBar barStyle="light-content" />
       <View style={s.header}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={s.iconBtn}><Ionicons name="arrow-back" size={24} color="#fff" /></TouchableOpacity>
-        <Text style={s.headerTitle} numberOfLines={1}>{post?.comment_count || 0} comments</Text>
+        {/* The dream, not its comment count. "0 comments" as the title of a
+            screen you opened to read a dream says nothing about what you are
+            looking at, and leads with the emptiest fact on the page. The count
+            still appears above the comment list itself. */}
+        <Text style={s.headerTitle} numberOfLines={1}>{post?.title || 'Dream'}</Text>
         {isOwner ? (
           <View style={{ flexDirection: 'row' }}>
             <TouchableOpacity onPress={startEdit} style={s.iconBtn} activeOpacity={0.8}>

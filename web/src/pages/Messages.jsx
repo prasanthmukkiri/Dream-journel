@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { onSocket } from '../lib/socket';
 import { timeAgo } from '../components/JournalCard.jsx';
+import { fallbackAvatar } from '../utils/avatar';
 
 export default function Messages() {
   const navigate = useNavigate();
@@ -100,7 +101,7 @@ export default function Messages() {
       ) : (
         <div className="msg-list">
           {filtered.map((c) => {
-            const avatar = c.other_avatar || `https://api.dicebear.com/7.x/thumbs/png?seed=${c.other_username}`;
+            const avatar = c.other_avatar || fallbackAvatar(c.other_username);
             const preview = c.content ? `${c.last_mine ? 'You: ' : ''}${c.content}` : (c.accepted ? 'Say hi 👋' : 'Request sent');
             return (
               <button key={c.other_id} className="msg-row" onClick={() => openChat(c.other_id, c.other_username, c.other_avatar)}>

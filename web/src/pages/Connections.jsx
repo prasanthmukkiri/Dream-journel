@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { timeAgo } from '../components/JournalCard.jsx';
 import SkeletonList from '../components/Skeleton.jsx';
+import { fallbackAvatar } from '../utils/avatar';
 
 export default function Connections() {
   const navigate = useNavigate();
@@ -45,7 +46,7 @@ export default function Connections() {
       ) : (
         <div className="msg-list">
           {conns.map((c) => {
-            const avatar = c.other_avatar || `https://api.dicebear.com/7.x/thumbs/png?seed=${c.other_username}`;
+            const avatar = c.other_avatar || fallbackAvatar(c.other_username);
             const pending = c.status === 'pending' && !c.my_accepted;
             return (
               <div key={c.id} className="req-row">

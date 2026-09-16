@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import { readCache, writeCache } from '../utils/dataCache';
 import { timeAgo } from '../components/JournalCard.jsx';
 import SkeletonList from '../components/Skeleton.jsx';
+import { fallbackAvatar } from '../utils/avatar';
 
 const CACHE_KEY = 'matches';
 
@@ -73,7 +74,7 @@ export default function Matches() {
         <div className="match-grid">
           {matches.map((m) => {
             const pct = Math.round((m.similarity_score || 0) * 100);
-            const avatar = m.matched_avatar || `https://api.dicebear.com/7.x/thumbs/png?seed=${m.matched_username}`;
+            const avatar = m.matched_avatar || fallbackAvatar(m.matched_username);
             // Opening the matched dream is the point of the card — mobile has
             // done this all along; web only offered the DM button.
             return (
