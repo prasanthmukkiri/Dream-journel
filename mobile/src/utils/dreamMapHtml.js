@@ -105,22 +105,28 @@ ${token
   //  roads almost to nothing — soft and harsh at once, with no structure left.
   //  Saturation lives in the dream dots, never in the basemap; the basemap's
   //  job is to be a warm surface those dots sit on.
+  // Terrain green, dialled in against the owner's eye rather than mine. Two
+  // rejected endpoints, both tried on a real device:
+  //   #EAE7D1  warm khaki      -> "still looks white ish"
+  //   #9EE37D  candy green     -> "its too much greenary"
+  // #C4E5A7 is the midpoint: unmistakably green land, without the neon. If it
+  // needs moving again, move it ALONG that line rather than inventing a new hue.
   const TOON = {
-    land:      '#F5EFE0',  // warm cream ground
-    terrain:   '#EAE7D1',  // broad landcover — warm khaki, opaque, not faded
-    park:      '#CFE1AC',  // discrete greens — the only real green on the map
-    water:     '#ABDCE4',  // soft powder aqua. NOT neon — the largest area on screen
-    sand:      '#F3E5C0',
+    land:      '#F9F2DF',  // cream, for the bits that are not vegetation
+    terrain:   '#C4E5A7',  // soft leaf green — see the note below before changing
+    park:      '#ADDB8A',  // parks a shade deeper so they still read as parks
+    water:     '#4FC8F0',  // bright teal — it is meant to pop against the green
+    sand:      '#FBE7A6',
     snow:      '#FFFFFF',
-    building:  '#EEE5D0',
-    buildingEdge: '#DFD2B6',
-    road:      '#FFFFFF',  // structure: white reads crisply on cream
-    roadCase:  '#E6D9BC',
-    highway:   '#FBE3A6',  // warm butter, visible but never shouting
-    highwayCase: '#EFD08A',
-    rail:      '#E0D3B8',
-    boundary:  '#D9C3E8',
-    label:     '#7A6A56',  // warm brown — context, not content
+    building:  '#F1E4C7',
+    buildingEdge: '#DCC89D',
+    road:      '#FFFFFF',
+    roadCase:  '#E5D7B6',
+    highway:   '#FFD166',  // warm amber, clearly drawn on the green
+    highwayCase: '#F0B429',
+    rail:      '#DCCBA8',
+    boundary:  '#C9A7E0',
+    label:     '#4A3B2A',  // dark brown on a fat white halo — readable on green
   };
 
   function cartoonize(){
@@ -149,9 +155,9 @@ ${token
         else if (/admin|boundary/.test(id)) { P(id, 'line-color', TOON.boundary); P(id, 'line-dasharray', [2,2]); }
         else if (/rail|transit|ferry|aeroway/.test(id)) P(id, 'line-color', TOON.rail);
       }
-      // Warm brown on a white halo, the way Snap sets its place names: legible
-      // at a glance, but never competing with a dream dot for attention.
-      if (l.type === 'symbol') { P(id, 'text-color', TOON.label); P(id, 'text-halo-color', '#FFFFFF'); P(id, 'text-halo-width', 1.4); }
+      // Dark brown on a FAT white halo. The halo has to be thick to stay
+      // readable over the green — thinning it was part of what washed the map out.
+      if (l.type === 'symbol') { P(id, 'text-color', TOON.label); P(id, 'text-halo-color', '#FFFFFF'); P(id, 'text-halo-width', 1.6); }
       if (l.type === 'fill-extrusion') P(id, 'fill-extrusion-color', TOON.building);
       if (l.type === 'hillshade') P(id, 'hillshade-exaggeration', 0.15);
     });
