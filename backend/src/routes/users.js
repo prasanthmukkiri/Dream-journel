@@ -513,4 +513,81 @@ router.delete('/account', authenticateToken, async (req, res, next) => {
   }
 });
 
+
+// GET /api/users/me/report — the Dream Report.
+//
+// Settings has advertised "My Dream Report — sleep patterns & analytics" since
+// launch, and tapping it opened an alert saying "Analytics coming soon." This
+// is that, built from data the app was ALREADY computing on every dream: mood,
+// symbols, themes, emotions. None of it needs a new AI call.
+//
+// Everything is normalised with LOWER() and trimmed, because the AI does not
+// return a controlled vocabulary. Real values from one real account:
+//   mysterious, Foreboding, Intense, Serenene, awe, bewildered, Euphoric
+// Grouped raw, "Intense" and "intense" are two different moods and the report
+// tells the user something false about themselves.
+router.get('/me/report', authenticateToken, async (req, res, next) => {
+  try {
+    const uid = req.user.id;
+
+    const totals = (await pool.query(
+      `SELECT COUNT(*)::int                                          AS dreams,
+              COUNT(*) FILTER (WHERE is_public)::int                 AS public_dreams,
+              COUNT(*) FILTER (WHERE NOT is_public)::int             AS private_dreams,
+              COUNT(*) FILTER (WHERE image_url IS NOT NULL)::int     AS with_image,
+              MIN(created_at)::date::text                            AS first_dream,
+              MAX(created_at)::date::text                            AS last_dream,
+              COUNT(DISTINCT created_at::date)::int                  AS days_journalled
+         FROM dreams WHERE user_id = $1`,
+      [uid]
+    )).rows[0];
+
+    // Nothing to report on yet. Returning an explicit flag rather than a page of
+    // zeroes lets the apps show an invitation instead of an empty dashboard.
+    if (!totals.dreams) {
+      return res.json({ report: { empty: true, totals, symbols: [], moods: [], themes: [], byWeekday: [], byHour: [], streak: 0 } });
+    }
+
+    const list = async (sql) => (await pool.query(sql, [uid])).rows;
+
+    const [symbols, moods, themes, byWeekday, byHour, streakRow] = await Promise.all([
+      list(`SELECT LOWER(TRIM(s)) AS label, COUNT(*)::int AS count
+              FROM dreams d, unnest(d.symbols) s
+             WHERE d.user_id = $1 AND TRIM(s) <> ''
+             GROUP BY 1 ORDER BY count DESC, label ASC LIMIT 12`),
+      list(`SELECT LOWER(TRIM(mood)) AS label, COUNT(*)::int AS count
+              FROM dreams WHERE user_id = $1 AND mood IS NOT NULL AND TRIM(mood) <> ''
+             GROUP BY 1 ORDER BY count DESC, label ASC LIMIT 8`),
+      list(`SELECT LOWER(TRIM(t)) AS label, COUNT(*)::int AS count
+              FROM dreams d, unnest(d.themes) t
+             WHERE d.user_id = $1 AND TRIM(t) <> ''
+             GROUP BY 1 ORDER BY count DESC, label ASC LIMIT 8`),
+      // Weekday and hour in IST, like everything else that renders a time here.
+      list(`SELECT EXTRACT(DOW FROM created_at AT TIME ZONE 'Asia/Kolkata')::int AS label,
+                   COUNT(*)::int AS count
+              FROM dreams WHERE user_id = $1 GROUP BY 1 ORDER BY 1`),
+      list(`SELECT EXTRACT(HOUR FROM created_at AT TIME ZONE 'Asia/Kolkata')::int AS label,
+                   COUNT(*)::int AS count
+              FROM dreams WHERE user_id = $1 GROUP BY 1 ORDER BY 1`),
+      pool.query('SELECT dream_streak FROM users WHERE id = $1', [uid]).then((r) => r.rows[0]),
+    ]);
+
+    res.json({
+      report: {
+        empty: false,
+        totals,
+        streak: streakRow ? streakRow.dream_streak : 0,
+        // Only symbols seen more than once are a PATTERN. The apps lead with
+        // these; a list of things you dreamt once is just a list.
+        recurring: symbols.filter((x) => x.count > 1),
+        symbols,
+        moods,
+        themes,
+        byWeekday,
+        byHour,
+      },
+    });
+  } catch (err) { next(err); }
+});
+
 module.exports = router;

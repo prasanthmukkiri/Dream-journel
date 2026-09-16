@@ -41,6 +41,7 @@ import ProfileScreen from '../screens/ProfileScreen';
 import DreamResultScreen from '../screens/DreamResultScreen';
 import CompleteProfileScreen from '../screens/CompleteProfileScreen';
 import NotificationsScreen from '../screens/NotificationsScreen';
+import DreamReportScreen from '../screens/DreamReportScreen';
 import SearchScreen from '../screens/SearchScreen';
 import FollowListScreen from '../screens/FollowListScreen';
 import CoinStoreScreen from '../screens/CoinStoreScreen';
@@ -266,6 +267,7 @@ export default function AppNavigator() {
         <Stack.Screen name="DreamResult"      component={DreamResultScreen}     options={{ headerShown: false }} />
         <Stack.Screen name="CompleteProfile"   component={CompleteProfileScreen}   options={{ headerShown: false }} />
         <Stack.Screen name="Notifications"     component={NotificationsScreen}     options={{ headerShown: false }} />
+        <Stack.Screen name="DreamReport"       component={DreamReportScreen}       options={{ headerShown: false }} />
         <Stack.Screen name="Search"            component={SearchScreen}            options={{ headerShown: false }} />
         <Stack.Screen name="FollowList"        component={FollowListScreen}        options={{ headerShown: false }} />
         <Stack.Screen name="CoinStore"         component={CoinStoreScreen}         options={{ headerShown: false }} />

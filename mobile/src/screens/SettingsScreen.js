@@ -205,11 +205,13 @@ export default function SettingsScreen({ navigation }) {
               onPress={() => setPickTime(true)}
             />
           ) : null}
+          {/* Was an Alert reading "Analytics coming soon." — shipped to the
+              Play Store as a promise with nothing behind it. */}
           <Row
             icon="bar-chart-outline"
             label="My Dream Report"
-            sub="Sleep patterns & analytics"
-            onPress={() => Alert.alert('Dream Report', 'Analytics coming soon.')}
+            sub="Recurring symbols, moods & rhythm"
+            onPress={() => navigation.navigate('DreamReport')}
           />
         </View>
 

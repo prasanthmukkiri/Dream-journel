@@ -37,6 +37,7 @@ import EditProfile from './pages/EditProfile.jsx';
 import Settings from './pages/Settings.jsx';
 import AccountSecurity from './pages/AccountSecurity.jsx';
 import PersonalInfo from './pages/PersonalInfo.jsx';
+import DreamReport from './pages/DreamReport.jsx';
 import Help from './pages/Help.jsx';
 import Support from './pages/Support.jsx';
 import Faq from './pages/Faq.jsx';
@@ -128,6 +129,7 @@ export default function App() {
                   <Route path="/settings" element={<Settings />} />
                   <Route path="/settings/security" element={<AccountSecurity />} />
                   <Route path="/settings/personal" element={<PersonalInfo />} />
+                  <Route path="/settings/report" element={<DreamReport />} />
                   <Route path="/help" element={<Help />} />
                   <Route path="/support" element={<Support />} />
                   <Route path="/help/faq" element={<Faq />} />

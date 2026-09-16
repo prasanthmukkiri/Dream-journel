@@ -188,7 +188,9 @@ export default function Settings() {
             )}
           />
         ) : null}
-        <Row icon={<BarChart3 size={16} />} label="My Dream Report" sub="Sleep patterns & analytics" onClick={() => soon('Dream Report')} />
+        {/* Was a "coming soon" dialog — shipped as a promise with nothing
+            behind it. Mirrors the mobile Settings row. */}
+        <Row icon={<BarChart3 size={16} />} label="My Dream Report" sub="Recurring symbols, moods & rhythm" onClick={() => navigate('/settings/report')} />
       </div>
 
       <div className="set-section">PUBLIC SETTINGS</div>
