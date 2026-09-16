@@ -92,44 +92,67 @@ ${token
   // Attribution collapsed to a tiny (i) — expandable, so it stays compliant.
   try { map.addControl(new GL.AttributionControl({ compact: true }), 'bottom-right'); } catch(e){}
 
-  // ── TOON: Snap-Map-style cartoon recolor of the streets style ─────────
-  //  cream land · bright teal water · candy parks · white/yellow roads ·
-  //  bubbly labels with fat white halos.
+  // ── TOON: a Snap-Map-style recolor of Mapbox streets ──────────────────
+  //
+  //  One warm, high-key palette. The look is soft GROUND with crisp
+  //  STRUCTURE: cream land, muted sage terrain, soft aqua water — and then
+  //  white roads drawn clearly on top. That contrast is what makes Snap's map
+  //  read as friendly rather than washed out.
+  //
+  //  Two earlier attempts got it wrong in opposite directions. The first left
+  //  water at a neon #4FC8F0 and painted all terrain candy green, which was
+  //  lurid. The second muted the land but kept the neon water and faded the
+  //  roads almost to nothing — soft and harsh at once, with no structure left.
+  //  Saturation lives in the dream dots, never in the basemap; the basemap's
+  //  job is to be a warm surface those dots sit on.
+  const TOON = {
+    land:      '#F5EFE0',  // warm cream ground
+    terrain:   '#EAE7D1',  // broad landcover — warm khaki, opaque, not faded
+    park:      '#CFE1AC',  // discrete greens — the only real green on the map
+    water:     '#ABDCE4',  // soft powder aqua. NOT neon — the largest area on screen
+    sand:      '#F3E5C0',
+    snow:      '#FFFFFF',
+    building:  '#EEE5D0',
+    buildingEdge: '#DFD2B6',
+    road:      '#FFFFFF',  // structure: white reads crisply on cream
+    roadCase:  '#E6D9BC',
+    highway:   '#FBE3A6',  // warm butter, visible but never shouting
+    highwayCase: '#EFD08A',
+    rail:      '#E0D3B8',
+    boundary:  '#D9C3E8',
+    label:     '#7A6A56',  // warm brown — context, not content
+  };
+
   function cartoonize(){
     if (!TOKEN) return;
     const style = map.getStyle(); if (!style || !style.layers) return;
     const P = (id, prop, val) => { try { map.setPaintProperty(id, prop, val); } catch(e){} };
     style.layers.forEach(l => {
       const id = l.id;
-      if (l.type === 'background') P(id, 'background-color', '#F9F2DF');
+      if (l.type === 'background') P(id, 'background-color', TOON.land);
       if (l.type === 'fill') {
-        if (/water|ocean|sea|lake/.test(id)) P(id, 'fill-color', '#4FC8F0');
-        // Broad terrain vs discrete places — these were one rule, and that was
-        // the bug. A landcover layer blankets whole countries at low zoom, so candy
-        // green turned all of India lurid and the dream dots had nothing to sit
-        // against. Terrain stays a quiet sage a shade off the cream land; the
-        // candy green is kept for parks small enough to read as a highlight.
-        else if (/landcover|vegetation|national|scrub/.test(id)) { P(id, 'fill-color', '#E4EED6'); P(id, 'fill-opacity', 0.55); }
-        else if (/park|grass|pitch|golf|cemet|wood|forest/.test(id)) P(id, 'fill-color', '#9EE37D');
-        else if (/sand|beach/.test(id)) P(id, 'fill-color', '#FBE7A6');
-        else if (/snow|glacier|ice/.test(id)) P(id, 'fill-color', '#FFFFFF');
-        else if (/building/.test(id)) { P(id, 'fill-color', '#F1E4C7'); P(id, 'fill-outline-color', '#DCC89D'); }
-        else if (/landuse|land-structure|airport|industr/.test(id)) P(id, 'fill-color', '#F3ECD8');
+        if (/water|ocean|sea|lake/.test(id)) P(id, 'fill-color', TOON.water);
+        // Broad terrain and discrete parks are separate rules on purpose: a
+        // landcover layer blankets whole countries at low zoom, so a park green
+        // applied here turns an entire subcontinent one colour.
+        else if (/landcover|vegetation|national|scrub/.test(id)) { P(id, 'fill-color', TOON.terrain); P(id, 'fill-opacity', 1); }
+        else if (/park|grass|pitch|golf|cemet|wood|forest/.test(id)) P(id, 'fill-color', TOON.park);
+        else if (/sand|beach/.test(id)) P(id, 'fill-color', TOON.sand);
+        else if (/snow|glacier|ice/.test(id)) P(id, 'fill-color', TOON.snow);
+        else if (/building/.test(id)) { P(id, 'fill-color', TOON.building); P(id, 'fill-outline-color', TOON.buildingEdge); }
+        else if (/landuse|land-structure|airport|industr/.test(id)) P(id, 'fill-color', TOON.land);
       }
       if (l.type === 'line') {
-        if (/waterway|river|canal|stream/.test(id)) P(id, 'line-color', '#4FC8F0');
-        // Softened from a bright amber. Highways are the loudest thing on a
-        // country-wide view and they are not what anyone opened this to see —
-        // they should read as faint veins, not as the subject.
-        else if (/motorway|trunk/.test(id)) P(id, 'line-color', /case/.test(id) ? '#E7D3A4' : '#F7E6BC');
-        else if (/primary|secondary|tertiary|street|road|minor|service|path|track|link|pedestrian/.test(id)) P(id, 'line-color', /case/.test(id) ? '#E5D7B6' : '#FFFFFF');
-        else if (/admin|boundary/.test(id)) { P(id, 'line-color', '#C9A7E0'); P(id, 'line-dasharray', [2,2]); }
-        else if (/rail|transit|ferry|aeroway/.test(id)) P(id, 'line-color', '#DCCBA8');
+        if (/waterway|river|canal|stream/.test(id)) P(id, 'line-color', TOON.water);
+        else if (/motorway|trunk/.test(id)) P(id, 'line-color', /case/.test(id) ? TOON.highwayCase : TOON.highway);
+        else if (/primary|secondary|tertiary|street|road|minor|service|path|track|link|pedestrian/.test(id)) P(id, 'line-color', /case/.test(id) ? TOON.roadCase : TOON.road);
+        else if (/admin|boundary/.test(id)) { P(id, 'line-color', TOON.boundary); P(id, 'line-dasharray', [2,2]); }
+        else if (/rail|transit|ferry|aeroway/.test(id)) P(id, 'line-color', TOON.rail);
       }
-      // Place names are context, not content. A near-black label with a fat
-      // white halo out-shouted every dream dot on the map.
-      if (l.type === 'symbol') { P(id, 'text-color', '#8A7A63'); P(id, 'text-halo-color', '#FFFFFF'); P(id, 'text-halo-width', 1.2); }
-      if (l.type === 'fill-extrusion') P(id, 'fill-extrusion-color', '#F1E4C7');
+      // Warm brown on a white halo, the way Snap sets its place names: legible
+      // at a glance, but never competing with a dream dot for attention.
+      if (l.type === 'symbol') { P(id, 'text-color', TOON.label); P(id, 'text-halo-color', '#FFFFFF'); P(id, 'text-halo-width', 1.4); }
+      if (l.type === 'fill-extrusion') P(id, 'fill-extrusion-color', TOON.building);
       if (l.type === 'hillshade') P(id, 'hillshade-exaggeration', 0.15);
     });
   }
