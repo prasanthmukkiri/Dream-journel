@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../auth.jsx';
 import { sanitizeUsername, validateUsername, USERNAME_MAX, USERNAME_HINT } from '../lib/username';
+import { fallbackAvatar } from '../utils/avatar';
 
 const LINK_LABELS = ['Instagram', 'Twitter', 'YouTube', 'Website', 'TikTok', 'LinkedIn', 'Other'];
 const LINK_ICON = { instagram: '📸', twitter: '🐦', youtube: '▶️', website: '🌐', tiktok: '🎵', linkedin: '💼', other: '🔗' };
@@ -105,7 +106,7 @@ export default function EditProfile() {
     } finally { setLoading(false); }
   };
 
-  const avatarUri = avatar || `https://api.dicebear.com/7.x/thumbs/png?seed=${username}`;
+  const avatarUri = avatar || fallbackAvatar(username);
 
   return (
     <div className="editp">

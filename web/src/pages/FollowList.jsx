@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
+import { fallbackAvatar } from '../utils/avatar';
 
 export default function FollowList() {
   const { username, tab } = useParams(); // tab = 'followers' | 'following'
@@ -28,7 +29,7 @@ export default function FollowList() {
       ) : (
         <div className="msg-list">
           {users.map((u) => {
-            const avatar = u.avatar_url || `https://api.dicebear.com/7.x/thumbs/png?seed=${u.username}`;
+            const avatar = u.avatar_url || fallbackAvatar(u.username);
             return (
               <button key={u.id} className="msg-row" onClick={() => navigate(`/u/${u.username}`)}>
                 <img className="msg-av" src={avatar} alt="" />

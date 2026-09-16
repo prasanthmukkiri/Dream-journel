@@ -142,14 +142,19 @@ export default function PostCard({ post, onPress, onAuthorPress, onSymbolPress, 
         <View style={s.content}>
           {/* Header: byline on the left, mood pill on the right */}
           <View style={s.headRow}>
+            {/* The time is NOT inside the truncating run. It used to be the last
+                span of one numberOfLines={1} Text, so a long username pushed it
+                out and the card showed "d/Dreams · u/sameer_wanderer · …" with
+                no time at all — the one part of the byline you actually need.
+                Now the username truncates and the time always survives. */}
             <Text style={s.meta} numberOfLines={1}>
               <Text style={s.group}>d/{post.group || 'Dreams'}</Text>
               <Text style={s.metaDim}>  ·  </Text>
               <Text style={canOpenAuthor ? s.authorLink : s.metaDim} onPress={canOpenAuthor ? openAuthor : undefined} suppressHighlighting>
                 u/{post.author}
               </Text>
-              <Text style={s.metaDim}>  ·  {timeAgo(post.created_at)}</Text>
             </Text>
+            <Text style={s.metaTime} numberOfLines={1}>·  {timeAgo(post.created_at)}</Text>
             {mood ? (
               <View style={[s.mood, { backgroundColor: hexA(accent, 0.15), borderColor: hexA(accent, 0.42) }]}>
                 <Text style={s.moodDot}>{mood.emoji}</Text>
@@ -216,6 +221,8 @@ const s = StyleSheet.create({
   meta: { fontSize: 12, flex: 1 },
   group: { color: colors.accent, fontWeight: '800', fontSize: 12 },
   metaDim: { color: colors.subtitle, fontSize: 12 },
+  // flexShrink: 0 is the point — the byline gives way, the timestamp never does.
+  metaTime: { color: colors.subtitle, fontSize: 12, flexShrink: 0 },
   authorLink: { color: colors.accent, fontSize: 12, fontWeight: '700' },
   title: { color: colors.text, fontSize: 17, fontWeight: '800', lineHeight: 23 },
   // Dream body reads like a journal excerpt — serif, roomy, a touch bigger.

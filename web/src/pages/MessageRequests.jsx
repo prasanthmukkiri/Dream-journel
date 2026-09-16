@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { timeAgo } from '../components/JournalCard.jsx';
+import { fallbackAvatar } from '../utils/avatar';
 
 export default function MessageRequests() {
   const navigate = useNavigate();
@@ -41,7 +42,7 @@ export default function MessageRequests() {
       ) : (
         <div className="msg-list">
           {requests.map((r) => {
-            const avatar = r.from_avatar || `https://api.dicebear.com/7.x/thumbs/png?seed=${r.from_username}`;
+            const avatar = r.from_avatar || fallbackAvatar(r.from_username);
             return (
               <div key={r.from_id} className="req-row">
                 <img className="msg-av" src={avatar} alt="" />

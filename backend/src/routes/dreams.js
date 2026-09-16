@@ -117,8 +117,16 @@ router.post(
       // text prompt passing isTextSafe doesn't guarantee the image is safe. A
       // crafted prompt can still yield harmful imagery, so an unsafe image is
       // forced private regardless of what the user requested. (Matches /api/posts.)
-      const imageSafe = imageBuffers[0] ? (await isImageSafe(imageBuffers[0]).catch(() => ({ safe: true }))).safe : true;
-      const publiclyVisible = effectivePublic && imageSafe;
+      // Keep the whole verdict, not just .safe — `checked` says whether a
+      // classifier actually looked, and a rejected promise means it did not.
+      const imageMod = imageBuffers[0]
+        ? await isImageSafe(imageBuffers[0]).catch(() => ({ safe: true, reason: '', checked: false }))
+        : { safe: true, reason: '', checked: true };
+      const publiclyVisible = effectivePublic && imageMod.safe;
+
+      // True only when EVERY applicable classifier answered. Text passing while
+      // the image classifier fell over still means unreviewed pixels published.
+      const moderationChecked = moderation.checked === true && imageMod.checked === true;
 
       // audioUrl is now { url, publicId } if voice mode
       const audioUrlStr = audioUrl ? audioUrl.url : null;
@@ -127,8 +135,8 @@ router.post(
       const dreamResult = await pool.query(
         `INSERT INTO dreams
           (id, user_id, transcript, image_url, image_urls, cloudinary_ids, audio_url, audio_public_id,
-           symbols, emotions, themes, mood, title, language, is_public)
-         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+           symbols, emotions, themes, mood, title, language, is_public, moderation_checked)
+         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
          RETURNING *`,
         [
           req.user.id,
@@ -145,6 +153,7 @@ router.post(
           (analysis.title || 'Untitled Dream').substring(0, 100),
           language,
           publiclyVisible,
+          moderationChecked,
         ]
       );
 
@@ -893,24 +902,56 @@ router.post('/seen', authenticateToken, body('ids').isArray({ max: 100 }), async
   } catch (err) { next(err); }
 });
 
-// GET /api/dreams/trending — top 10 most common dream symbols in last 24h
+// GET /api/dreams/trending — the most common dream symbols, over the narrowest
+// window that actually has something in it.
+//
+// This was hard-coded to 24 hours, which made "TRENDING DREAM THEMES" read
+// "No trends yet" permanently: measured 2026-09-16, the last 24 hours and the
+// last 7 days both contain ZERO public dreams. Same mistake as the matching
+// window — a period sized for traffic the app does not have yet.
+//
+// Widening it to a fixed 90 days would fix the emptiness and break the word
+// "trending". So try the tightest window first and fall back only as far as
+// needed. Today that lands on 90 days (water 11x, city 9x, door 7x); as real
+// volume arrives it tightens back to 24h on its own with no code change.
+//
+// A symbol seen once is not a trend, hence the >= 2 floor — otherwise a single
+// dream's symbol list would fill the whole list and look like a pattern.
+//
+// Stop only when the list is FULL. Stopping at the first window with "enough"
+// themes settled on 30 days and produced night/family/journey/sleep/travel, all
+// seen twice — technically a trend, actually just the vocabulary of dreaming.
+// One window wider gives water 11x, city 9x, door 7x, which is a real pattern
+// worth showing. So widen until there are 10 to rank.
+const TREND_WINDOWS_HOURS = [24, 72, 24 * 7, 24 * 30, 24 * 90, 24 * 365];
+const TREND_LIMIT = 10;
+
 router.get('/trending', async (req, res, next) => {
   try {
     const cached = await redis.get('trending:dreams').catch(() => null);
     if (cached) return res.json(JSON.parse(cached));
 
-    const result = await pool.query(
-      `SELECT unnest(symbols) AS theme, COUNT(*) AS count
-       FROM dreams
-       WHERE created_at > NOW() - INTERVAL '24 hours'
-         AND is_public = true
-       GROUP BY theme
-       ORDER BY count DESC
-       LIMIT 10`
-    );
+    let result = { rows: [] };
+    let hours = TREND_WINDOWS_HOURS[TREND_WINDOWS_HOURS.length - 1];
+    for (const h of TREND_WINDOWS_HOURS) {
+      result = await pool.query(
+        `SELECT s AS theme, COUNT(*) AS count
+           FROM dreams d, unnest(d.symbols) s
+          WHERE d.is_public = true
+            AND d.created_at > NOW() - make_interval(hours => $1::int)
+          GROUP BY s
+         HAVING COUNT(*) >= 2
+          ORDER BY count DESC, s ASC
+          LIMIT ${TREND_LIMIT}`,
+        [h]
+      );
+      hours = h;
+      if (result.rows.length >= TREND_LIMIT) break;
+    }
 
     const total = await pool.query(
-      `SELECT COUNT(*) FROM dreams WHERE created_at > NOW() - INTERVAL '24 hours' AND is_public = true`
+      `SELECT COUNT(*) FROM dreams WHERE created_at > NOW() - make_interval(hours => $1::int) AND is_public = true`,
+      [hours]
     );
 
     const data = {
@@ -921,6 +962,9 @@ router.get('/trending', async (req, res, next) => {
       })),
       totalDreams: parseInt(total.rows[0].count),
       topDream: result.rows[0]?.theme || 'flying',
+      // The apps label the list with this, so "trending" never claims a
+      // recency the data does not have.
+      windowHours: hours,
     };
 
     redis.set('trending:dreams', JSON.stringify(data), { ex: 300 }).catch(() => {});

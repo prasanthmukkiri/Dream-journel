@@ -23,13 +23,10 @@ const { grantSignupBonus } = require('../services/coinService');
 const logger = require('../config/logger');
 const refreshStore = require('../utils/refreshStore');
 
-// Shared cookie options for the refresh token (30-day, httpOnly).
-const refreshCookieOpts = () => ({
-  httpOnly: true,
-  secure: process.env.NODE_ENV === 'production',
-  sameSite: 'strict',
-  maxAge: 30 * 24 * 60 * 60 * 1000,
-});
+// Refresh-token cookie options. Lives in utils/cookieOpts.js so a test can pin
+// sameSite: 'strict', which the production CORS allowlist depends on — see the
+// note there before changing it.
+const { refreshCookieOpts } = require('../utils/cookieOpts');
 
 const validatePhone = body('phone')
   .trim()

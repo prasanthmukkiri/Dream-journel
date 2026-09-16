@@ -7,6 +7,7 @@ import { clearCache } from '../utils/dataCache';
 import { useAuth } from '../auth.jsx';
 import { promptJoin } from '../utils/joinPrompt';
 import { timeAgo } from '../components/JournalCard.jsx';
+import { fallbackAvatar } from '../utils/avatar';
 
 // Drop a comment and every reply beneath it, at any depth — the server cascades
 // the whole subtree, so a partial local removal would leave orphans behind.
@@ -29,7 +30,7 @@ function CommentItem({ c, replies, onVote, onReport, onReply, onDelete, canDelet
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
-  const avatar = c.author_avatar || (c.author && c.author !== 'Anonymous' ? `https://api.dicebear.com/7.x/thumbs/png?seed=${c.author}` : null);
+  const avatar = c.author_avatar || (c.author && c.author !== 'Anonymous' ? fallbackAvatar(c.author) : null);
 
   const submit = async () => {
     const body = text.trim();
@@ -68,7 +69,7 @@ function CommentItem({ c, replies, onVote, onReport, onReply, onDelete, canDelet
             {replies.map((r) => (
               <div key={r.id} className="dd-comment dd-reply">
                 {r.author_avatar || (r.author && r.author !== 'Anonymous')
-                  ? <img className="dd-c-avatar sm" src={r.author_avatar || `https://api.dicebear.com/7.x/thumbs/png?seed=${r.author}`} alt="" />
+                  ? <img className="dd-c-avatar sm" src={r.author_avatar || fallbackAvatar(r.author)} alt="" />
                   : <div className="dd-c-avatar sm dd-c-fallback">{(r.author || '?')[0]?.toUpperCase()}</div>}
                 <div className="dd-c-body">
                   <div className="dd-c-top"><span className="dd-c-author">{r.author}</span><span className="dd-c-date">{timeAgo(r.created_at)}</span></div>
@@ -262,7 +263,7 @@ export default function DreamDetail() {
   );
 
   const media = post.media_type === 'video' ? post.video_url : post.image_url;
-  const authorAvatar = post.author_avatar || `https://api.dicebear.com/7.x/thumbs/png?seed=${post.author}`;
+  const authorAvatar = post.author_avatar || fallbackAvatar(post.author);
   const topLevel = comments.filter((c) => !c.parent_comment_id);
   const repliesOf = (cid) => comments.filter((c) => c.parent_comment_id === cid);
 

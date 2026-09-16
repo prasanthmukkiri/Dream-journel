@@ -158,7 +158,7 @@ export default function UserProfileScreen({ route, navigation }) {
           >
             <Text>
               <Text style={s.followNum}>{user?.followers ?? 0}</Text>
-              <Text style={s.followLbl}> Followers</Text>
+              <Text style={s.followLbl}> {(user?.followers ?? 0) === 1 ? 'Follower' : 'Followers'}</Text>
             </Text>
           </TouchableOpacity>
           <Text style={s.followDot}>·</Text>

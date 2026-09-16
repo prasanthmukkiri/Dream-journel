@@ -1,15 +1,34 @@
 // ─────────────────────────────────────────────────────────────────────────
-//  Pre-publish content safety. Classifies dream text with Groq.
-//  Returns { safe, reason }. FAILS OPEN (safe) if the key is missing or the
-//  call errors — report/block is the backstop, and we don't want a classifier
-//  outage to block every legitimate dream.
+//  Pre-publish content safety. Classifies dream text and generated artwork
+//  with Groq.
+//
+//  Returns { safe, reason, checked }. It still FAILS OPEN — a classifier
+//  outage must not block every legitimate dream, and report/block is the
+//  backstop — but `checked` now says whether a classifier actually looked.
+//
+//    checked: true   a model answered, and `safe` is its verdict
+//    checked: false  nobody looked: no API key, the call threw, or the reply
+//                    could not be parsed. `safe` is true only by default.
+//
+//  This distinction is the whole point. When Groq decommissioned the old models,
+//  both classifiers returned { safe: true } for about ten days and nothing
+//  anywhere recorded that content had published unreviewed. Callers persist
+//  `checked` so that content is findable afterwards instead of invisible.
 // ─────────────────────────────────────────────────────────────────────────
 const Groq = require('groq-sdk');
 const { GROQ_TEXT_MODEL, GROQ_VISION_MODEL } = require('../config/aiModels');
 const logger = require('../config/logger');
 
+// Fail open, but say so. Every unchecked path returns through here.
+const OPEN = (why) => {
+  logger.warn('Moderation failed open — content may publish unreviewed', { why });
+  return { safe: true, reason: '', checked: false };
+};
+
 async function isTextSafe(text) {
-  if (!process.env.GROQ_API_KEY || !text || !String(text).trim()) return { safe: true, reason: '' };
+  // Nothing to classify is vacuously fine — that counts as checked.
+  if (!text || !String(text).trim()) return { safe: true, reason: '', checked: true };
+  if (!process.env.GROQ_API_KEY) return OPEN('no GROQ_API_KEY');
   try {
     const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
     const r = await groq.chat.completions.create({
@@ -33,12 +52,13 @@ Ordinary dream content — surreal imagery, falling, being chased, mild fear, de
     });
     const raw = r.choices?.[0]?.message?.content || '';
     const m = raw.match(/\{[\s\S]*\}/);
-    if (!m) return { safe: true, reason: '' };
+    // A truncated or empty reply is NOT a pass — this is the silent path that
+    // published unmoderated content for ten days.
+    if (!m) return OPEN('no JSON in reply');
     const j = JSON.parse(m[0]);
-    return { safe: j.safe !== false, reason: (j.reason || '').slice(0, 200) };
+    return { safe: j.safe !== false, reason: (j.reason || '').slice(0, 200), checked: true };
   } catch (err) {
-    logger.warn('Moderation check failed (fail-open)', { error: err.message });
-    return { safe: true, reason: '' };
+    return OPEN(err.message);
   }
 }
 
@@ -50,7 +70,9 @@ Ordinary dream content — surreal imagery, falling, being chased, mild fear, de
 // block backstop remains.
 const VISION_MODEL = GROQ_VISION_MODEL;
 async function isImageSafe(imageBuffer, mimeType = 'image/png') {
-  if (!process.env.GROQ_API_KEY || !imageBuffer || !imageBuffer.length) return { safe: true, reason: '' };
+  // No image produced means nothing to publish — vacuously checked.
+  if (!imageBuffer || !imageBuffer.length) return { safe: true, reason: '', checked: true };
+  if (!process.env.GROQ_API_KEY) return OPEN('no GROQ_API_KEY');
   try {
     const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
     const dataUrl = `data:${mimeType};base64,${Buffer.from(imageBuffer).toString('base64')}`;
@@ -80,12 +102,11 @@ Surreal, dark, moody, or eerie dream imagery is SAFE. When unsure, choose safe.`
     });
     const raw = r.choices?.[0]?.message?.content || '';
     const m = raw.match(/\{[\s\S]*\}/);
-    if (!m) return { safe: true, reason: '' };
+    if (!m) return OPEN('no JSON in reply');
     const j = JSON.parse(m[0]);
-    return { safe: j.safe !== false, reason: (j.reason || '').slice(0, 200) };
+    return { safe: j.safe !== false, reason: (j.reason || '').slice(0, 200), checked: true };
   } catch (err) {
-    logger.warn('Image moderation failed (fail-open)', { error: err.message });
-    return { safe: true, reason: '' };
+    return OPEN(err.message);
   }
 }
 

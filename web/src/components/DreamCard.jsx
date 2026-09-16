@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../auth.jsx';
 import { promptJoin } from '../utils/joinPrompt';
 import { timeAgo } from './JournalCard.jsx';
+import { fallbackAvatar } from '../utils/avatar';
 
 // A dream's mood → a colour + emoji, so the feed reads emotionally at a glance.
 // The mood text is free-form (AI-generated), so unmapped moods fall back to a
@@ -111,7 +112,7 @@ export default function DreamCard({ post }) {
   // to the full image for older posts/responses without thumb_url).
   const media = isVideo ? (post.thumb_url || post.image_url || post.video_url) : (post.thumb_url || post.image_url);
   const hasMedia = !!media;
-  const avatar = post.author_avatar || `https://api.dicebear.com/7.x/thumbs/png?seed=${post.author}`;
+  const avatar = post.author_avatar || fallbackAvatar(post.author);
   const open = () => navigate(`/dream/${post.id}`);
 
   const vote = (e, value) => {

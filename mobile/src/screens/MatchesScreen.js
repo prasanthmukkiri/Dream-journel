@@ -157,7 +157,10 @@ export default function MatchesScreen({ navigation }) {
             Tonight, the world{' '}
             <Text style={styles.headerItalic}>dreamt together.</Text>
           </Text>
-          <Text style={styles.headerSub}>Souls who shared your dream last night</Text>
+          {/* Not "last night": matching looks back 180 days (see
+              matchingService DEFAULT_WINDOW_DAYS), so promising last night was
+              simply untrue. Same words as the web screen — one vocabulary. */}
+          <Text style={styles.headerSub}>People who dreamt something strikingly similar to you</Text>
         </View>
       </LinearGradient>
 
@@ -189,9 +192,11 @@ export default function MatchesScreen({ navigation }) {
               <View style={styles.emptyCircle}>
                 <Ionicons name="moon-outline" size={40} color="rgba(34,211,238,0.4)" />
               </View>
-              <Text style={styles.emptyTitle}>No echoes yet</Text>
+              {/* "echoes" was ECHO-era vocabulary for the same thing the rest
+                  of the app calls a match. One word for one concept. */}
+              <Text style={styles.emptyTitle}>No matches yet</Text>
               <Text style={styles.emptySub}>
-                Record a dream tonight.{'\n'}Your echoes are out there.
+                Share a dream publicly.{'\n'}When someone dreams something strikingly similar, you’ll both show up here.
               </Text>
               <TouchableOpacity
                 style={styles.recordBtn}

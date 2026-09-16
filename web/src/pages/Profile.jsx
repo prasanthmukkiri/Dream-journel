@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import { readCache, writeCache } from '../utils/dataCache';
 import { useAuth } from '../auth.jsx';
 import JournalCard from '../components/JournalCard.jsx';
+import { fallbackAvatar } from '../utils/avatar';
 
 // Dominant mood → accent color for a month box's glow.
 const moodColor = (d) => {
@@ -162,7 +163,7 @@ export default function Profile() {
   const cover = coverFor(user.username || 'me');
   const pubCount = dreams.filter((d) => d.is_public).length;
   const shown = filter === 'all' ? dreams : dreams.filter((d) => (filter === 'public' ? d.is_public : !d.is_public));
-  const avatar = user.avatar_url || `https://api.dicebear.com/7.x/thumbs/png?seed=${user.username}`;
+  const avatar = user.avatar_url || fallbackAvatar(user.username);
 
   return (
     <div className="profile">
@@ -195,7 +196,7 @@ export default function Profile() {
       {/* Followers / following */}
       <div className="pf-follow">
         <button className="pf-follow-item" onClick={() => navigate(`/u/${user.username}/followers`)}>
-          <b>{(user.followers ?? 0).toLocaleString()}</b> Followers
+          <b>{(user.followers ?? 0).toLocaleString()}</b> {(user.followers ?? 0) === 1 ? 'Follower' : 'Followers'}
         </button>
         <span className="pf-follow-dot" />
         <button className="pf-follow-item" onClick={() => navigate(`/u/${user.username}/following`)}>

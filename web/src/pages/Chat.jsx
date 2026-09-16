@@ -2,6 +2,7 @@ import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react'
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { api } from '../lib/api';
 import { onSocket, emitSocket } from '../lib/socket';
+import { fallbackAvatar } from '../utils/avatar';
 
 // Kept in step with REPORT_CATEGORIES in backend/src/routes/messages.js and the
 // picker in mobile ChatScreen. Child safety is listed on its own so those
@@ -193,7 +194,7 @@ export default function Chat() {
     }
   };
 
-  const avatar = peer.avatar || `https://api.dicebear.com/7.x/thumbs/png?seed=${peer.username || id}`;
+  const avatar = peer.avatar || fallbackAvatar(peer.username || id);
   const timeline = useMemo(() => buildTimeline(messages), [messages]);
 
   return (

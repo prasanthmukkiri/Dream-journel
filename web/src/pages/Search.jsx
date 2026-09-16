@@ -3,6 +3,7 @@ import { Search as SearchIcon } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import DreamCard from '../components/DreamCard.jsx';
+import { fallbackAvatar } from '../utils/avatar';
 
 export default function Search() {
   const navigate = useNavigate();
@@ -64,7 +65,7 @@ export default function Search() {
       ) : tab === 'users' ? (
         <div className="msg-list">
           {users.map((u) => {
-            const avatar = u.avatar_url || `https://api.dicebear.com/7.x/thumbs/png?seed=${u.username}`;
+            const avatar = u.avatar_url || fallbackAvatar(u.username);
             return (
               <button key={u.id} className="msg-row" onClick={() => navigate(`/u/${u.username}`)}>
                 <img className="msg-av" src={avatar} alt="" />

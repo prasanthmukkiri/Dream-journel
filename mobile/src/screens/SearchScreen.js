@@ -14,6 +14,17 @@ import { FeedSkeleton } from '../components/Skeleton';
 import haptics from '../utils/haptics';
 
 const TOP = (Platform.OS === 'android' ? StatusBar.currentHeight || 24 : 52) + 8;
+
+// The trending window widens only as far as it needs to, so it can come back as
+// 24 hours or as a year. Say which, in the words a person would use.
+const windowLabel = (hours) => {
+  if (!hours) return '';
+  if (hours <= 24) return 'today';
+  if (hours < 24 * 7) return `last ${Math.round(hours / 24)} days`;
+  if (hours < 24 * 30) return `last ${Math.round(hours / 24 / 7)} weeks`;
+  if (hours < 24 * 365) return `last ${Math.round(hours / 24 / 30)} months`;
+  return 'this year';
+};
 const avatarFor = (u) => u?.avatar_url || `https://api.dicebear.com/7.x/thumbs/png?seed=${u?.username || 'x'}`;
 
 const UserRow = ({ u, onPress }) => (
@@ -33,11 +44,17 @@ export default function SearchScreen({ navigation, route }) {
   const [dreams, setDreams] = useState([]);
   const [people, setPeople] = useState([]);
   const [trending, setTrending] = useState([]);
+  const [trendWindow, setTrendWindow] = useState('');
   const [loading, setLoading] = useState(false);
   const debounce = useRef();
   const reqId = useRef(0); // guards against out-of-order responses
 
-  useEffect(() => { getTrending().then((r) => setTrending(r.data.trending || [])).catch(() => {}); }, []);
+  useEffect(() => {
+    getTrending().then((r) => {
+      setTrending(r.data.trending || []);
+      setTrendWindow(windowLabel(r.data.windowHours));
+    }).catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (debounce.current) clearTimeout(debounce.current);
@@ -95,7 +112,11 @@ export default function SearchScreen({ navigation, route }) {
       {!hasQuery ? (
         // ── Discover ──
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: 60 }}>
-          <Text style={s.sectionLabel}>🔥 TRENDING DREAM THEMES</Text>
+          {/* The window is adaptive (see /api/dreams/trending): it starts at 24h
+              and widens only as far as it must to find 10 themes. Say which
+              period the list actually covers, so "trending" never implies a
+              recency the data doesn't have. */}
+          <Text style={s.sectionLabel}>🔥 TRENDING DREAM THEMES{trendWindow ? `  ·  ${trendWindow}` : ''}</Text>
           {trending.length === 0 ? (
             <Text style={s.dim}>No trends yet — be the first to dream tonight.</Text>
           ) : (

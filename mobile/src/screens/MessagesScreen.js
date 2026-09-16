@@ -13,7 +13,7 @@ import Stars from '../components/Stars';
 import LoginGate from '../components/LoginGate';
 import ErrorRetry from '../components/ErrorRetry';
 import { ConvSkeleton } from '../components/Skeleton';
-import { colors, fontSize, spacing, borderRadius } from '../utils/theme';
+import { colors, fontSize, spacing, borderRadius, tabBarReserve } from '../utils/theme';
 import haptics from '../utils/haptics';
 import { getToken as getTokenSecure } from '../utils/tokenStore';
 import useCachedData from '../hooks/useCachedData';
@@ -236,7 +236,7 @@ export default function MessagesScreen({ navigation }) {
                 onMute={onMute} onDelete={onDelete} onMarkRead={onMarkRead}
               />
             )}
-            contentContainerStyle={{ paddingBottom: 110, flexGrow: 1 }}
+            contentContainerStyle={{ paddingBottom: tabBarReserve, flexGrow: 1 }}
             showsVerticalScrollIndicator={false}
             refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { refresh(true); loadRequests(); }} tintColor="#a855f7" />}
             ListHeaderComponent={
