@@ -377,6 +377,8 @@ input[type="date"].input { cursor: pointer; }
 .pf-stat { flex: 1; text-align: center; }
 .pf-stat-div { width: 1px; height: 32px; background: var(--hairline); }
 .pf-stat-val { font-family: var(--font-display); font-optical-sizing: auto; font-size: 27px; font-weight: 600; letter-spacing: -0.01em; }
+/* Gold while the streak is running, so it reads as something being kept. */
+.pf-stat-val.streak { color: var(--gold); }
 .pf-stat-lbl { color: var(--subtitle); font-size: 10px; font-weight: 700; letter-spacing: 1.2px; margin-top: 5px; }
 
 .pf-actions { display: flex; gap: 10px; margin-top: 16px; }

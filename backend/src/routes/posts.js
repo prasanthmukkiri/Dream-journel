@@ -16,6 +16,7 @@ const { isTextSafe, isImageSafe } = require('../services/moderationAI');
 const { spendCoins, refund, getPrice, CoinError } = require('../services/coinService');
 const { aiGenerateLimiter, postCreateLimiter } = require('../middleware/rateLimiter');
 const { runDreamMatching } = require('../services/matchingService');
+const { bumpStreak } = require('../utils/streak');
 const { broadcastDreamPin } = require('../services/mapBroadcast');
 const { coarsen } = require('../utils/coarseLocation');
 const { GROUP, shapePost } = require('../utils/postShape');
@@ -317,11 +318,20 @@ router.post('/', authenticateToken, postCreateLimiter, aiGenerateLimiter,
         if (isPublic) await runDreamMatching(dream.id, dream.symbols);
       })().catch(() => {});
 
+      // Recording a dream is what a streak counts, so it happens here on the
+      // MAIN create path. This was missing entirely: the streak only ever
+      // incremented on the legacy /api/dreams route, so no one using the app
+      // had ever got past 1.
+      const streak = await bumpStreak(pool, req.user.id);
+
       // Drop a dot on the globe for anyone watching the map right now. Fire and
       // forget — it re-checks visibility itself and never blocks the response.
       broadcastDreamPin(dream.id).catch(() => {});
 
-      res.status(201).json({ post: shapePost({ ...dream, username: req.user.username, my_vote: 0 }), moderated: !moderation.safe || !imageModeration.safe });
+      // `streak` rides along so the composer can celebrate immediately instead
+      // of waiting for the profile to be refetched. null when the bump failed —
+      // clients must treat it as "unknown", never as zero.
+      res.status(201).json({ post: shapePost({ ...dream, username: req.user.username, my_vote: 0 }), moderated: !moderation.safe || !imageModeration.safe, streak });
     } catch (err) { next(err); }
   }
 );

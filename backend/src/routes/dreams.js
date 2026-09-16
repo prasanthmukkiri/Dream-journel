@@ -10,6 +10,7 @@ const { transcribeAudio, analyzeDream, generateDreamImage } = require('../servic
 const { uploadAudio, uploadImages } = require('../services/cloudinaryService');
 const { purgeDream } = require('../services/purgeService');
 const { runDreamMatching } = require('../services/matchingService');
+const { bumpStreak } = require('../utils/streak');
 const { coarsen } = require('../utils/coarseLocation');
 const { broadcastDreamPin } = require('../services/mapBroadcast');
 const { spendCoins, refund, getPrice, CoinError } = require('../services/coinService');
@@ -168,16 +169,9 @@ router.post(
         ).catch(() => {});
       }
 
-      await pool.query(
-        `UPDATE users SET dream_streak = CASE
-          WHEN last_dream_date = CURRENT_DATE - INTERVAL '1 day' THEN dream_streak + 1
-          WHEN last_dream_date = CURRENT_DATE THEN dream_streak
-          ELSE 1
-         END,
-         last_dream_date = CURRENT_DATE
-         WHERE id = $1`,
-        [req.user.id]
-      );
+      // Shared with the /api/posts create path — see utils/streak.js. It used
+      // to live here as raw SQL, which is exactly why the other path never had it.
+      await bumpStreak(pool, req.user.id);
 
       runDreamMatching(dream.id, dream.symbols).catch(() => {});
 

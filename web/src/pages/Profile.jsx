@@ -7,6 +7,9 @@ import { useAuth } from '../auth.jsx';
 import JournalCard from '../components/JournalCard.jsx';
 import { fallbackAvatar } from '../utils/avatar';
 
+// Written as a code point so the source file stays plain ASCII.
+const FIRE = String.fromCodePoint(0x1F525);
+
 // Dominant mood → accent color for a month box's glow.
 const moodColor = (d) => {
   const m = `${d.mood || ''}`.toLowerCase();
@@ -160,6 +163,7 @@ export default function Profile() {
 
   const zodiac = getZodiac(user.dob);
   const totalLikes = dreams.reduce((sum, d) => sum + (d.like_count || 0), 0);
+  const streak = Number(user?.dream_streak) || 0;
   const cover = coverFor(user.username || 'me');
   const pubCount = dreams.filter((d) => d.is_public).length;
   const shown = filter === 'all' ? dreams : dreams.filter((d) => (filter === 'public' ? d.is_public : !d.is_public));
@@ -209,6 +213,15 @@ export default function Profile() {
         <div className="pf-stat"><div className="pf-stat-val">{dreams.length}</div><div className="pf-stat-lbl">DREAMS</div></div>
         <div className="pf-stat-div" />
         <div className="pf-stat"><div className="pf-stat-val">{totalLikes.toLocaleString()}</div><div className="pf-stat-lbl">LIKES</div></div>
+        <div className="pf-stat-div" />
+        {/* Mirrors the mobile profile — the streak was returned by the API all
+            along and shown on neither platform. */}
+        <div className="pf-stat">
+          <div className={'pf-stat-val' + (streak > 0 ? ' streak' : '')}>
+            {streak > 0 ? streak + ' ' + FIRE : '0'}
+          </div>
+          <div className="pf-stat-lbl">DAY STREAK</div>
+        </div>
       </div>
 
       {/* Edit + Share */}
