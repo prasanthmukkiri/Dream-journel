@@ -44,7 +44,10 @@ const fmtDate = (iso) => {
  *  a mood you felt 4 times out of 13 should look dominant, and it is. */
 const Bar = ({ label, count, max, tint = '#8b5cf6' }) => (
   <View style={s.barRow}>
-    <Text style={s.barLabel} numberOfLines={1}>{label}</Text>
+    {/* Two lines, matching the web page — "Communication breakdown" is a real
+        theme the AI returns, and truncating it to "Communicati…" tells the
+        reader nothing. */}
+    <Text style={s.barLabel} numberOfLines={2}>{label}</Text>
     <View style={s.barTrack}>
       {/* A 6% floor keeps a count of 1 visible — but ZERO must render as an
           empty track, or a day with no dreams looks like a day with some. */}
@@ -229,7 +232,7 @@ const s = StyleSheet.create({
   chipNum: { color: '#c4b5fd', fontSize: 12, fontWeight: '800' },
 
   barRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 9 },
-  barLabel: { color: colors.text, fontSize: 13, width: 96 },
+  barLabel: { color: colors.text, fontSize: 13, width: 104, lineHeight: 17 },
   barTrack: { flex: 1, height: 8, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.06)', overflow: 'hidden' },
   barFill: { height: 8, borderRadius: 4 },
   barCount: { color: colors.subtitle, fontSize: 12, width: 22, textAlign: 'right' },
