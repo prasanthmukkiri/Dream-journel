@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { User, Sparkles, Lock, Bell, BarChart3, AlarmClock, Clock, Globe2, Eye, Users, LifeBuoy, LogOut, Trash2 } from 'lucide-react';
+import { User, Sparkles, Lock, Bell, BarChart3, AlarmClock, Clock, CalendarDays, Globe2, Eye, Users, LifeBuoy, LogOut, Trash2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { smartBack } from '../utils/smartBack';
 import { api } from '../lib/api';
@@ -76,7 +76,7 @@ export default function Settings() {
   const navigate = useNavigate();
   const { user, logout, setUser } = useAuth();
   const [prefs, setPrefs] = useState({ push_enabled: true, public_profile: true, show_in_feed: true, allow_matches: true,
-    reminder_enabled: false, reminder_hour: 8, reminder_minute: 0 });
+    reminder_enabled: false, reminder_hour: 8, reminder_minute: 0, weekly_report_enabled: true });
   const [toast, setToast] = useState('');
   const [confirm, setConfirm] = useState(false); // logout confirm
   const [delConfirm, setDelConfirm] = useState(false); // delete-account confirm
@@ -191,6 +191,14 @@ export default function Settings() {
         {/* Was a "coming soon" dialog — shipped as a promise with nothing
             behind it. Mirrors the mobile Settings row. */}
         <Row icon={<BarChart3 size={16} />} label="My Dream Report" sub="Recurring symbols, moods & rhythm" onClick={() => navigate('/settings/report')} />
+        {/* On by default, unlike the morning reminder — weekly, and it carries a
+            real fact about your own dreams. Mirrors the mobile Settings row. */}
+        <Row
+          icon={<CalendarDays size={16} />}
+          label="Weekly report"
+          sub="A Sunday summary of what your dreams kept returning to"
+          right={<Toggle on={!!prefs.weekly_report_enabled} onChange={(v) => setPref('weekly_report_enabled', v)} />}
+        />
       </div>
 
       <div className="set-section">PUBLIC SETTINGS</div>

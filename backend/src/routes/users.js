@@ -81,7 +81,7 @@ router.get('/settings', authenticateToken, async (req, res, next) => {
   try {
     const { rows } = await pool.query(
       `SELECT public_profile, show_in_feed, allow_matches, push_enabled,
-              reminder_enabled, reminder_hour, reminder_minute
+              reminder_enabled, reminder_hour, reminder_minute, weekly_report_enabled
          FROM users WHERE id = $1`,
       [req.user.id]
     );
@@ -93,7 +93,7 @@ router.get('/settings', authenticateToken, async (req, res, next) => {
 // PUT /api/users/settings — update any of the boolean preference toggles
 router.put('/settings', authenticateToken, async (req, res, next) => {
   try {
-    const allowed = ['public_profile', 'show_in_feed', 'allow_matches', 'push_enabled', 'reminder_enabled'];
+    const allowed = ['public_profile', 'show_in_feed', 'allow_matches', 'push_enabled', 'reminder_enabled', 'weekly_report_enabled'];
     const updates = {};
     for (const k of allowed) if (typeof req.body[k] === 'boolean') updates[k] = req.body[k];
 
@@ -119,7 +119,7 @@ router.put('/settings', authenticateToken, async (req, res, next) => {
     const { rows } = await pool.query(
       `UPDATE users SET ${setClause}, updated_at = NOW() WHERE id = $${fields.length + 1}
        RETURNING public_profile, show_in_feed, allow_matches, push_enabled,
-                 reminder_enabled, reminder_hour, reminder_minute`,
+                 reminder_enabled, reminder_hour, reminder_minute, weekly_report_enabled`,
       [...Object.values(updates), req.user.id]
     );
 

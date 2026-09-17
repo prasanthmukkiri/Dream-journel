@@ -70,7 +70,7 @@ export default function SettingsScreen({ navigation }) {
   const [user, setUser] = useState(null);
   // Privacy/preference toggles — loaded from & saved to the backend.
   const [prefs, setPrefs] = useState({ push_enabled: true, public_profile: true, show_in_feed: true, allow_matches: true,
-    reminder_enabled: false, reminder_hour: 8, reminder_minute: 0 });
+    reminder_enabled: false, reminder_hour: 8, reminder_minute: 0, weekly_report_enabled: true });
   const [pickTime, setPickTime] = useState(false);
 
   useEffect(() => {
@@ -212,6 +212,15 @@ export default function SettingsScreen({ navigation }) {
             label="My Dream Report"
             sub="Recurring symbols, moods & rhythm"
             onPress={() => navigation.navigate('DreamReport')}
+          />
+          {/* On by default, unlike the morning reminder: it is weekly rather
+              than daily and carries a real fact about your own dreams, so it
+              is opt-out. Still sits behind the Notifications master switch. */}
+          <Row
+            icon="calendar-outline"
+            label="Weekly report"
+            sub="A Sunday summary of what your dreams kept returning to"
+            right={<Switch value={!!prefs.weekly_report_enabled} onValueChange={(v) => setPref('weekly_report_enabled', v)} trackColor={{ false: '#333', true: '#8b5cf6' }} thumbColor="#fff" ios_backgroundColor="#333" />}
           />
         </View>
 

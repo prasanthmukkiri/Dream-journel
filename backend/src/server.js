@@ -242,6 +242,9 @@ server.listen(PORT, '0.0.0.0', () => {
     // Per-user morning dream reminder (IST, event-driven — see the service).
     try { require('./services/dreamReminderScheduler').startScheduler(); } catch (e) { logger.warn('dream reminder scheduler start failed', { error: e.message }); }
 
+    // Weekly Dream Report notification (Sunday 19:00 IST — see the service).
+    try { require('./services/weeklyReportScheduler').startScheduler(); } catch (e) { logger.warn('weekly report scheduler start failed', { error: e.message }); }
+
     // Bi-monthly Top-Dreams snapshot scheduler (seeds current period on boot).
     try { require('./services/topDreamsScheduler').startScheduler(); } catch (e) { logger.warn('top-dreams scheduler start failed', { error: e.message }); }
   }
