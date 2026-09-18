@@ -223,11 +223,31 @@ initSocket(server); // real-time layer (chat, typing, presence)
 server.listen(PORT, '0.0.0.0', () => {
   logger.info(`Hallune server running on port ${PORT}`, { env: process.env.NODE_ENV });
 
-  // Daily push-campaign scheduler (super-admin controlled, IST).
-  try { require('./services/pushScheduler').startScheduler(); } catch (e) { logger.warn('scheduler start failed', { error: e.message }); }
+  // Schedulers send real notifications to real people, and Neon is SHARED
+  // between local and production (see CLAUDE.md). Without this gate, running
+  // `npm run dev` on a laptop boots the campaign scheduler against the live
+  // database — and because the job lock is first-to-claim, the laptop can win
+  // the claim and push-notify the entire user base from someone's desk.
+  //
+  // So they run in production only. Set RUN_SCHEDULERS=1 to opt in deliberately
+  // when that is genuinely what you want.
+  const runSchedulers = process.env.NODE_ENV === 'production' || process.env.RUN_SCHEDULERS === '1';
 
-  // Bi-monthly Top-Dreams snapshot scheduler (seeds current period on boot).
-  try { require('./services/topDreamsScheduler').startScheduler(); } catch (e) { logger.warn('top-dreams scheduler start failed', { error: e.message }); }
+  if (!runSchedulers) {
+    logger.info('Schedulers not started (non-production) — set RUN_SCHEDULERS=1 to override');
+  } else {
+    // Daily push-campaign scheduler (super-admin controlled, IST).
+    try { require('./services/pushScheduler').startScheduler(); } catch (e) { logger.warn('scheduler start failed', { error: e.message }); }
+
+    // Per-user morning dream reminder (IST, event-driven — see the service).
+    try { require('./services/dreamReminderScheduler').startScheduler(); } catch (e) { logger.warn('dream reminder scheduler start failed', { error: e.message }); }
+
+    // Weekly Dream Report notification (Sunday 19:00 IST — see the service).
+    try { require('./services/weeklyReportScheduler').startScheduler(); } catch (e) { logger.warn('weekly report scheduler start failed', { error: e.message }); }
+
+    // Bi-monthly Top-Dreams snapshot scheduler (seeds current period on boot).
+    try { require('./services/topDreamsScheduler').startScheduler(); } catch (e) { logger.warn('top-dreams scheduler start failed', { error: e.message }); }
+  }
 
   // One warm-up so the first real request doesn't also pay for opening the pool.
   // There is deliberately NO recurring ping: the old 4-minute keep-alive sat

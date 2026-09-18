@@ -80,7 +80,9 @@ router.put('/onboarding', authenticateToken, async (req, res, next) => {
 router.get('/settings', authenticateToken, async (req, res, next) => {
   try {
     const { rows } = await pool.query(
-      'SELECT public_profile, show_in_feed, allow_matches, push_enabled FROM users WHERE id = $1',
+      `SELECT public_profile, show_in_feed, allow_matches, push_enabled,
+              reminder_enabled, reminder_hour, reminder_minute, weekly_report_enabled
+         FROM users WHERE id = $1`,
       [req.user.id]
     );
     if (!rows[0]) return res.status(404).json({ error: 'User not found' });
@@ -91,17 +93,42 @@ router.get('/settings', authenticateToken, async (req, res, next) => {
 // PUT /api/users/settings — update any of the boolean preference toggles
 router.put('/settings', authenticateToken, async (req, res, next) => {
   try {
-    const allowed = ['public_profile', 'show_in_feed', 'allow_matches', 'push_enabled'];
+    const allowed = ['public_profile', 'show_in_feed', 'allow_matches', 'push_enabled', 'reminder_enabled', 'weekly_report_enabled'];
     const updates = {};
     for (const k of allowed) if (typeof req.body[k] === 'boolean') updates[k] = req.body[k];
+
+    // The reminder time is numeric, and it is validated rather than trusted: the
+    // column has CHECK constraints, and an out-of-range value would otherwise
+    // come back as a 500 instead of a clear 400. The minute is restricted to
+    // 0/30 because that is what keeps the scheduler event-driven rather than
+    // polling — see services/dreamReminderScheduler.js.
+    if (req.body.reminder_hour !== undefined) {
+      const h = Number(req.body.reminder_hour);
+      if (!Number.isInteger(h) || h < 0 || h > 23) return res.status(400).json({ error: 'reminder_hour must be 0-23' });
+      updates.reminder_hour = h;
+    }
+    if (req.body.reminder_minute !== undefined) {
+      const m = Number(req.body.reminder_minute);
+      if (m !== 0 && m !== 30) return res.status(400).json({ error: 'reminder_minute must be 0 or 30' });
+      updates.reminder_minute = m;
+    }
+
     if (!Object.keys(updates).length) return res.status(400).json({ error: 'No valid settings to update' });
     const fields = Object.keys(updates);
     const setClause = fields.map((f, i) => `${f} = $${i + 1}`).join(', ');
     const { rows } = await pool.query(
       `UPDATE users SET ${setClause}, updated_at = NOW() WHERE id = $${fields.length + 1}
-       RETURNING public_profile, show_in_feed, allow_matches, push_enabled`,
+       RETURNING public_profile, show_in_feed, allow_matches, push_enabled,
+                 reminder_enabled, reminder_hour, reminder_minute, weekly_report_enabled`,
       [...Object.values(updates), req.user.id]
     );
+
+    // A new slot must take effect now, not at the next 6-hour refresh — someone
+    // who sets a reminder for 07:00 tomorrow expects it to arrive tomorrow.
+    if ('reminder_enabled' in updates || 'reminder_hour' in updates || 'reminder_minute' in updates) {
+      try { require('../services/dreamReminderScheduler').reschedule(); } catch (_) { /* scheduler not running in this process */ }
+    }
+
     res.json({ settings: rows[0] });
   } catch (err) { next(err); }
 });
@@ -484,6 +511,83 @@ router.delete('/account', authenticateToken, async (req, res, next) => {
   } catch (err) {
     next(err);
   }
+});
+
+
+// GET /api/users/me/report — the Dream Report.
+//
+// Settings has advertised "My Dream Report — sleep patterns & analytics" since
+// launch, and tapping it opened an alert saying "Analytics coming soon." This
+// is that, built from data the app was ALREADY computing on every dream: mood,
+// symbols, themes, emotions. None of it needs a new AI call.
+//
+// Everything is normalised with LOWER() and trimmed, because the AI does not
+// return a controlled vocabulary. Real values from one real account:
+//   mysterious, Foreboding, Intense, Serenene, awe, bewildered, Euphoric
+// Grouped raw, "Intense" and "intense" are two different moods and the report
+// tells the user something false about themselves.
+router.get('/me/report', authenticateToken, async (req, res, next) => {
+  try {
+    const uid = req.user.id;
+
+    const totals = (await pool.query(
+      `SELECT COUNT(*)::int                                          AS dreams,
+              COUNT(*) FILTER (WHERE is_public)::int                 AS public_dreams,
+              COUNT(*) FILTER (WHERE NOT is_public)::int             AS private_dreams,
+              COUNT(*) FILTER (WHERE image_url IS NOT NULL)::int     AS with_image,
+              MIN(created_at)::date::text                            AS first_dream,
+              MAX(created_at)::date::text                            AS last_dream,
+              COUNT(DISTINCT created_at::date)::int                  AS days_journalled
+         FROM dreams WHERE user_id = $1`,
+      [uid]
+    )).rows[0];
+
+    // Nothing to report on yet. Returning an explicit flag rather than a page of
+    // zeroes lets the apps show an invitation instead of an empty dashboard.
+    if (!totals.dreams) {
+      return res.json({ report: { empty: true, totals, symbols: [], moods: [], themes: [], byWeekday: [], byHour: [], streak: 0 } });
+    }
+
+    const list = async (sql) => (await pool.query(sql, [uid])).rows;
+
+    const [symbols, moods, themes, byWeekday, byHour, streakRow] = await Promise.all([
+      list(`SELECT LOWER(TRIM(s)) AS label, COUNT(*)::int AS count
+              FROM dreams d, unnest(d.symbols) s
+             WHERE d.user_id = $1 AND TRIM(s) <> ''
+             GROUP BY 1 ORDER BY count DESC, label ASC LIMIT 12`),
+      list(`SELECT LOWER(TRIM(mood)) AS label, COUNT(*)::int AS count
+              FROM dreams WHERE user_id = $1 AND mood IS NOT NULL AND TRIM(mood) <> ''
+             GROUP BY 1 ORDER BY count DESC, label ASC LIMIT 8`),
+      list(`SELECT LOWER(TRIM(t)) AS label, COUNT(*)::int AS count
+              FROM dreams d, unnest(d.themes) t
+             WHERE d.user_id = $1 AND TRIM(t) <> ''
+             GROUP BY 1 ORDER BY count DESC, label ASC LIMIT 8`),
+      // Weekday and hour in IST, like everything else that renders a time here.
+      list(`SELECT EXTRACT(DOW FROM created_at AT TIME ZONE 'Asia/Kolkata')::int AS label,
+                   COUNT(*)::int AS count
+              FROM dreams WHERE user_id = $1 GROUP BY 1 ORDER BY 1`),
+      list(`SELECT EXTRACT(HOUR FROM created_at AT TIME ZONE 'Asia/Kolkata')::int AS label,
+                   COUNT(*)::int AS count
+              FROM dreams WHERE user_id = $1 GROUP BY 1 ORDER BY 1`),
+      pool.query('SELECT dream_streak FROM users WHERE id = $1', [uid]).then((r) => r.rows[0]),
+    ]);
+
+    res.json({
+      report: {
+        empty: false,
+        totals,
+        streak: streakRow ? streakRow.dream_streak : 0,
+        // Only symbols seen more than once are a PATTERN. The apps lead with
+        // these; a list of things you dreamt once is just a list.
+        recurring: symbols.filter((x) => x.count > 1),
+        symbols,
+        moods,
+        themes,
+        byWeekday,
+        byHour,
+      },
+    });
+  } catch (err) { next(err); }
 });
 
 module.exports = router;

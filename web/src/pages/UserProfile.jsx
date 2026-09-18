@@ -7,6 +7,9 @@ import { promptJoin } from '../utils/joinPrompt';
 import DreamCalendar from '../components/DreamCalendar.jsx';
 import { fallbackAvatar } from '../utils/avatar';
 
+// Written as a code point so the source file stays plain ASCII.
+const FIRE = String.fromCodePoint(0x1F525);
+
 const COVERS = [
   ['#3b1d8a', '#7c3aed', '#1a0830'], ['#7a1540', '#db2777', '#2a0a20'],
   ['#0a3a52', '#0891b2', '#08121c'], ['#4338ca', '#6d28d9', '#0e0a24'], ['#6b1a4a', '#a21caf', '#1a0820'],
@@ -59,6 +62,7 @@ export default function UserProfile() {
   if (error || !data) return <div className="state"><div style={{ fontSize: 34 }}>🫥</div><div>Couldn’t load this profile.</div><button className="btn" onClick={load}>Retry</button></div>;
 
   const u = data.user;
+  const streak = Number(u?.dream_streak) || 0;
   const dreams = data.dreams || [];
   const totalLikes = dreams.reduce((s, d) => s + (d.like_count || 0), 0);
   const cover = coverFor(u.username);
@@ -92,6 +96,14 @@ export default function UserProfile() {
         <div className="pf-stat"><div className="pf-stat-val">{u.dreamCount ?? dreams.length}</div><div className="pf-stat-lbl">DREAMS</div></div>
         <div className="pf-stat-div" />
         <div className="pf-stat"><div className="pf-stat-val">{totalLikes.toLocaleString()}</div><div className="pf-stat-lbl">LIKES</div></div>
+        <div className="pf-stat-div" />
+        {/* Same three stats as your own profile — mirrors UserProfileScreen. */}
+        <div className="pf-stat">
+          <div className={'pf-stat-val' + (streak > 0 ? ' streak' : '')}>
+            {streak > 0 ? streak + ' ' + FIRE : '0'}
+          </div>
+          <div className="pf-stat-lbl">DAY STREAK</div>
+        </div>
       </div>
 
       <div className="pf-actions">

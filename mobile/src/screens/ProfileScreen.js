@@ -22,6 +22,9 @@ import haptics from '../utils/haptics';
 import useCachedData from '../hooks/useCachedData';
 
 const SERIF = fonts.display; // Fraunces — shared display serif with web
+// Written as a code point so the source file stays plain ASCII.
+const FIRE = String.fromCodePoint(0x1F525);
+
 const STATUS_TOP = Platform.OS === 'android' ? (StatusBar.currentHeight || 24) : 52;
 
 const COVERS = [
@@ -75,6 +78,7 @@ export default function ProfileScreen({ navigation }) {
     { autoFetch: false }
   );
   const user = prof?.user ?? null;
+  const streak = Number(user?.dream_streak) || 0;
   // The profile is fetched on focus (autoFetch is off), so `user` is null for a
   // moment on a cold start — and longer if the network is slow. Reading the
   // stored username up front means the Followers/Following taps work in that
@@ -215,6 +219,16 @@ export default function ProfileScreen({ navigation }) {
             <Text style={s.statVal}>{totalLikes.toLocaleString()}</Text>
             <Text style={s.statLbl}>LIKES</Text>
           </View>
+          <View style={s.statDivider} />
+          {/* The streak was computed and returned by the API all along, and
+              shown nowhere. Gold while it is running, muted at zero, so a live
+              streak is something you can see yourself keeping. */}
+          <View style={s.statItem}>
+            <Text style={[s.statVal, streak > 0 && s.statValStreak]}>
+              {streak > 0 ? streak + ' ' + FIRE : '0'}
+            </Text>
+            <Text style={s.statLbl}>DAY STREAK</Text>
+          </View>
         </View>
 
         {/* ── Edit + Share ── */}
@@ -327,6 +341,7 @@ const s = StyleSheet.create({
   statItem: { flex: 1, alignItems: 'center' },
   statDivider: { width: 1, height: 30, backgroundColor: 'rgba(255,255,255,0.09)' },
   statVal: { color: '#fbfaff', fontSize: 21, fontWeight: '900' },
+  statValStreak: { color: '#fbbf24' },
   statLbl: { color: '#8b8499', fontSize: 10, fontWeight: '700', letterSpacing: 1.2, marginTop: 5 },
 
   btnRow: { flexDirection: 'row', paddingHorizontal: 22, gap: 10, marginTop: 16 },

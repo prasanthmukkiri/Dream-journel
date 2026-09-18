@@ -100,6 +100,7 @@ export const api = {
   handoffExchange: (token) => request('/api/auth/handoff', { method: 'POST', auth: false, body: { token } }),
   logout: () => request('/api/auth/logout', { method: 'POST', auth: false }),
   me: () => request('/api/users/me'),
+  dreamReport: () => request('/api/users/me/report'),
   saveOnboarding: (interests) => request('/api/users/onboarding', { method: 'PUT', body: { interests } }),
   // Account & security
   changePassword: (currentPassword, newPassword) => request('/api/users/password', { method: 'PUT', body: { currentPassword, newPassword } }),

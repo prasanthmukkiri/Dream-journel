@@ -41,6 +41,7 @@ import ProfileScreen from '../screens/ProfileScreen';
 import DreamResultScreen from '../screens/DreamResultScreen';
 import CompleteProfileScreen from '../screens/CompleteProfileScreen';
 import NotificationsScreen from '../screens/NotificationsScreen';
+import DreamReportScreen from '../screens/DreamReportScreen';
 import SearchScreen from '../screens/SearchScreen';
 import FollowListScreen from '../screens/FollowListScreen';
 import CoinStoreScreen from '../screens/CoinStoreScreen';
@@ -162,6 +163,13 @@ function MainTabs({ navigation: rootNav }) {
           rootNav.navigate('Chat', { match: { matched_user_id: data.from, matched_username: data.fromName || '', matched_symbols: [] } });
         } else if (t === 'support') {
           rootNav.navigate('Support');
+        } else if (t === 'weekly_report') {
+          rootNav.navigate('DreamReport');
+        } else if (t === 'reminder') {
+          // Straight into Record. The whole point of the morning reminder is to
+          // catch a dream before it fades — landing on Notifications instead
+          // would cost the seconds the dream is still there for.
+          rootNav.navigate('MainTabs', { screen: 'Record' });
         } else {
           rootNav.navigate('Notifications'); // follow / announcement / campaign / fallback
         }
@@ -261,6 +269,7 @@ export default function AppNavigator() {
         <Stack.Screen name="DreamResult"      component={DreamResultScreen}     options={{ headerShown: false }} />
         <Stack.Screen name="CompleteProfile"   component={CompleteProfileScreen}   options={{ headerShown: false }} />
         <Stack.Screen name="Notifications"     component={NotificationsScreen}     options={{ headerShown: false }} />
+        <Stack.Screen name="DreamReport"       component={DreamReportScreen}       options={{ headerShown: false }} />
         <Stack.Screen name="Search"            component={SearchScreen}            options={{ headerShown: false }} />
         <Stack.Screen name="FollowList"        component={FollowListScreen}        options={{ headerShown: false }} />
         <Stack.Screen name="CoinStore"         component={CoinStoreScreen}         options={{ headerShown: false }} />

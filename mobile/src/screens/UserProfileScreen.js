@@ -14,6 +14,9 @@ import DreamCalendar from '../components/DreamCalendar';
 import { colors, fontSize, fonts } from '../utils/theme';
 import haptics from '../utils/haptics';
 
+// Written as a code point so the source file stays plain ASCII.
+const FIRE = String.fromCodePoint(0x1F525);
+
 const { width } = Dimensions.get('window');
 const SERIF = fonts.display; // Fraunces — shared display serif with web
 const STATUS_TOP = Platform.OS === 'android' ? (StatusBar.currentHeight || 24) : 52;
@@ -89,6 +92,7 @@ export default function UserProfileScreen({ route, navigation }) {
   useEffect(() => { load(); }, [load]);
 
   const totalLikes = dreams.reduce((s, d) => s + (d.like_count || 0), 0);
+  const streak = Number(user?.dream_streak) || 0;
   // Tile size from the real container width (Dimensions.get('window') returns the
   // whole browser on web, which blew the tiles up — see the giant-image bug).
   const tileSize = gridW > 0 ? Math.floor((gridW - 32 - GAP * 2) / 3) : 110;
@@ -196,6 +200,15 @@ export default function UserProfileScreen({ route, navigation }) {
             <Text style={s.statVal}>{totalLikes.toLocaleString()}</Text>
             <Text style={s.statLbl}>LIKES</Text>
           </View>
+          <View style={s.statDivider} />
+          {/* Same three stats as your own profile — seeing that someone has kept
+              a 12-day streak is part of what makes the number worth keeping. */}
+          <View style={s.statItem}>
+            <Text style={[s.statVal, streak > 0 && s.statValStreak]}>
+              {streak > 0 ? streak + ' ' + FIRE : '0'}
+            </Text>
+            <Text style={s.statLbl}>DAY STREAK</Text>
+          </View>
         </View>
 
         {/* ── Own profile → Edit; others → Follow + Message ── */}
@@ -280,6 +293,7 @@ const s = StyleSheet.create({
   statItem: { flex: 1, alignItems: 'center' },
   statDivider: { width: 1, height: 30, backgroundColor: 'rgba(255,255,255,0.09)' },
   statVal: { color: '#fbfaff', fontSize: 21, fontWeight: '900' },
+  statValStreak: { color: '#fbbf24' },
   statLbl: { color: '#8b8499', fontSize: 10, fontWeight: '700', letterSpacing: 1.2, marginTop: 5 },
 
   btnRow: { flexDirection: 'row', paddingHorizontal: 22, gap: 10, marginTop: 16 },

@@ -281,7 +281,10 @@ router.get('/dashboard', adminOnly, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.get('/settings', async (req, res, next) => {
+// Every other admin route declares a role; this one declared none, so a
+// `support` account could read it. Not secret (maintenance flags and the AI
+// daily limit) but the inconsistency is the bug — PUT is superadmin-only.
+router.get('/settings', notSupport, async (req, res, next) => {
   try { res.json({ settings: await getSettings() }); } catch (err) { next(err); }
 });
 

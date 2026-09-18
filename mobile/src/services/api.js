@@ -275,6 +275,9 @@ export const getMe = () =>
 export const getUserSettings = () =>
   api.get('/api/users/settings');
 
+export const getDreamReport = () =>
+  api.get('/api/users/me/report');
+
 export const updateUserSettings = (settings) =>
   api.put('/api/users/settings', settings);
 

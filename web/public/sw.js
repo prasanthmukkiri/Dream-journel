@@ -29,6 +29,11 @@ function targetUrl(data) {
     case 'match':           return '/matches';
     case 'comment':
     case 'like':            return data.dreamId ? `/dream/${data.dreamId}` : '/notifications';
+    case 'weekly_report':   return '/settings/report';
+    // Straight into the composer. The point of the morning reminder is to catch
+    // a dream before it fades; landing on /notifications would cost the seconds
+    // the dream is still there for.
+    case 'reminder':        return '/create';
     default:                return '/notifications';
   }
 }

@@ -1,11 +1,30 @@
 import React, { useEffect, useState } from 'react';
-import { User, Sparkles, Lock, Bell, BarChart3, Globe2, Eye, Users, LifeBuoy, LogOut, Trash2 } from 'lucide-react';
+import { User, Sparkles, Lock, Bell, BarChart3, AlarmClock, Clock, CalendarDays, Globe2, Eye, Users, LifeBuoy, LogOut, Trash2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { smartBack } from '../utils/smartBack';
 import { api } from '../lib/api';
 import { useAuth } from '../auth.jsx';
 import { enableWebPush, disableWebPush } from '../lib/webPush';
 import { fallbackAvatar } from '../utils/avatar';
+
+// 14 -> "2:00 PM". Reminder times are shown the way a person would say one.
+const fmtTime = (h, m) => {
+  const hh = ((Number(h) % 24) + 24) % 24;
+  const ampm = hh < 12 ? 'AM' : 'PM';
+  const h12 = hh % 12 === 0 ? 12 : hh % 12;
+  return `${h12}:${String(Number(m) || 0).padStart(2, '0')} ${ampm}`;
+};
+
+// The scheduler only has half-hour slots (see dreamReminderScheduler.js), so a
+// picked time is rounded — and the row then SHOWS the rounded time rather than
+// quietly storing something different from what was chosen.
+const roundToSlot = (hh, mm) => {
+  let h = hh;
+  let m = mm < 15 ? 0 : mm < 45 ? 30 : 60;
+  if (m === 60) { m = 0; h = (h + 1) % 24; }
+  return { h, m };
+};
+
 
 const ZODIAC = [
   { sign: 'Capricorn', lo: 1222, hi: 9999, emoji: '♑' }, { sign: 'Aquarius', lo: 120, hi: 218, emoji: '♒' },
@@ -56,7 +75,8 @@ function Row({ icon, label, sub, onClick, right, danger, color }) {
 export default function Settings() {
   const navigate = useNavigate();
   const { user, logout, setUser } = useAuth();
-  const [prefs, setPrefs] = useState({ push_enabled: true, public_profile: true, show_in_feed: true, allow_matches: true });
+  const [prefs, setPrefs] = useState({ push_enabled: true, public_profile: true, show_in_feed: true, allow_matches: true,
+    reminder_enabled: false, reminder_hour: 8, reminder_minute: 0, weekly_report_enabled: true });
   const [toast, setToast] = useState('');
   const [confirm, setConfirm] = useState(false); // logout confirm
   const [delConfirm, setDelConfirm] = useState(false); // delete-account confirm
@@ -132,7 +152,53 @@ export default function Settings() {
       <div className="set-card">
         <Row icon={<Lock size={16} />} label="Password & Email" sub="Change your password or account email" onClick={() => navigate('/settings/security')} />
         <Row icon={<Bell size={16} />} label="Notifications" sub="Push alerts for follows, matches & messages" right={<Toggle on={!!prefs.push_enabled} onChange={toggleNotifications} />} />
-        <Row icon={<BarChart3 size={16} />} label="My Dream Report" sub="Sleep patterns & analytics" onClick={() => soon('Dream Report')} />
+        {/* A dream fades within minutes of waking, so this is the one
+            notification that decides whether the habit forms. Off until asked
+            for. Mirrors the mobile Settings screen. */}
+        <Row
+          icon={<AlarmClock size={16} />}
+          label="Morning reminder"
+          sub={prefs.reminder_enabled
+            ? `Every day at ${fmtTime(prefs.reminder_hour, prefs.reminder_minute)}`
+            : 'A nudge to write your dream before it fades'}
+          right={<Toggle on={!!prefs.reminder_enabled} onChange={(v) => setPref('reminder_enabled', v)} />}
+        />
+        {prefs.reminder_enabled ? (
+          <Row
+            icon={<Clock size={16} />}
+            label="Reminder time"
+            sub={`Scheduled for ${fmtTime(prefs.reminder_hour, prefs.reminder_minute)}`}
+            right={(
+              // step=1800 asks the browser for half-hour granularity, matching
+              // the scheduler's slots; the value is still rounded on change,
+              // because a browser is free to ignore step.
+              <input
+                type="time"
+                className="set-time"
+                step={1800}
+                value={`${String(prefs.reminder_hour).padStart(2, '0')}:${String(prefs.reminder_minute).padStart(2, '0')}`}
+                onChange={(e) => {
+                  const [hh, mm] = e.target.value.split(':').map(Number);
+                  if (!Number.isInteger(hh) || !Number.isInteger(mm)) return;
+                  const { h, m } = roundToSlot(hh, mm);
+                  setPref('reminder_hour', h);
+                  setPref('reminder_minute', m);
+                }}
+              />
+            )}
+          />
+        ) : null}
+        {/* Was a "coming soon" dialog — shipped as a promise with nothing
+            behind it. Mirrors the mobile Settings row. */}
+        <Row icon={<BarChart3 size={16} />} label="My Dream Report" sub="Recurring symbols, moods & rhythm" onClick={() => navigate('/settings/report')} />
+        {/* On by default, unlike the morning reminder — weekly, and it carries a
+            real fact about your own dreams. Mirrors the mobile Settings row. */}
+        <Row
+          icon={<CalendarDays size={16} />}
+          label="Weekly report"
+          sub="A Sunday summary of what your dreams kept returning to"
+          right={<Toggle on={!!prefs.weekly_report_enabled} onChange={(v) => setPref('weekly_report_enabled', v)} />}
+        />
       </div>
 
       <div className="set-section">PUBLIC SETTINGS</div>
