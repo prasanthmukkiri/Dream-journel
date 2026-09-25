@@ -5,12 +5,15 @@ import { setAdminToken, setStoredAdmin } from './admin/adminApi';
 import { clearCache } from './utils/dataCache';
 import { ensureWebPush } from './lib/webPush';
 
-const AuthCtx = createContext(null);
+// Exported for src/staticFrames.jsx, which renders pages at build time.
+export const AuthCtx = createContext(null);
 export const useAuth = () => useContext(AuthCtx);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(getStoredUser());
-  const [ready, setReady] = useState(false);
+  // No stored token = nothing to check: ready on the very first render, so a
+  // guest's prerendered page goes straight to the app without a splash.
+  const [ready, setReady] = useState(() => !getToken());
 
   useEffect(() => {
     if (!getToken()) { setReady(true); return; }
