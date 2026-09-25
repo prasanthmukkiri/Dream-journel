@@ -9,6 +9,10 @@
     <link rel="manifest" href="/site.webmanifest" />
     <meta name="theme-color" content="#0b0a18" />
     <title>Hallune — AI Dream Journal</title>
+    <!-- Signed-in visitors get the member version of a prerendered page's first
+         frame (see `.frame` in src/styles.css). 'echo_token' is TOKEN_KEY in
+         src/lib/api.js. -->
+    <script>try { if (localStorage.getItem('echo_token')) document.documentElement.classList.add('has-session'); } catch (e) {}</script>
     <meta name="description" content="Record, visualise with AI, and share your dreams. Connect with people who dream like you." />
 
     <!-- Link previews (X, WhatsApp, Slack, iMessage). Absolute URLs — every
@@ -86,7 +90,14 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" />
   </head>
   <body>
-    <div id="root"></div>
+    <!--
+      Boot splash: what paints before the JS bundle runs (styles: `.boot` in
+      src/styles.css). React replaces it on mount. scripts/prerender.mjs swaps
+      the block between the boot markers for each public page's real first
+      frame, so keep the markers intact.
+    -->
+    <noscript><style>.boot-loader { display: none; }</style></noscript>
+    <div id="root"><!-- boot --><div class="boot" role="status" aria-label="Loading Hallune"><div class="boot-word">Hallune</div><div class="boot-loader"></div></div><!-- /boot --></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
